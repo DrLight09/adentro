@@ -1,3 +1,5 @@
+import * as fmt from '../../shared/format.js';
+import { lostContent, lengthWarning } from './analysis/rank.js';
 /* Biblioteca del visor: analiza las imágenes y videos de «Mis archivos» y recuerda el resultado. */
 import { setRoot } from '../../shared/format.js';
 import { deepMatch } from './analysis/deep.js';
@@ -279,10 +281,12 @@ async function runDuplicates() {
 }
 
 /* Quita de «Mis archivos» (nunca borra del disco). Devuelve true si quitó algo. */
-export async function removeItems(list, what) {
+export async function removeItems(list, what, peers = []) {
   const entries = list.map(it => V.workspace.entries.find(x => x.id === it.id)).filter(Boolean);
   if (!entries.length) return false;
-  if (!await V.ui.confirm(`¿Quitar ${what} de «Mis archivos»? Los originales de tu equipo o celular NO se borran: tendrás que eliminarlos tú desde tu gestor de archivos.`)) return false;
+  const groups = [...(liveGroups() || []), ...(peers.length ? [{ g: [...list, ...peers] }] : [])];
+  const warning = lengthWarning(lostContent(groups, new Set(list)), seconds => fmt.duration(seconds, 'auto'));
+  if (!await V.ui.confirm(`${warning}¿Quitar ${what} de «Mis archivos»? Los originales de tu equipo o celular NO se borran: tendrás que eliminarlos tú desde tu gestor de archivos.`, warning ? { ok: 'Quitar de todos modos', danger: true } : undefined)) return false;
   const project = V.projects.activeId();
   if (project && await V.ui.confirm('¿Quitar también del proyecto guardado que tienes abierto? Libera espacio en el navegador y no se puede deshacer.')) {
     try { await V.projects.removeItems(project, entries.map(e => e.name)); }

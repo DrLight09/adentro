@@ -41,6 +41,8 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 
 **26 dic, por probar en el APK:** duplicados en espejo (`signature.flip`, etiqueta «Volteado») y estirados hasta 35 % (`match.forShape`, más exigente). En «Comparar», botón «Voltear» (se activa solo si es espejo). «Buscar parte repetida» ya entiende espejos.
 
+**26 dic:** se sugiere conservar el más largo (`rank.js`) y hay aviso al quitar o borrar algo más largo que lo que se conserva (`lostContent`). Criterio del usuario: máximo contenido aunque sea peor calidad.
+
 **Forma de probar para el usuario:** explicar los pasos del teléfono sin jerga.
 
 ---

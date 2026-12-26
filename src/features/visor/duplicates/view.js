@@ -2,7 +2,7 @@
    Nunca deja un grupo sin ninguna copia. */
 import { h } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
-import { best, why } from '../analysis/rank.js';
+import { best, why, lostContent, lengthWarning } from '../analysis/rank.js';
 import { liveGroups, dupView, groupCount, removeItems, dupLevel, setDupLevel, dismissGroup, dismissedCount, restoreDismissed, computeDuplicates, ORDER, state } from '../library.js';
 
 import { deletable } from './phone.js';
@@ -83,7 +83,7 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
     if (!list.length) return V.ui.alert('No puedo borrar estos archivos con seguridad. Vuelve a elegir su carpeta con «Subir carpeta», cárgala solo en «Mis archivos» y deja sin marcar una copia de esa carpeta en cada grupo.');
     const names = list.map(x => `• ${pathOf(x.item)} (${fmt.size(x.item.file.size)})`).join('\n');
     const rest = total > list.length ? `\n\nQuedan ${total - list.length} marcados que no entran en esta tanda.` : '';
-    if (!await V.ui.confirm(`¿Borrar para siempre del teléfono? No se puede deshacer.\n\n${names}${rest}`, { ok: `Borrar ${list.length}`, danger: true })) return;
+    if (!await V.ui.confirm(`${lengthWarning(lostContent(groups, new Set(list.map(x => x.item))), s => fmt.duration(s, 'auto'))}¿Borrar para siempre del teléfono? No se puede deshacer.\n\n${names}${rest}`, { ok: `Borrar ${list.length}`, danger: true })) return;
     erasing = true;
     const failed = [];
     for (const { item, ref, keep } of list) {
@@ -103,7 +103,7 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
   function review(groups, at) {
     const group = groups[at];
     /* devuelve false si no quedan grupos, para que el comparador se cierre */
-    const go = i => { if (i >= groups.length) return false; onCompare(ordered(groups[i]).slice(0, 4), review(groups, i)); return true; };
+    const go = i => { if (i >= groups.length) return false; onCompare(ordered(groups[i]), review(groups, i)); return true; };
     return {
       title: `Grupo ${at + 1} de ${groups.length}`, total: group.g.length, hasPrev: at > 0, hasNext: at < groups.length - 1,
       removed: it => !!marks.get(it),
@@ -115,6 +115,8 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
 
   function card(group, it, pick) {
     const out = marks.get(it);
+    const lost = out && lostContent([group], new Set(group.g.filter(i => marks.get(i))).add(it)).find(x => x.item === it);
+    const times = group.g.map(i => i.duration || 0), longer = it.duration - Math.min(...times) > 1 && it.duration >= Math.max(...times) - 1;
     return h('article', { class: 'vzd-card' + (out ? ' out' : '') },
       group.mirrored?.has(it) ? h('span', { class: 'vzd-turned', text: 'Volteado (espejo)' }) : null,
       h('button', { type: 'button', class: 'vz-thumb', 'aria-label': 'Abrir ' + it.file.name, onclick: () => onOpen(group.g, group.g.indexOf(it)) },
@@ -123,6 +125,7 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
       h('p', { class: 'vz-name', text: fmt.shortName(it.file), title: pathOf(it) }),
       h('p', { class: 'vz-meta', text: [it.w ? `${it.w}×${it.h}` : null, fmt.size(it.file.size), new Date(it.file.lastModified).toLocaleDateString('es-CO')].filter(Boolean).join(', ') }),
       group.twins.get(it) >= 0 && !group.exact ? h('p', { class: 'vz-meta', text: `Copia idéntica ${group.twins.get(it) + 1}` }) : null,
+      lost ? h('p', { class: 'vzd-warn', role: 'alert', text: `⚠ Dura ${fmt.duration(lost.extra, 'auto')} más que lo que conservas` }) : longer ? h('p', { class: 'vz-meta', text: 'El más largo del grupo' }) : null,
       it === pick ? h('p', { class: 'vz-suggest', text: 'Sugerido: ' + why(group.g, pick) }) : null,
       h('button', { type: 'button', class: 'vzd-state', 'aria-pressed': String(!out), text: out ? 'Se quitará' : 'Se conserva', onclick: () => toggle(group, it) }),
       h('button', { type: 'button', class: 'vzd-only', text: 'Dejar solo este', onclick: () => keepOnly(group, it) }));
@@ -164,13 +167,13 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
       return [controls(), parts,
         h('p', { class: 'vzd-summary', text: `${groups.length === 1 ? '1 grupo' : groups.length + ' grupos'}. Quedándote con uno de cada uno liberas hasta ${fmt.size(groups.reduce((t, x) => t + waste(x), 0))}.` }),
         groups.some(x => copies(x).some(i => !marks.get(i))) ? btn(`Marcar copias idénticas (${groups.flatMap(copies).length})`, () => markCopies(groups), 'vzd-start') : null,
-        btn('Revisar uno por uno', () => onCompare(ordered(groups[0]).slice(0, 4), review(groups, 0)), 'primary vzd-start'),
+        btn('Revisar uno por uno', () => onCompare(ordered(groups[0]), review(groups, 0)), 'primary vzd-start'),
         ...groups.map((group, at) => {
           const pick = best(group.g);
           return h('section', { class: 'vz-group' },
             h('div', { class: 'vz-grouphead' },
               h('h3', { text: group.exact ? 'Idénticos (mismo archivo)' : group.trimmed ? 'Parecidos, distinta duración: revísalos' : `Parecidos ${Math.floor(group.sim * 100)} %: revísalos` }),
-              btn('Comparar', () => onCompare(ordered(group).slice(0, 4), review(groups, at)), 'primary'),
+              btn('Comparar', () => onCompare(ordered(group), review(groups, at)), 'primary'),
               group.exact ? null : btn('No son duplicados', () => dismissGroup(group.g))),
             h('div', { class: 'vz-cards' }, [...group.g].sort((a, b) => (b === pick) - (a === pick) || order(a, b)).map(i => card(group, i, pick))));
         })];

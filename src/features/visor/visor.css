@@ -126,3 +126,5 @@
 .vz-label[hidden]{display:none}
 
 .vzd-turned{display:block;padding:4px 10px;font-size:.75rem;font-weight:600;color:var(--accent)}
+
+.vzd-warn{margin:4px 8px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb,#e8a33d 20%,transparent);font-size:.78rem;font-weight:600;line-height:1.3}

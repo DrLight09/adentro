@@ -1533,6 +1533,8 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .vz-label[hidden]{display:none}
 
 .vzd-turned{display:block;padding:4px 10px;font-size:.75rem;font-weight:600;color:var(--accent)}
+
+.vzd-warn{margin:4px 8px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb,#e8a33d 20%,transparent);font-size:.78rem;font-weight:600;line-height:1.3}
 </style>
 </head>
 <body>
@@ -9676,6 +9678,54 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
   }
 
+  // src/features/visor/analysis/rank.js
+  var dataRate = (it) => it.video ? it.duration ? it.file.size / it.duration : 0 : it.file.size / Math.max(1, it.w * it.h);
+  var byRate = (a, b) => {
+    const x = dataRate(a), y = dataRate(b);
+    return Math.abs(x - y) <= 0.02 * Math.max(x, y) ? 0 : y - x;
+  };
+  var byAge = (a, b) => {
+    const d = a.file.lastModified - b.file.lastModified;
+    return Math.abs(d) <= 6e4 ? 0 : d;
+  };
+  var byLength = (a, b) => {
+    const d = (b.duration || 0) - (a.duration || 0);
+    return Math.abs(d) <= 1 ? 0 : d;
+  };
+  var quality = (a, b) => byLength(a, b) || b.w * b.h - a.w * a.h || byRate(a, b) || b.file.size - a.file.size || byAge(a, b) || a.file.name.localeCompare(b.file.name);
+  var best = (group) => group.slice().sort(quality)[0];
+  function why(group, pick) {
+    const others = group.filter((x) => x !== pick);
+    if (others.some((x) => byLength(pick, x) < 0)) return "es el más largo";
+    if (others.some((x) => x.w * x.h !== pick.w * pick.h)) return "mayor resolución";
+    if (others.some((x) => byRate(pick, x) !== 0)) return "más datos por segundo";
+    if (others.some((x) => x.file.size !== pick.file.size)) return "más pesado";
+    if (others.some((x) => byAge(pick, x) < 0)) return "más antiguo";
+    return "son prácticamente idénticos";
+  }
+  function lostContent(groups, removing) {
+    const worst = /* @__PURE__ */ new Map();
+    for (const { g } of groups) {
+      const kept = g.filter((i) => !removing.has(i));
+      if (!kept.length) continue;
+      const longest = Math.max(...kept.map((i) => i.duration || 0));
+      for (const item of g) {
+        const extra = (item.duration || 0) - longest;
+        if (removing.has(item) && extra > 1 && !(worst.get(item) >= extra)) worst.set(item, extra);
+      }
+    }
+    return [...worst].map(([item, extra]) => ({ item, extra }));
+  }
+  function lengthWarning(lost, time) {
+    if (!lost.length) return "";
+    const names = lost.slice(0, 5).map((x) => `• ${x.item.file.name}: dura ${time(x.extra)} más que lo que conservas`).join("\n");
+    return `⚠ Ojo: puedes perder contenido. Aunque se vea peor, lo más largo puede tener partes que lo demás no tiene.
+${names}${lost.length > 5 ? `
+…y ${lost.length - 5} más` : ""}
+
+`;
+  }
+
   // src/features/visor/analysis/match.js
   function forShape(a, b, level2) {
     const off = Math.abs(Math.log(a.w / a.h / (b.w / b.h)));
@@ -9851,27 +9901,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (s < 60) return "queda menos de 1 min";
     const m = Math.round(s / 60);
     return m < 60 ? `quedan unos ${m} min` : `quedan unas ${Math.floor(m / 60)} h ${m % 60} min`;
-  }
-
-  // src/features/visor/analysis/rank.js
-  var dataRate = (it) => it.video ? it.duration ? it.file.size / it.duration : 0 : it.file.size / Math.max(1, it.w * it.h);
-  var byRate = (a, b) => {
-    const x = dataRate(a), y = dataRate(b);
-    return Math.abs(x - y) <= 0.02 * Math.max(x, y) ? 0 : y - x;
-  };
-  var byAge = (a, b) => {
-    const d = a.file.lastModified - b.file.lastModified;
-    return Math.abs(d) <= 6e4 ? 0 : d;
-  };
-  var quality = (a, b) => b.w * b.h - a.w * a.h || byRate(a, b) || b.file.size - a.file.size || byAge(a, b) || a.file.name.localeCompare(b.file.name);
-  var best = (group) => group.slice().sort(quality)[0];
-  function why(group, pick) {
-    const others = group.filter((x) => x !== pick);
-    if (others.some((x) => x.w * x.h !== pick.w * pick.h)) return "mayor resolución";
-    if (others.some((x) => byRate(pick, x) !== 0)) return "más datos por segundo";
-    if (others.some((x) => x.file.size !== pick.file.size)) return "más pesado";
-    if (others.some((x) => byAge(pick, x) < 0)) return "más antiguo";
-    return "son prácticamente idénticos";
   }
 
   // src/features/visor/analysis/offset.js
@@ -10520,10 +10549,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (!duplicatesReady()) await computeDuplicates();
     }
   }
-  async function removeItems(list, what) {
+  async function removeItems(list, what, peers = []) {
     const entries = list.map((it) => V.workspace.entries.find((x) => x.id === it.id)).filter(Boolean);
     if (!entries.length) return false;
-    if (!await V.ui.confirm(`¿Quitar ${what} de «Mis archivos»? Los originales de tu equipo o celular NO se borran: tendrás que eliminarlos tú desde tu gestor de archivos.`)) return false;
+    const groups = [...liveGroups() || [], ...peers.length ? [{ g: [...list, ...peers] }] : []];
+    const warning = lengthWarning(lostContent(groups, new Set(list)), (seconds) => duration(seconds, "auto"));
+    if (!await V.ui.confirm(`${warning}¿Quitar ${what} de «Mis archivos»? Los originales de tu equipo o celular NO se borran: tendrás que eliminarlos tú desde tu gestor de archivos.`, warning ? { ok: "Quitar de todos modos", danger: true } : void 0)) return false;
     const project = V.projects.activeId();
     if (project && await V.ui.confirm("¿Quitar también del proyecto guardado que tienes abierto? Libera espacio en el navegador y no se puede deshacer.")) {
       try {
@@ -10752,7 +10783,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const rest = total > list.length ? `
 
 Quedan ${total - list.length} marcados que no entran en esta tanda.` : "";
-      if (!await V4.ui.confirm(`¿Borrar para siempre del teléfono? No se puede deshacer.
+      if (!await V4.ui.confirm(`${lengthWarning(lostContent(groups, new Set(list.map((x) => x.item))), (s) => duration(s, "auto"))}¿Borrar para siempre del teléfono? No se puede deshacer.
 
 ${names}${rest}`, { ok: `Borrar ${list.length}`, danger: true })) return;
       erasing = true;
@@ -10781,7 +10812,7 @@ ${failed.join("\n")}` : ""));
       const group = groups[at];
       const go = (i) => {
         if (i >= groups.length) return false;
-        onCompare(ordered(groups[i]).slice(0, 4), review(groups, i));
+        onCompare(ordered(groups[i]), review(groups, i));
         return true;
       };
       return {
@@ -10805,6 +10836,8 @@ ${failed.join("\n")}` : ""));
     }
     function card(group, it, pick) {
       const out = marks.get(it);
+      const lost = out && lostContent([group], new Set(group.g.filter((i) => marks.get(i))).add(it)).find((x) => x.item === it);
+      const times2 = group.g.map((i) => i.duration || 0), longer = it.duration - Math.min(...times2) > 1 && it.duration >= Math.max(...times2) - 1;
       return h(
         "article",
         { class: "vzd-card" + (out ? " out" : "") },
@@ -10818,6 +10851,7 @@ ${failed.join("\n")}` : ""));
         h("p", { class: "vz-name", text: shortName(it.file), title: pathOf(it) }),
         h("p", { class: "vz-meta", text: [it.w ? `${it.w}×${it.h}` : null, size(it.file.size), new Date(it.file.lastModified).toLocaleDateString("es-CO")].filter(Boolean).join(", ") }),
         group.twins.get(it) >= 0 && !group.exact ? h("p", { class: "vz-meta", text: `Copia idéntica ${group.twins.get(it) + 1}` }) : null,
+        lost ? h("p", { class: "vzd-warn", role: "alert", text: `⚠ Dura ${duration(lost.extra, "auto")} más que lo que conservas` }) : longer ? h("p", { class: "vz-meta", text: "El más largo del grupo" }) : null,
         it === pick ? h("p", { class: "vz-suggest", text: "Sugerido: " + why(group.g, pick) }) : null,
         h("button", { type: "button", class: "vzd-state", "aria-pressed": String(!out), text: out ? "Se quitará" : "Se conserva", onclick: () => toggle(group, it) }),
         h("button", { type: "button", class: "vzd-only", text: "Dejar solo este", onclick: () => keepOnly(group, it) })
@@ -10888,7 +10922,7 @@ ${failed.join("\n")}` : ""));
           parts,
           h("p", { class: "vzd-summary", text: `${groups.length === 1 ? "1 grupo" : groups.length + " grupos"}. Quedándote con uno de cada uno liberas hasta ${size(groups.reduce((t, x) => t + waste(x), 0))}.` }),
           groups.some((x) => copies(x).some((i) => !marks.get(i))) ? btn(`Marcar copias idénticas (${groups.flatMap(copies).length})`, () => markCopies(groups), "vzd-start") : null,
-          btn("Revisar uno por uno", () => onCompare(ordered(groups[0]).slice(0, 4), review(groups, 0)), "primary vzd-start"),
+          btn("Revisar uno por uno", () => onCompare(ordered(groups[0]), review(groups, 0)), "primary vzd-start"),
           ...groups.map((group, at) => {
             const pick = best(group.g);
             return h(
@@ -10898,7 +10932,7 @@ ${failed.join("\n")}` : ""));
                 "div",
                 { class: "vz-grouphead" },
                 h("h3", { text: group.exact ? "Idénticos (mismo archivo)" : group.trimmed ? "Parecidos, distinta duración: revísalos" : `Parecidos ${Math.floor(group.sim * 100)} %: revísalos` }),
-                btn("Comparar", () => onCompare(ordered(group).slice(0, 4), review(groups, at)), "primary"),
+                btn("Comparar", () => onCompare(ordered(group), review(groups, at)), "primary"),
                 group.exact ? null : btn("No son duplicados", () => dismissGroup(group.g))
               ),
               h("div", { class: "vz-cards" }, [...group.g].sort((a, b) => (b === pick) - (a === pick) || order(a, b)).map((i) => card(group, i, pick)))
@@ -28723,6 +28757,11 @@ ${failed.join("\n")}` : ""));
   // src/features/visor/quality-view.js
   var SECTIONS = ["Archivo", "Video", "Imagen", "Audio"];
   var HELP = "La nitidez depende mucho de lo que aparece en la imagen, y el grano también la sube: compárala solo entre versiones de la misma toma. Más tamaño, resolución o frecuencia de muestreo no garantizan más calidad, porque un archivo se puede agrandar sin ganar detalle. La calidad JPEG y la frecuencia máxima del audio son estimaciones. La imagen de un video se mide en 5 cuadros. El volumen está en RMS, no en LUFS.";
+  function sharedNotes(reports, names) {
+    const by = /* @__PURE__ */ new Map();
+    reports.forEach((r, i) => r.notes.forEach((n) => (by.get(n) || by.set(n, []).get(n)).push(names[i])));
+    return [...by].map(([note, who]) => [who.length > 1 ? `${who.slice(0, -1).join(", ")} y ${who.at(-1)}` : who[0], note]);
+  }
   function measure(it, say) {
     it.report ||= analyze(it.file, say).catch((e) => {
       it.report = null;
@@ -28751,7 +28790,7 @@ ${failed.join("\n")}` : ""));
       "div",
       { class: "vq" },
       h("div", { class: "vq-scroll" }, h("table", {}, many ? h("thead", {}, h("tr", {}, h("th", {}), names.map((n) => h("th", { scope: "col", text: n })))) : null, h("tbody", {}, body))),
-      reports.flatMap((r, i) => r.notes.map((n) => h("p", { class: "vq-note", text: (many ? names[i] + ": " : "") + n }))),
+      sharedNotes(reports, names).map(([who, note]) => h("p", { class: "vq-note", text: (many ? who + ": " : "") + note })),
       h("details", {}, h("summary", { text: "Cómo leer estas medidas" }), h("p", { text: HELP }))
     );
   }
@@ -29639,7 +29678,13 @@ ${failed.join("\n")}` : ""));
     let session = null;
     function open2(items, options = {}) {
       close();
-      const L = items.slice(0, 4);
+      const L = options.shown || items.slice(0, 4), rest = items.filter((i) => !L.includes(i));
+      const swap = (slot, file, pair2 = [0, slot === 0 ? 1 : slot]) => {
+        const shown = L.slice();
+        shown[slot] = file;
+        open2(items, { ...options, shown, pair: pair2, mode: stage.view.mode, measure: false });
+      };
+      const bring = () => rest.map((it, j) => [L.length + j, `Traer: ${it.file.name}`]);
       let player = null;
       const frames2 = [];
       const offsetsNow = L.map(() => 0);
@@ -29668,8 +29713,9 @@ ${failed.join("\n")}` : ""));
       const full = document.fullscreenEnabled ? btn("Pantalla completa", () => document.fullscreenElement ? document.exitFullscreen() : root2.requestFullscreen().catch(() => {
       }), "cmpv-full") : null;
       const names = L.map((it, k) => [k, `${letter(k)} · ${it.file.name}`]);
-      const pairA = pick("Primer archivo", names, 0, (v) => setPair(v, stage.view.b));
-      const pairB = pick("Segundo archivo", names, 1, (v) => setPair(stage.view.a, v));
+      const pairA = pick("Primer archivo", names, 0, (v) => v < L.length ? setPair(v, stage.view.b) : swap(stage.view.a, rest[v - L.length], [stage.view.a, stage.view.b]));
+      const pairB = pick("Segundo archivo", names, 1, (v) => v < L.length ? setPair(stage.view.a, v) : swap(stage.view.b, rest[v - L.length], [stage.view.a, stage.view.b]));
+      const others = rest.length ? [pick("Cambiar el archivo " + letter(L.length - 1), [[-1, `Otros ${rest.length} archivos…`], ...rest.map((it, j) => [j, it.file.name])], -1, (j) => j >= 0 && swap(L.length - 1, rest[j]))] : [];
       const pair = h("div", { class: "cmpv-pair", hidden: true }, pairA, h("span", { text: "y" }), pairB);
       const play = btn("Reproducir", () => player.toggle(), "cmpv-play");
       const clock = h("span", { class: "cmpv-clock" });
@@ -29897,17 +29943,17 @@ ${failed.join("\n")}` : ""));
         actions: !options.review,
         keep: async (it) => {
           player.pause();
-          if (await removeItems(L.filter((x) => x !== it), L.length - 1 + " archivos de esta comparación")) onClose();
+          if (await removeItems(L.filter((x) => x !== it), L.length - 1 + " archivos de esta comparación", [it])) onClose();
         },
         remove: async (it) => {
           player.pause();
-          if (await removeItems([it], "«" + it.file.name + "»")) onClose();
+          if (await removeItems([it], "«" + it.file.name + "»", L.filter((x) => x !== it))) onClose();
         }
       });
       function setPair(a, b) {
         if (a === b) b = (a + 1) % L.length;
         const list = (select, other, value) => {
-          select.replaceChildren(...names.filter(([v]) => v !== other).map(([v, text]) => new Option(text, v)));
+          select.replaceChildren(...[...names, ...bring()].filter(([v]) => v !== other).map(([v, text]) => new Option(text, v)));
           select.value = value;
         };
         list(pairA, b, a);
@@ -29982,7 +30028,8 @@ ${failed.join("\n")}` : ""));
               { class: "cmpv-transport" },
               videos ? [play, stepper("back", "Cuadro anterior", -1), stepper("next", "Cuadro siguiente", 1), h("div", { class: "cmpv-time" }, seek2, clock), sound, offsetBtn] : null,
               h("label", { class: "cmpv-zoom" }, "Zoom", zoom, zoomTxt),
-              ...turnButtons
+              ...turnButtons,
+              ...others
             )
           ),
           panel
@@ -29992,8 +30039,8 @@ ${failed.join("\n")}` : ""));
         if (stage.view.mode === "flip") stage.set({ held });
       }, refill });
       root2.hidden = false;
-      setPair(0, 1);
-      setMode("side");
+      setPair(...options.pair || [0, 1]);
+      setMode(options.mode || "side");
       showPanel(wide2() || !!options.measure);
       refill();
       tick2();

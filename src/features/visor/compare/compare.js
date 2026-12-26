@@ -26,7 +26,13 @@ export function createCompare({ onClose }) {
 
   function open(items, options = {}) {
     close();
-    const L = items.slice(0, 4);
+    /* se cargan cuatro a la vez; los demás del grupo quedan en las listas para traerlos */
+    const L = options.shown || items.slice(0, 4), rest = items.filter(i => !L.includes(i));
+    const swap = (slot, file, pair = [0, slot === 0 ? 1 : slot]) => {
+      const shown = L.slice(); shown[slot] = file;
+      open(items, { ...options, shown, pair, mode: stage.view.mode, measure: false });
+    };
+    const bring = () => rest.map((it, j) => [L.length + j, `Traer: ${it.file.name}`]);
     let player = null;
     const frames = [];
     const offsetsNow = L.map(() => 0);
@@ -54,8 +60,9 @@ export function createCompare({ onClose }) {
     function showPanel(on) { panel.hidden = !on; panelBtn.setAttribute('aria-pressed', String(on)); }
     const full = document.fullscreenEnabled ? btn('Pantalla completa', () => document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen().catch(() => {}), 'cmpv-full') : null;
     const names = L.map((it, k) => [k, `${letter(k)} · ${it.file.name}`]);
-    const pairA = pick('Primer archivo', names, 0, v => setPair(v, stage.view.b));
-    const pairB = pick('Segundo archivo', names, 1, v => setPair(stage.view.a, v));
+    const pairA = pick('Primer archivo', names, 0, v => v < L.length ? setPair(v, stage.view.b) : swap(stage.view.a, rest[v - L.length], [stage.view.a, stage.view.b]));
+    const pairB = pick('Segundo archivo', names, 1, v => v < L.length ? setPair(stage.view.a, v) : swap(stage.view.b, rest[v - L.length], [stage.view.a, stage.view.b]));
+    const others = rest.length ? [pick('Cambiar el archivo ' + letter(L.length - 1), [[-1, `Otros ${rest.length} archivos…`], ...rest.map((it, j) => [j, it.file.name])], -1, j => j >= 0 && swap(L.length - 1, rest[j]))] : [];
     const pair = h('div', { class: 'cmpv-pair', hidden: true }, pairA, h('span', { text: 'y' }), pairB);
 
     /* transporte */
@@ -218,13 +225,13 @@ export function createCompare({ onClose }) {
     const refill = () => fillPanel(panel, L, stage.view, {
       extra: [h('p', { class: 'cmpv-like', text: 'Análisis opcional y más lento: mide nitidez, ruido, audio y cuánto difieren, para decidir cuál conservar.' }), measureBtn, quality],
       actions: !options.review,
-      keep: async it => { player.pause(); if (await removeItems(L.filter(x => x !== it), (L.length - 1) + ' archivos de esta comparación')) onClose(); },
-      remove: async it => { player.pause(); if (await removeItems([it], '«' + it.file.name + '»')) onClose(); },
+      keep: async it => { player.pause(); if (await removeItems(L.filter(x => x !== it), (L.length - 1) + ' archivos de esta comparación', [it])) onClose(); },
+      remove: async it => { player.pause(); if (await removeItems([it], '«' + it.file.name + '»', L.filter(x => x !== it))) onClose(); },
     });
     function setPair(a, b) {
       if (a === b) b = (a + 1) % L.length;
       /* lo elegido en un lado no aparece en la lista del otro */
-      const list = (select, other, value) => { select.replaceChildren(...names.filter(([v]) => v !== other).map(([v, text]) => new Option(text, v))); select.value = value; };
+      const list = (select, other, value) => { select.replaceChildren(...[...names, ...bring()].filter(([v]) => v !== other).map(([v, text]) => new Option(text, v))); select.value = value; };
       list(pairA, b, a); list(pairB, a, b);
       stage.set({ a, b }); refill();
     }
@@ -262,12 +269,12 @@ export function createCompare({ onClose }) {
         h('div', { class: 'cmpv-center' }, pair, stage.root, status, offsets,
           h('div', { class: 'cmpv-transport' },
             videos ? [play, stepper('back', 'Cuadro anterior', -1), stepper('next', 'Cuadro siguiente', 1), h('div', { class: 'cmpv-time' }, seek, clock), sound, offsetBtn] : null,
-            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons)),
+            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons, ...others)),
         panel));
 
     Object.assign(s, { setMode, setZoom, step, showPanel, panel, setHeld: held => { if (stage.view.mode === 'flip') stage.set({ held }); }, refill });
     root.hidden = false;
-    setPair(0, 1); setMode('side'); showPanel(wide() || !!options.measure); refill(); tick();
+    setPair(...(options.pair || [0, 1])); setMode(options.mode || 'side'); showPanel(wide() || !!options.measure); refill(); tick();
     if (options.measure) runQuality();
     else alignAll();
 
