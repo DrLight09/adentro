@@ -26,7 +26,9 @@ export function createScreen(items, media, view, { offsets, playing, busy = play
     const c = slot.c || (slot.c = document.createElement('canvas'));
     const cw = Math.round(w * s), ch = Math.round(ht * s);
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
-    c.getContext('2d').drawImage(media[k], 0, 0, cw, ch);
+    const g = c.getContext('2d');
+    if (media[k].dataset.turned) g.setTransform(-1, 0, 0, 1, cw, 0); else g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(media[k], 0, 0, cw, ch);
     return c;
   }
   /* foto fija de la pareja: todo o nada */
@@ -86,6 +88,8 @@ export function createScreen(items, media, view, { offsets, playing, busy = play
       ctx.save();
       ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
       ctx.translate(ox, oy); ctx.scale(view.zoom, view.zoom); ctx.translate(-ox, -oy);
+      /* las fotos se voltean aquí; los videos ya vienen volteados de «capture» */
+      if (!isVideo(k) && media[k].dataset.turned) { ctx.translate(2 * box.x + box.w, 0); ctx.scale(-1, 1); }
       ctx.drawImage(src, box.x + (box.w - w * s) / 2, box.y + (box.h - ht * s) / 2, w * s, ht * s);
       ctx.restore();
     };

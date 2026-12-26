@@ -3,9 +3,10 @@
 import { h } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
 import { best, why } from '../analysis/rank.js';
-import { liveGroups, dupView, groupCount, removeItems, dupLevel, setDupLevel, dismissGroup, dismissedCount, restoreDismissed, computeDuplicates, ORDER } from '../library.js';
+import { liveGroups, dupView, groupCount, removeItems, dupLevel, setDupLevel, dismissGroup, dismissedCount, restoreDismissed, computeDuplicates, ORDER, state } from '../library.js';
 
 import { deletable } from './phone.js';
+import { sharedAmong } from '../analysis/overlap.js';
 
 const LEVEL_NAMES = [['strict', 'Estricto'], ['normal', 'Normal'], ['loose', 'Flexible']];
 const pathOf = it => it.file.webkitRelativePath || it.file.name;
@@ -17,7 +18,36 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
   const use = from => { marks = byLevel.get(from) || byLevel.set(from, new Map()).get(from); };
   const changed = () => { edits++; onChange(); };
   const btn = (text, onclick, cls = '') => h('button', { type: 'button', class: 'btn ' + cls, text, onclick });
-  const bar = h('div', { class: 'vz-selbar', hidden: true });
+  const bar = h('div', { class: 'vz-selbar vzd-bar', hidden: true });
+
+  /* tramos compartidos: no son duplicados (cada video tiene algo que el otro no), así que no se marcan para borrar */
+  const parts = h('div', { class: 'vzd-parts' });
+  let searching = false, cancel = false, last = null;
+  const paintParts = note => {
+    const list = (last?.found || []).filter(p => state.items.includes(p.x) && state.items.includes(p.y));
+    parts.replaceChildren(
+      btn(searching ? 'Cancelar la búsqueda' : 'Buscar partes repetidas en mis videos', () => searching ? (cancel = true) : searchParts()),
+      note ? h('p', { class: 'vzd-summary', role: 'status', text: note }) : '',
+      ...list.map(p => h('section', { class: 'vz-group' },
+        h('p', { text: `Comparten unos ${fmt.duration(p.length, 'auto')}: ${pathOf(p.x)} desde ${fmt.duration(p.a, 'auto')} y ${pathOf(p.y)} desde ${fmt.duration(p.b, 'auto')}.${p.mirrored ? ' Uno está volteado en espejo.' : ''}` }),
+        btn('Comparar', () => onCompare([p.x, p.y]), 'primary'))));
+  };
+  async function searchParts() {
+    const videos = state.items.filter(i => i.video && i.duration >= 10);
+    if (videos.length < 2) return paintParts('Hacen falta al menos dos videos de más de 10 segundos.');
+    if (state.busy) return paintParts('Espera a que termine el análisis actual.');
+    searching = true; cancel = false; last = null;
+    const together = new Set((liveGroups() || []).flatMap(({ g }) => g.flatMap(a => g.map(b => a.id + '|' + b.id))));
+    let shown = -1;
+    paintParts('Leyendo videos…');
+    try {
+      last = await sharedAmong(videos, { skip: (a, b) => together.has(a.id + '|' + b.id), stopped: () => cancel,
+        progress: p => { const n = Math.floor(p * 100); if (n !== shown) paintParts(`Leyendo videos: ${shown = n} %. Puede tardar; deja la app abierta.`); } });
+      searching = false;
+      paintParts(!last ? 'Búsqueda cancelada. Lo ya leído quedó guardado.' : (last.found.length ? '' : 'No encontré partes repetidas.') + (last.failed ? ` No pude leer ${last.failed} video(s).` : ''));
+    } catch (e) { searching = false; paintParts('La búsqueda falló: ' + e.message); }
+  }
+  paintParts('');
 
   /* nada sale marcado: quitar es siempre una decisión de la persona */
   function prepare({ g }) {
@@ -86,6 +116,7 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
   function card(group, it, pick) {
     const out = marks.get(it);
     return h('article', { class: 'vzd-card' + (out ? ' out' : '') },
+      group.mirrored?.has(it) ? h('span', { class: 'vzd-turned', text: 'Volteado (espejo)' }) : null,
       h('button', { type: 'button', class: 'vz-thumb', 'aria-label': 'Abrir ' + it.file.name, onclick: () => onOpen(group.g, group.g.indexOf(it)) },
         it.thumb ? h('img', { src: it.thumb, alt: '' }) : h('span', { class: 'vz-noimg', text: it.audio ? '♪' : '?' }),
         it.timed && it.duration ? h('span', { class: 'vz-dur', text: fmt.duration(it.duration) }) : null),
@@ -115,12 +146,12 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
       return [view.from, view.serial, dupLevel(), ORDER.map(groupCount), dismissedCount(), edits,
         liveGroups().flatMap(x => x.g.filter(pass).sort(order).map(i => i.id + ':' + i.thumb?.length))].join('|');
     },
-    render(pass, order) {
+    render(pass, order, groupOrder = () => 0) {
       use(dupView().from);
       const groups = liveGroups().map(x => ({ ...x, g: x.g.filter(pass) })).filter(x => x.g.length > 1);
       groups.forEach(prepare);
       const waste = ({ g }) => g.reduce((t, i) => t + i.file.size, 0) - best(g).file.size;
-      groups.sort((a, b) => waste(b) - waste(a));   // primero donde más espacio se gana
+      groups.sort((a, b) => groupOrder(a, b) || waste(b) - waste(a));   // primero donde más espacio se gana
       const out = groups.flatMap(x => x.g.filter(i => marks.get(i)));
       const size = out.reduce((t, i) => t + i.file.size, 0);
       bar.hidden = !out.length;
@@ -129,8 +160,8 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
         btn(`Quitar ${out.length}`, async () => { if (await removeItems(out, out.length + ' duplicados marcados')) marks.clear(); changed(); }, 'primary'),
         ...(window.Visor.phone ? [btn('Borrar del teléfono', () => { if (!erasing) erase(groups, out.length); }, 'danger')] : []),
         btn('Copiar lista', () => copy(out)));
-      if (!groups.length) return [controls(), h('div', { class: 'vz-empty' }, h('p', { text: 'No encontré duplicados con esta exigencia y estos filtros.' }))];
-      return [controls(),
+      if (!groups.length) return [controls(), parts, h('div', { class: 'vz-empty' }, h('p', { text: 'No encontré duplicados con esta exigencia y estos filtros.' }))];
+      return [controls(), parts,
         h('p', { class: 'vzd-summary', text: `${groups.length === 1 ? '1 grupo' : groups.length + ' grupos'}. Quedándote con uno de cada uno liberas hasta ${fmt.size(groups.reduce((t, x) => t + waste(x), 0))}.` }),
         groups.some(x => copies(x).some(i => !marks.get(i))) ? btn(`Marcar copias idénticas (${groups.flatMap(copies).length})`, () => markCopies(groups), 'vzd-start') : null,
         btn('Revisar uno por uno', () => onCompare(ordered(groups[0]).slice(0, 4), review(groups, 0)), 'primary vzd-start'),

@@ -61,6 +61,20 @@ export function createGallery({ onClose, onOpen, onCompare, onSettings }) {
     minDur: field('', 'minDur', { placeholder: 'mín.' }), maxDur: field('', 'maxDur', { placeholder: 'máx.' }),
     minSize: field('', 'minSize', { placeholder: 'Sin límite' }), minHeight: field('Alto mínimo (px)', 'minHeight', { placeholder: 'Sin límite' }),
   };
+  /* orden de los grupos: solo tiene sentido con duplicados a la vista */
+  const groupFields = {
+    groupSort: field('Ordenar grupos', 'groupSort', { options: [['', 'Más espacio a liberar'], ['countDown', 'Grupos más grandes primero'], ['countUp', 'Grupos más pequeños primero'], ['simDown', 'Más parecidos primero'], ['simUp', 'Menos parecidos primero']] }),
+  };
+  Object.assign(fields, groupFields);
+  const groupOrder = (a, b) => {
+    const by = ui.filters.groupSort;
+    if (by === 'countDown' || by === 'countUp') return (by === 'countDown' ? -1 : 1) * (a.g.length - b.g.length);
+    if (by !== 'simDown' && by !== 'simUp') return 0;
+    /* los de distinta duración no muestran porcentaje: van al final */
+    const sim = x => x.exact ? 1.01 : x.trimmed ? null : x.sim, i = sim(a), j = sim(b);
+    if (i == null || j == null) return (i == null) - (j == null);
+    return by === 'simDown' ? j - i : i - j;
+  };
   const clearFilters = () => { const text = ui.filters.text; ui.filters = { ...emptyFilters(), text }; Object.values(fields).forEach(f => { f.input.value = ''; }); render(); };
   const filterPanel = h('div', { class: 'vz-filters', hidden: true }, Object.values(fields).map(f => f.node), textBtn('Limpiar filtros', clearFilters));
 
@@ -174,17 +188,18 @@ export function createGallery({ onClose, onOpen, onCompare, onSettings }) {
     marked.textContent = `Solo los marcados (${markedCount})`;
     marked.setAttribute('aria-pressed', String(ui.onlyMarked));
 
+    Object.values(groupFields).forEach(f => { f.node.hidden = !(ui.tab === 'dups' && found && liveGroups().length); });
     live = () => state.items.filter(pass).sort(order);
     let nodes = [];
     shown = [];
-    const key = ui.tab === 'dups' && found && all.length ? dups.key(pass, order) : null, same = key !== null && key === lastKey;
+    const key = ui.tab === 'dups' && found && all.length ? dups.key(pass, order) + `|${ui.filters.groupSort || ''}` : null, same = key !== null && key === lastKey;
     lastKey = key;
     if (!same) dups.hide();
     if (!all.length) {
       if (!state.busy) nodes = [emptyState('Elige una carpeta para buscar duplicados, o añade archivos sueltos.', h('div', { class: 'vz-actions' }, textBtn('Analizar una carpeta', openFolder, 'primary'), textBtn('Añadir archivos', () => document.querySelector('#file').click())))];
     } else if (ui.tab === 'dups') {
       if (found) {
-        if (!same) nodes = dups.render(pass, order);
+        if (!same) nodes = dups.render(pass, order, groupOrder);
       } else if (state.busy) {
         nodes = [emptyState(state.busy === 'dups' ? 'Buscando duplicados… Aparecerán aquí al terminar.' : 'Primero termino de analizar los archivos; después busco los duplicados.')];
       } else nodes = [emptyState('La búsqueda no ha terminado.', textBtn('Buscar duplicados', computeDuplicates, 'primary'))];

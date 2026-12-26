@@ -22,7 +22,24 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 5. Ajustes: probar la pantalla nueva; valorar limpiar la caché del conversor de video.
 6. Al recuperar sin nada nuevo, evitar que aparezca «Analizando» mientras solo se lee lo guardado.
 
-**26 de diciembre, por probar en el APK:** aviso de carpeta ancho y visible; «Detener» ya no reanuda solo (botón «Continuar»); vaciar la bandeja detiene el análisis; Proyectos a pantalla completa sin «Cerrar»; Visor sin flecha; Ajustes → Administrar va directo.
+**26 de diciembre, el usuario respondió «todo bien» tras estos cambios:** aviso de carpeta ancho y visible; «Detener» ya no reanuda solo (botón «Continuar»); vaciar la bandeja detiene el análisis; Proyectos a pantalla completa sin «Cerrar»; Visor sin flecha; Ajustes → Administrar va directo.
+
+**Revisión del motor del Visor (26 dic):** `signatureOf` reduce por mitades (antes, una copia comprimida de una foto con mucho detalle daba 0.739 y no se detectaba); `VERSION` 8, así que todo se analiza una vez más. Un archivo ilegible ya no tumba la búsqueda de duplicados. Falta probar en el APK (incluida la velocidad). Por revisar: videos recortados a la vez al inicio y al final (`deep.js` solo prueba desfases de ±3 s).
+
+**26 dic, por probar en el APK:** desfase guardado; fila de zoom fija; videos horizontales apilados en el teléfono; barra de duplicados marcados reordenada.
+**Ideas pendientes:** métricas SSIM/MS-SSIM/VMAF (principales, para comparar calidad) con PSNR, nitidez y ruido de apoyo; grupos de duplicados que se parten (se compara contra un representante); comparar más de 4 a la vez; el zoom de cámara quizá cuente como agitación (falta precisar).
+
+**26 dic, por probar en el APK:** comparación salta a instantes seguros (centro de cuadro) y repinta a los 300 ms; ajuste de desfase de 1 cuadro; A y B no se pueden repetir. Las métricas SSIM/PSNR/nitidez/ruido ya existen («¿Cuál tiene mejor calidad?»); no se agregan más.
+
+**26 dic:** botón «Buscar parte repetida» (comparación → Desfase; `analysis/overlap.js`, precisión de 2 s, sin probar con videos reales). Se quitó el número de cuadro del reproductor. Pendiente: cortar y unir automático con la mejor calidad, y barra con las dos marcas del tramo.
+
+**26 dic:** en Duplicados, «Buscar partes repetidas en mis videos» (todos contra todos, lectura cada 2 s guardada). No se marcan para borrar. Sin probar con videos reales ni en el APK.
+
+**26 dic, por probar en el APK:** quitado el hueco sobre el título; en Duplicados, «Filtros → Ordenar grupos» (por cantidad de archivos o parecido).
+
+**26 dic, por probar en el APK:** las listas de opciones abren un panel inferior propio (`core/27-selector.js`).
+
+**26 dic, por probar en el APK:** duplicados en espejo (`signature.flip`, etiqueta «Volteado») y estirados hasta 35 % (`match.forShape`, más exigente). En «Comparar», botón «Voltear» (se activa solo si es espejo). «Buscar parte repetida» ya entiende espejos.
 
 **Forma de probar para el usuario:** explicar los pasos del teléfono sin jerga.
 

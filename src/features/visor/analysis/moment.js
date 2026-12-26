@@ -1,16 +1,16 @@
 /* «Mismo momento» entre dos videos. El resultado se recuerda mientras la app siga abierta. */
 import { findOffset } from './offset.js';
-import { signatureOf } from './signature.js';
+import { signatureOf, flip } from './signature.js';
 import { waitFor, seekTo } from './probe.js';
 
 const memo = new WeakMap();   // archivo A -> archivo B -> promesa
 export const needsMoment = (a, b) => a.video && b.video && !a.unreadable && !b.unreadable && Math.abs(a.duration - b.duration) > .5;
 
-async function sampler(file) {
+async function sampler(file, turned) {
   const v = Object.assign(document.createElement('video'), { muted: true, preload: 'auto' }), url = URL.createObjectURL(file);
   const free = () => { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); };
   try { const ready = waitFor(v, 'loadeddata'); v.src = url; await ready; } catch (e) { free(); throw e; }
-  return { free, async at(t) { await seekTo(v, Math.max(0, Math.min(t, v.duration - .05))); return signatureOf(v); } };
+  return { free, async at(t) { await seekTo(v, Math.max(0, Math.min(t, v.duration - .05))); const f = signatureOf(v); return turned ? flip(f) : f; } };
 }
 
 async function search(a, b, progress) {
@@ -19,7 +19,7 @@ async function search(a, b, progress) {
   const s = await sampler(short.file);
   let l, best = null;
   try {
-    l = await sampler(long.file);
+    l = await sampler(long.file, !!a.turned !== !!b.turned);
     /* primero cerca del inicio (rápido); si no, por todo el video largo */
     for (const to of extra > 12 ? [15, extra + 3] : [15]) {
       for (const part of [.5, .2, .8]) {
@@ -35,7 +35,8 @@ async function search(a, b, progress) {
 }
 
 export function sameMoment(a, b, { progress = () => {}, force = false } = {}) {
-  const map = memo.get(a.file) || memo.set(a.file, new Map()).get(a.file);
+  const byTurn = memo.get(a.file) || memo.set(a.file, [new Map(), new Map()]).get(a.file);
+  const map = byTurn[+(!!a.turned !== !!b.turned)];
   let job = !force && map.get(b.file);
   if (!job) {
     const listeners = new Set();

@@ -24,11 +24,37 @@ export function signatureOfPixels(rgba) {
   return { v, n: Math.sqrt(n), c: colorOf(rgba) };
 }
 
-let ctx;
+/* Se reduce por mitades hasta un tamaño fijo. Reducir de golpe a 16×16 se salta píxeles, y una copia más
+   pequeña o más comprimida de la misma foto dejaba de parecerse. */
+const layers = [];
+function draw(i, source, width, height) {
+  const c = layers[i] ||= document.createElement('canvas');
+  c.width = width; c.height = height;
+  const g = c.getContext('2d', { willReadFrequently: width === 16 });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(source, 0, 0, width, height);
+  return c;
+}
 export function signatureOf(source) {
-  ctx ||= Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(source, 0, 0, 16, 16);
-  return signatureOfPixels(ctx.getImageData(0, 0, 16, 16).data);
+  let w = source.videoWidth || source.naturalWidth || source.width || 256, h = source.videoHeight || source.naturalHeight || source.height || 256;
+  let i = 0, last = source;
+  while (w > 512 || h > 512) { w = Math.ceil(w / 2); h = Math.ceil(h / 2); last = draw(i++, last, w, h); }
+  for (const n of [256, 128, 64, 32, 16]) last = draw(i++, last, n, n);
+  return signatureOfPixels(last.getContext('2d').getImageData(0, 0, 16, 16).data);
+}
+
+/* la firma vista en un espejo, sin volver a leer el archivo */
+const flips = new WeakMap();
+export function flip(f) {
+  if (!f) return f;
+  let out = flips.get(f);
+  if (!out) {
+    const v = new Int8Array(256);
+    for (let i = 0; i < 256; i++) v[i] = f.v[i - (i % 16) + 15 - (i % 16)];
+    out = { v, n: f.n, c: f.c && [1, 0, 3, 2].flatMap(q => f.c.slice(q * 3, q * 3 + 3)) };
+    flips.set(f, out);
+  }
+  return out;
 }
 
 export function ncc(a, b) {

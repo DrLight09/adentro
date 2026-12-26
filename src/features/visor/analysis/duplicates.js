@@ -12,7 +12,9 @@ async function sameBytes(a, b, stopped) {
   if (a.size !== b.size) return false;
   const known = seen.get(a) || seen.set(a, new WeakMap()).get(a);
   if (known.has(b)) return known.get(b);
-  const same = await readBoth(a, b, stopped);
+  /* si uno ya no se puede leer (movido o borrado), no tumba toda la búsqueda */
+  const same = await readBoth(a, b, stopped).catch(() => null);
+  if (same === null) return false;
   if (!stopped()) known.set(b, same);
   return same;
 }
@@ -46,7 +48,7 @@ export async function findDuplicates(items, { level, dismissed = new Set(), stop
     if (stopped()) return null;
     const rest = clusters.length - i - 1;
     if (used.has(c)) { done += rest; continue; }
-    const members = [c];
+    const members = [c], mirrored = new Set();   // volteados respecto al que encabeza
     let sim = 1, trimmed = false;
     for (const other of clusters.slice(i + 1)) {
       progress(false, done++, pairs);
@@ -58,10 +60,11 @@ export async function findDuplicates(items, { level, dismissed = new Set(), stop
       if (deep === null) failed++;
       if (!hit && !deep) continue;
       if (hit) sim = Math.min(sim, hit.sim); else trimmed = true;
+      if (hit?.mirrored || deep === 'mirrored') other.forEach(x => mirrored.add(x));
       members.push(other); used.add(other);
     }
     const g = members.flat();
-    if (g.length > 1) groups.push({ exact: members.length === 1, sim, trimmed, g, twins: new Map(members.flatMap((m, k) => m.map(x => [x, m.length > 1 ? k : -1]))) });
+    if (g.length > 1) groups.push({ exact: members.length === 1, sim, trimmed, mirrored, g, twins: new Map(members.flatMap((m, k) => m.map(x => [x, m.length > 1 ? k : -1]))) });
   }
   return stopped() ? null : Object.assign(groups, { failed });
 }

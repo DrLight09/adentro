@@ -33,7 +33,9 @@ export const savedStats = async () => {
   return { count: all.filter(r => r.v === VERSION).length, bytes: all.reduce((t, r) => t + (r.thumb?.length || 0) + 200, 0) };
 };
 export const clearSaved = () => idb('readwrite', s => s.clear());
-V.analysis = { stats: savedStats, clear: clearSaved };
+V.analysis = { stats: savedStats, clear: clearSaved,
+  get: key => idb('readonly', s => s.get(key)),
+  put: async (key, value) => { if (persist()) await idb('readwrite', s => s.put(value, key)); } };
 
 const cache = new Map();
 export const state = { items: [], busy: '', progress: '', ratio: 0, missing: 0, failed: 0, error: '' };
@@ -54,6 +56,7 @@ export const stopWork = () => { stop = true; state.halted = true; };   // lo det
 const stopped = () => stop;
 const mediaEntries = () => V.workspace.entries.filter(e => isMediaFile(e.file));
 /* sin la ruta: un proyecto recuperado la pierde y el análisis guardado debe seguir sirviendo */
+const RESULTS = `${VERSION}.2`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
 const keyOf = e => `${e.name}|${e.file.size}|${e.file.lastModified}`;
 const persist = () => flag(KEEP) || V.prefs?.get('autoDraft') !== false;   // si se guarda la copia automática, también su análisis
 /* identidad de cada archivo entre sesiones; #n distingue a los que coinciden en todo */
@@ -69,8 +72,8 @@ async function saveResult(value) {
   const r = results.get(value);
   if (!persist() || !fresh(r)) return;
   const fp = prints();
-  const groups = r.groups.map(x => ({ exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: x.g.filter(i => fp.has(i)).map(i => [fp.get(i), x.twins.get(i)]) }));
-  await idb('readwrite', s => s.put({ v: 1, no: dismissed.size, failed: r.failed, files: [...fp.values()], groups }, 'dups|' + value)).catch(e => console.warn('[análisis]', e));
+  const groups = r.groups.map(x => ({ exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: x.g.filter(i => fp.has(i)).map(i => [fp.get(i), x.twins.get(i), x.mirrored?.has(i)]) }));
+  await idb('readwrite', s => s.put({ v: RESULTS, no: dismissed.size, failed: r.failed, files: [...fp.values()], groups }, 'dups|' + value)).catch(e => console.warn('[análisis]', e));
 }
 /* lo que cambió, se movió o se borró no coincide: queda fuera y obliga a volver a comparar */
 async function restoreResults() {
@@ -79,12 +82,12 @@ async function restoreResults() {
   for (const value of ORDER) {
     if (results.has(value)) continue;
     const rec = await idb('readonly', s => s.get('dups|' + value)).catch(() => null);
-    if (rec?.v !== 1 || rec.no !== dismissed.size) continue;
+    if (rec?.v !== RESULTS || rec.no !== dismissed.size) continue;
     const checked = new Set(rec.files.map(k => byFp.get(k)).filter(Boolean));
     if (!checked.size) continue;
     const groups = rec.groups.map(x => {
-      const found = x.g.map(([k, twin]) => [byFp.get(k), twin]).filter(p => p[0]);
-      return { exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: found.map(p => p[0]), twins: new Map(found) };
+      const found = x.g.map(([k, twin, turned]) => [byFp.get(k), twin, turned]).filter(p => p[0]);
+      return { exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: found.map(p => p[0]), twins: new Map(found.map(p => [p[0], p[1]])), mirrored: new Set(found.filter(p => p[2]).map(p => p[0])) };
     }).filter(x => x.g.length > 1);
     results.set(value, { groups, checked, failed: rec.failed, version, serial: ++serial });
     if (value === level || !recent) recent = value;
@@ -223,10 +226,10 @@ export function computeDuplicates() {
   return dupsRun = runDuplicates();
 }
 /* con «Recordar» activado, la evidencia de la segunda revisión también sobrevive a que se cierre la app */
-const pairId = (a, b) => 'deep|' + [a, b].map(f => keyOf({ name: f.name, file: f })).join('|');
+const pairId = (a, b) => `deep${VERSION}|` + [a, b].map(f => keyOf({ name: f.name, file: f })).join('|');
 const store = {
-  load: async (a, b) => persist() ? idb('readonly', s => s.get(pairId(a, b))).catch(() => null) : null,
-  save: (a, b, e) => { if (persist()) idb('readwrite', s => s.put(e, pairId(a, b))).catch(() => {}); },
+  load: async (a, b, tag = '') => persist() ? idb('readonly', s => s.get(pairId(a, b) + tag)).catch(() => null) : null,
+  save: (a, b, e, tag = '') => { if (persist()) idb('readwrite', s => s.put(e, pairId(a, b) + tag)).catch(() => {}); },
 };
 /* mientras se reproduce, el análisis espera: los videos en pantalla van primero */
 async function pause() {

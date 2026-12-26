@@ -1,6 +1,8 @@
 /* Comparador unificado: cabecera con modos, escenario, transporte y panel de datos. */
 import { h, icon, mount } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
+import { matchPair, LEVELS } from '../analysis/match.js';
+import { sharedPart } from '../analysis/overlap.js';
 import { measureFps, waitFor } from '../analysis/probe.js';
 import { sameMoment, needsMoment } from '../analysis/moment.js';
 import { removeItems } from '../library.js';
@@ -82,34 +84,74 @@ export function createCompare({ onClose }) {
     const offsetInputs = [];
     const offsetRows = L.flatMap((it, k) => {
       if (!k || !it.video) return [];
-      const input = offsetInputs[k] = h('input', { type: 'number', step: .05, value: 0, class: 'cmpv-num', 'aria-label': 'Desfase de ' + letter(k) + ' en segundos', onchange: () => { touched.add(k); player.setOffset(k, +input.value || 0); } });
-      const nudge = d => btn((d > 0 ? '+' : '−') + Math.abs(d), () => { touched.add(k); input.value = Math.round((player.offsets[k] + d) * 100) / 100; player.setOffset(k, +input.value); });
-      return [h('div', { class: 'cmpv-offset' }, h('span', { text: `Desfase ${letter(k)} (s)` }), nudge(-.1), input, nudge(.1), btn('Alinear solo', () => autoAlign(k, true)))];
+      const input = offsetInputs[k] = h('input', { type: 'number', step: .05, value: 0, class: 'cmpv-num', 'aria-label': 'Desfase de ' + letter(k) + ' en segundos', onchange: () => { touched.add(k); player.setOffset(k, +input.value || 0); remember(k, +input.value || 0, true); } });
+      const nudge = dir => btn((dir > 0 ? '+' : '−') + '1 cuadro', () => { touched.add(k); input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1000) / 1000; player.setOffset(k, +input.value); remember(k, +input.value, true); });
+      return [h('div', { class: 'cmpv-offset' }, h('span', { text: `Desfase ${letter(k)} (s)` }), nudge(-1), input, nudge(1), btn('Alinear solo', () => autoAlign(k, true)), btn('Buscar parte repetida', () => findPart(k)))];
     });
     const offsets = h('div', { class: 'cmpv-offsets', hidden: true }, offsetRows);
     const offsetBtn = alignable ? btn('Desfase', () => { offsets.hidden = !offsets.hidden; offsetBtn.setAttribute('aria-pressed', String(!offsets.hidden)); }) : null;
 
-    const touched = new Set();
+    const touched = new Set(), weak = new Set();
+    /* el desfase se guarda: al volver a abrir la pareja no se busca de nuevo */
+    const store = () => window.Visor.analysis;
+    const key = k => 'moment|' + [L[0], L[k]].map(i => `${i.file.name}|${i.file.size}|${i.file.lastModified}${i.turned ? '|espejo' : ''}`).join('|');
+    /* voltear: afecta a lo que se ve, a cortina y diferencia, a las medidas y a «Alinear solo» */
+    const turn = (k, on) => { L[k].turned = on; stage.media[k].toggleAttribute('data-turned', on); if (on) stage.media[k].dataset.turned = '1'; player.seek(player.time); };
+    /* cada comparación empieza sin voltear: los archivos y sus elementos se reutilizan */
+    L.forEach((it, k) => { it.turned = false; delete stage.media[k].dataset.turned; });
+    const turnButtons = L.flatMap((it, k) => {
+      if (!k || it.audio) return [];
+      const b = btn('Voltear ' + letter(k), () => { turn(k, !L[k].turned); b.setAttribute('aria-pressed', String(L[k].turned)); });
+      let same = false;
+      try { same = !!matchPair(L[0], it, LEVELS.loose)?.mirrored; } catch { /* sin firmas: se voltea a mano */ }
+      b.setAttribute('aria-pressed', 'false');
+      if (same) queueMicrotask(() => { turn(k, true); b.setAttribute('aria-pressed', 'true'); });   // ya se sabe que está en espejo
+      return [b];
+    });
+    const remember = (k, offset, manual) => store()?.put(key(k), { offset, quality: 1, manual }).catch(() => {});
     async function autoAlign(k, force) {
       try {
         const name = letter(k);
-        say(`Buscando el mismo momento de ${name}…`);
-        const r = await sameMoment(L[0], L[k], { force, progress: p => { if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`); } });
+        const saved = await store()?.get(key(k)).catch(() => null);
         if (!s.alive || (!force && touched.has(k))) return;
+        let r = saved && !(force && saved.manual) ? saved : null;
+        if (!r) say(`Buscando el mismo momento de ${name}…`);
+        r ||= await sameMoment(L[0], L[k], { force: force && weak.has(k), progress: p => { if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`); } });
+        if (!s.alive || (!force && touched.has(k))) return;
+        weak.delete(k);
+        if (!r || r.quality < GOOD) weak.add(k);
+        else if (!saved?.manual || force) remember(k, r.offset, false);
         if (!r || r.quality < GOOD) return say(`No encontré el mismo momento en ${name}. Puedes reintentar o usar «Desfase».`, () => autoAlign(k, true));
         offsetInputs[k].value = r.offset; player.setOffset(k, r.offset); player.seek(player.start);
         say(`${name} alineado (${r.offset.toLocaleString('es-CO')} s). Se compara solo el tramo común.${r.quality >= SURE ? '' : ' Revísalo a ojo.'}`);
       } catch (e) { if (s.alive) say('No pude alinear: ' + e.message, () => autoAlign(k, true)); }
     }
+    let finding = false;
+    async function findPart(k) {
+      if (finding) return;
+      finding = true;
+      const A = letter(0), B = letter(k), at = fmt.duration;
+      try {
+        player.pause();
+        const r = await sharedPart(L[0], L[k], { stopped: () => !s.alive, progress: p => { if (s.alive) say(`Buscando la parte repetida (puede tardar varios minutos)… ${Math.round(p * 100)} %`); } });
+        if (!s.alive) return;
+        if (!r) return say(`No encontré un tramo repetido entre ${A} y ${B}.`);
+        const offset = r.b - r.a;
+        touched.add(k); offsetInputs[k].value = offset; player.setOffset(k, offset); remember(k, offset, true); player.seek(r.a);
+        /* plan de unión: primero el que empieza antes en la historia */
+        const [head, tail, join, from] = r.a >= r.b ? [A, B, r.a, r.b] : [B, A, r.b, r.a];
+        say(`Se repite unos ${at(r.length)}: ${A} ${at(r.a)}–${at(r.a + r.length)} = ${B} ${at(r.b)}–${at(r.b + r.length)}. Para unirlos: ${head} desde el inicio hasta ${at(join)} y luego ${tail} desde ${at(from)}.`);
+      } catch (e) { if (s.alive) say('No pude buscarla: ' + e.message); }
+      finally { finding = false; }
+    }
     async function alignAll() {
-      for (let k = 1; k < L.length && s.alive; k++) if (needsMoment(L[0], L[k])) await autoAlign(k);
+      for (let k = 1; k < L.length && s.alive; k++) if (L[0].video && L[k].video && (needsMoment(L[0], L[k]) || await store()?.get(key(k)).catch(() => null))) await autoAlign(k);
     }
 
     function tick() {
       seek.min = player.start; seek.max = player.duration || 1; seek.value = player.time;
-      const numbers = frames.flatMap((times, k) => times ? [`${letter(k)} ${frameIndex(times, Math.max(0, player.time + player.offsets[k])) + 1}`] : []).join(', ');
       clock.textContent = player.playing ? `${fmt.duration(Math.floor(player.time - player.start), 'auto')} / ${fmt.duration(player.duration - player.start, 'auto')}`
-        : `${stamp(player.time)}${numbers ? `, cuadro ${numbers}` : ''}`;
+        : stamp(player.time);
       play.textContent = player.playing ? 'Pausa' : 'Reproducir';
     }
     /* medidas de calidad, y parecido SSIM/PSNR de los dos elegidos con el desfase que se esté usando */
@@ -181,7 +223,9 @@ export function createCompare({ onClose }) {
     });
     function setPair(a, b) {
       if (a === b) b = (a + 1) % L.length;
-      pairA.value = a; pairB.value = b;
+      /* lo elegido en un lado no aparece en la lista del otro */
+      const list = (select, other, value) => { select.replaceChildren(...names.filter(([v]) => v !== other).map(([v, text]) => new Option(text, v))); select.value = value; };
+      list(pairA, b, a); list(pairB, a, b);
       stage.set({ a, b }); refill();
     }
     function setMode(mode) {
@@ -218,12 +262,12 @@ export function createCompare({ onClose }) {
         h('div', { class: 'cmpv-center' }, pair, stage.root, status, offsets,
           h('div', { class: 'cmpv-transport' },
             videos ? [play, stepper('back', 'Cuadro anterior', -1), stepper('next', 'Cuadro siguiente', 1), h('div', { class: 'cmpv-time' }, seek, clock), sound, offsetBtn] : null,
-            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt))),
+            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons)),
         panel));
 
     Object.assign(s, { setMode, setZoom, step, showPanel, panel, setHeld: held => { if (stage.view.mode === 'flip') stage.set({ held }); }, refill });
     root.hidden = false;
-    setMode('side'); showPanel(wide() || !!options.measure); refill(); tick();
+    setPair(0, 1); setMode('side'); showPanel(wide() || !!options.measure); refill(); tick();
     if (options.measure) runQuality();
     else alignAll();
 

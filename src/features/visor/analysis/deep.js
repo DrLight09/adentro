@@ -2,7 +2,8 @@
    largo, permitiendo un arranque desfasado.
    Lo caro (abrir videos y buscar fotogramas) produce una «evidencia» que no depende de la exigencia; el veredicto
    sale de ella al instante. Cambiar de Estricto a Normal o Flexible no vuelve a abrir lo ya revisado. */
-import { ncc, colorDistance, signatureOf } from './signature.js';
+import { forShape } from './match.js';
+import { ncc, colorDistance, signatureOf, flip } from './signature.js';
 import { waitFor, seekTo } from './probe.js';
 
 const SHIFTS = [0, 1, -1, .5, -.5, 1.5, -1.5, 2, -2, 3, -3];
@@ -38,7 +39,7 @@ function sampler(file, pause) {
   };
 }
 
-async function collect(short, long, stopped, pause) {
+async function collect(short, long, stopped, pause, mirrored) {
   const D = short.duration, a = sampler(short.file, pause), b = sampler(long.file, pause);
   try {
     const anchors = [];
@@ -46,7 +47,7 @@ async function collect(short, long, stopped, pause) {
       for (const move of [0, -1, -2, 1, -3, 2]) {   // fotograma de un solo color: se corre hasta que no lo sea
         if (stopped()) return null;
         const t = want + move, f = t >= 0 && t < D ? await a.at(t) : null;
-        if (f) { anchors.push({ t, f }); break; }
+        if (f) { anchors.push({ t, f: mirrored ? flip(f) : f }); break; }
       }
     }
     if (anchors.length < 4) return { pairs: [], varied: 0 };
@@ -71,19 +72,26 @@ async function collect(short, long, stopped, pause) {
 export const judgeEvidence = (e, level) => e.pairs.length >= 4 && e.varied >= 2 &&
   e.pairs.filter(([q, color]) => q < level.video || color > level.color).length <= 1;
 
-/* true, false, o null si no se pudo leer (no se recuerda: se reintenta) */
+/* true, 'mirrored' si coincide en espejo, false, o null si no se pudo leer (no se recuerda: se reintenta) */
 export async function deepMatch(x, y, level, stopped, { pause = async () => {}, store } = {}) {
-  if (!x.video || !y.video || Math.abs(x.duration - y.duration) <= .5 || Math.abs(x.w / x.h - y.w / y.h) > .08) return false;
+  if (!x.video || !y.video || Math.abs(x.duration - y.duration) <= .5) return false;
+  const rules = forShape(x, y, level);
+  if (!rules) return false;
   const [short, long] = x.duration < y.duration ? [x, y] : [y, x];
-  if (!first(short, 6).some(p => first(long, 8).some(q => similar(p.f, q.f, level)))) return false;
-  const seen = get(memo, short.file, () => new Map());
-  let e = seen.get(long.file) || await store?.load(short.file, long.file);
-  if (!e) {
-    const run = () => collect(short, long, stopped, pause);
-    try { e = await run().catch(run); } catch { return null; }
-    if (!e) return false;   // detenido
-    store?.save(short.file, long.file, e);
+  for (const mirrored of [false, true]) {
+    const turn = f => mirrored ? flip(f) : f;
+    if (!first(short, 6).some(p => first(long, 8).some(q => similar(turn(p.f), q.f, rules)))) continue;
+    const seen = get(memo, short.file, () => new Map()), tag = mirrored ? '|espejo' : '';
+    const byLong = get(seen, long.file, () => new Map());
+    let e = byLong.get(tag) || await store?.load(short.file, long.file, tag);
+    if (!e) {
+      const run = () => collect(short, long, stopped, pause, mirrored);
+      try { e = await run().catch(run); } catch { return null; }
+      if (!e) return false;   // detenido
+      store?.save(short.file, long.file, e, tag);
+    }
+    byLong.set(tag, e);
+    if (judgeEvidence(e, rules)) return mirrored ? 'mirrored' : true;
   }
-  seen.set(long.file, e);
-  return judgeEvidence(e, level);
+  return false;
 }

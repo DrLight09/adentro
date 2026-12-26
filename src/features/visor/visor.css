@@ -111,3 +111,18 @@
 }
 @keyframes vz-forward{from{opacity:0;translate:28px 0}}
 @keyframes vz-back{from{opacity:0}}
+
+/* barra de duplicados marcados en el teléfono: el total arriba, las dos acciones parejas y la lista debajo */
+@media(max-width:799px){
+  .vzd-bar:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .vzd-bar .btn{min-height:44px;margin:0}
+  .vzd-bar strong,.vzd-bar .btn:last-child{grid-column:1/-1;text-align:center;margin:0}
+  .vzd-bar .btn:nth-of-type(1):nth-last-of-type(2){grid-column:1/-1}
+}
+
+.vzd-parts{display:flex;flex-direction:column;gap:8px;padding:8px 16px}
+.vzd-parts>.btn{min-height:44px}
+
+.vz-label[hidden]{display:none}
+
+.vzd-turned{display:block;padding:4px 10px;font-size:.75rem;font-weight:600;color:var(--accent)}

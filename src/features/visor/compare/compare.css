@@ -92,3 +92,16 @@
   .cmpv .cmpv-bar .cmpv-seg .cmpv-btn[aria-pressed=true]{background:#f2f4f3}
 }
 .cmpv .cmpv-step{display:inline-grid;place-items:center;min-width:44px}
+
+/* el valor del zoom ocupa siempre lo mismo: la fila no se mueve */
+.cmpv-zoom .cmpv-clock{flex:none;width:3.2em;text-align:right}
+/* en el teléfono, los videos horizontales van uno encima del otro, también si son tres o cuatro */
+@media(max-width:799px){
+  .cmpv-stage[data-mode=side]:has(>.cmpv-layer:nth-child(3)):not(.portrait){grid-template-columns:minmax(0,1fr)}
+}
+
+/* el tiempo ocupa siempre lo mismo: la barra no salta al pausar */
+.cmpv-time .cmpv-clock{flex:none;min-width:13ch;text-align:right;font-variant-numeric:tabular-nums}
+
+/* volteado en su propio centro y ampliado en el mismo punto que los demás */
+.cmpv-layer [data-turned]{transform:scale(var(--zoom)) translateX(calc(100% - 2*var(--ox))) scaleX(-1)}

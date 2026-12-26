@@ -1,7 +1,7 @@
 /* Lee un archivo: dimensiones, duración, miniatura y firmas de sus fotogramas. */
 import { signatureOf } from './signature.js';
 
-export const VERSION = 7;   // súbela si cambia lo que se guarda de cada archivo
+export const VERSION = 8;   // súbela si cambia lo que se guarda de cada archivo
 export const isVideoFile = f => /^video\//.test(f.type) || /\.(mp4|m4v|webm|mov|mkv|ogv|avi|3gp|wmv|flv)$/i.test(f.name);
 export const isAudioFile = f => /^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|amr)$/i.test(f.name);
 export const isMediaFile = f => /^(image|video|audio)\//.test(f.type) || isAudioFile(f) || /\.(mkv|mov|m4v|avi|3gp|wmv|flv|avif|heic|heif|tiff?)$/i.test(f.name);

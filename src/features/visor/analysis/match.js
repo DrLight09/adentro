@@ -1,5 +1,18 @@
 /* ¿Dos archivos muestran lo mismo? Solo compara firmas ya calculadas: no toca el DOM. */
-import { ncc, colorDistance } from './signature.js';
+import { ncc, colorDistance, flip } from './signature.js';
+
+/* La firma ya iguala las proporciones, así que un video estirado o aplastado se puede comparar; a cambio se le
+   exige más parecido. Devuelve la exigencia que toca, o null si la forma es demasiado distinta. */
+export function forShape(a, b, level) {
+  const off = Math.abs(Math.log((a.w / a.h) / (b.w / b.h)));
+  if (off > Math.log(1.35)) return null;
+  if (!(off > .05)) return level;
+  const up = x => x + (1 - x) * .4;
+  return { video: up(level.video), image: up(level.image), color: level.color * .8 };
+}
+
+const flipped = new WeakMap();
+const mirror = it => flipped.get(it.s) || flipped.set(it.s, { ...it, s: it.s.map(x => ({ ...x, f: flip(x.f) })), e: it.e.map(x => ({ ...x, f: flip(x.f) })) }).get(it.s);
 
 /* exigencia: parecido mínimo en video y en foto, y diferencia de color tolerada (0–255) */
 export const LEVELS = {
@@ -37,7 +50,16 @@ function judge({ pairs, kind, shared, shift }, a, level) {
 }
 
 export function matchPair(a, b, level = LEVELS.normal) {
-  if (a.video !== b.video || Math.abs(a.w / a.h - b.w / b.h) > .08) return null;
+  if (a.video !== b.video) return null;
+  const rules = forShape(a, b, level);
+  if (!rules) return null;
+  const hit = compare(a, b, rules);
+  if (hit) return hit;
+  const seen = compare(a, mirror(b), rules);   // en espejo solo si del derecho no coincide
+  return seen && { ...seen, mirrored: true };
+}
+
+function compare(a, b, level) {
   let best = null;
   for (const c of align(a, b)) {
     const r = judge(c, a, level);

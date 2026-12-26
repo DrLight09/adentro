@@ -26,3 +26,22 @@ body.mode-host #shell{animation:entra .22s ease}
   dialog.has-nav{box-sizing:border-box;padding-bottom:calc(66px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))!important}
   dialog.pj-dlg{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;padding-top:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 16px);scroll-padding-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px))}
 }
+
+/* en el APK y la app instalada el margen de la cámara ya lo pone «body»: no se suma otra vez */
+.apk .wrap{padding-top:0}
+.apk .wrap header{top:var(--sat);padding-top:8px}
+@media (display-mode:standalone){.wrap{padding-top:0}.wrap header{top:var(--sat);padding-top:8px}}
+
+/* panel de opciones desde abajo */
+dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:75dvh;margin:0 auto;padding:8px 8px calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) + 8px);border:0;border-radius:24px 24px 0 0;background:var(--bg);color:var(--ink);overflow:auto;animation:sheet-up .2s ease-out}
+dialog.sheet::backdrop{background:#0009}
+dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
+.sheet-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:8px 12px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left}
+.sheet-opt::after{content:"";flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--line)}
+.sheet-opt[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:600}
+.sheet-opt[aria-pressed=true]::after{border:6px solid var(--accent)}
+.sheet-opt:disabled{opacity:.45}
+@keyframes sheet-up{from{transform:translateY(40%);opacity:0}}
+@media(prefers-reduced-motion:reduce){dialog.sheet{animation:none}}
+
+.cfg-screen.has-nav .cfg-back{display:none}

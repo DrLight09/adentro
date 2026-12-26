@@ -11,6 +11,15 @@ export function createPlayer(items, media, onTick, offsets = items.map(() => 0),
   const fit = v => Math.max(start(), Math.min(v, end()));
   const local = k => t + offsets[k];
 
+  /* instantes seguros: el centro de un cuadro del video con más cuadros. Se llegue como se llegue (barra,
+     pausa o paso), el mismo punto muestra siempre la misma pareja de cuadros. */
+  const finest = () => { let ref = -1, rate = 0; frames.forEach((times, k) => { if (times && times.length / items[k].duration > rate) { rate = times.length / items[k].duration; ref = k; } }); return ref; };
+  function snap(value) {
+    const ref = finest();
+    if (ref < 0) return value;
+    const i = frameIndex(frames[ref], Math.max(0, value + offsets[ref]));
+    return frameCenter(frames[ref], i, items[ref].duration) - offsets[ref];
+  }
   function aim([it, v, k]) {
     const times = frames[k];
     if (!times) return localTime(it, offsets[k], t);
@@ -28,6 +37,8 @@ export function createPlayer(items, media, onTick, offsets = items.map(() => 0),
       await Promise.all(videos().filter(([, v]) => !v.error && v.readyState).map(x => seekTo(x[1], aim(x)).catch(() => {})));
       if (!playing && !dead) onSettled();
     }
+    /* en el teléfono el cuadro nuevo a veces tarda en pintarse: se repinta una vez más */
+    setTimeout(() => { if (!playing && !placing && !dead) onSettled(); }, 300);
     placing = false;
   }
   function loop(now) {
@@ -62,7 +73,7 @@ export function createPlayer(items, media, onTick, offsets = items.map(() => 0),
     playing = false;
     cancelAnimationFrame(frame);
     for (const [, v] of videos()) { v.pause(); v.playbackRate = 1; }
-    if (was) place();   // cada uno se detuvo en un cuadro distinto: se llevan al mismo instante
+    if (was) { t = fit(snap(t)); place(); }   // cada uno se detuvo en un cuadro distinto: se llevan al mismo instante
     onTick();
   }
   function play() {
@@ -97,7 +108,7 @@ export function createPlayer(items, media, onTick, offsets = items.map(() => 0),
     get duration() { return end(); },
     get start() { return start(); },
     toggle: () => playing ? pause() : play(),
-    seek(value) { t = fit(value); place(); onTick(); },
+    seek(value) { t = fit(snap(value)); place(); onTick(); },
     setOffset(k, value) { offsets[k] = value; t = fit(t); place(); onTick(); },
     /* los fotogramas llegan después de abrir: se recoloca con la precisión nueva */
     refresh() { place(); onTick(); },

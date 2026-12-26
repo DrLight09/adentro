@@ -1255,6 +1255,25 @@ body.mode-host #shell{animation:entra .22s ease}
   dialog.has-nav{box-sizing:border-box;padding-bottom:calc(66px + var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))!important}
   dialog.pj-dlg{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;padding-top:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 16px);scroll-padding-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px))}
 }
+
+/* en el APK y la app instalada el margen de la cámara ya lo pone «body»: no se suma otra vez */
+.apk .wrap{padding-top:0}
+.apk .wrap header{top:var(--sat);padding-top:8px}
+@media (display-mode:standalone){.wrap{padding-top:0}.wrap header{top:var(--sat);padding-top:8px}}
+
+/* panel de opciones desde abajo */
+dialog.sheet{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:75dvh;margin:0 auto;padding:8px 8px calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) + 8px);border:0;border-radius:24px 24px 0 0;background:var(--bg);color:var(--ink);overflow:auto;animation:sheet-up .2s ease-out}
+dialog.sheet::backdrop{background:#0009}
+dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
+.sheet-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;padding:8px 12px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left}
+.sheet-opt::after{content:"";flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--line)}
+.sheet-opt[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:600}
+.sheet-opt[aria-pressed=true]::after{border:6px solid var(--accent)}
+.sheet-opt:disabled{opacity:.45}
+@keyframes sheet-up{from{transform:translateY(40%);opacity:0}}
+@media(prefers-reduced-motion:reduce){dialog.sheet{animation:none}}
+
+.cfg-screen.has-nav .cfg-back{display:none}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -1349,6 +1368,19 @@ body.mode-host #shell{animation:entra .22s ease}
   .cmpv .cmpv-bar .cmpv-seg .cmpv-btn[aria-pressed=true]{background:#f2f4f3}
 }
 .cmpv .cmpv-step{display:inline-grid;place-items:center;min-width:44px}
+
+/* el valor del zoom ocupa siempre lo mismo: la fila no se mueve */
+.cmpv-zoom .cmpv-clock{flex:none;width:3.2em;text-align:right}
+/* en el teléfono, los videos horizontales van uno encima del otro, también si son tres o cuatro */
+@media(max-width:799px){
+  .cmpv-stage[data-mode=side]:has(>.cmpv-layer:nth-child(3)):not(.portrait){grid-template-columns:minmax(0,1fr)}
+}
+
+/* el tiempo ocupa siempre lo mismo: la barra no salta al pausar */
+.cmpv-time .cmpv-clock{flex:none;min-width:13ch;text-align:right;font-variant-numeric:tabular-nums}
+
+/* volteado en su propio centro y ampliado en el mismo punto que los demás */
+.cmpv-layer [data-turned]{transform:scale(var(--zoom)) translateX(calc(100% - 2*var(--ox))) scaleX(-1)}
 .vzd-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .vzd-seg{display:flex;padding:3px;border:1px solid var(--line-strong);border-radius:12px}
 .vzd-seg button{min-height:36px;padding:0 14px;font:inherit;font-size:.875rem;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}
@@ -1486,6 +1518,21 @@ body.mode-host #shell{animation:entra .22s ease}
 }
 @keyframes vz-forward{from{opacity:0;translate:28px 0}}
 @keyframes vz-back{from{opacity:0}}
+
+/* barra de duplicados marcados en el teléfono: el total arriba, las dos acciones parejas y la lista debajo */
+@media(max-width:799px){
+  .vzd-bar:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .vzd-bar .btn{min-height:44px;margin:0}
+  .vzd-bar strong,.vzd-bar .btn:last-child{grid-column:1/-1;text-align:center;margin:0}
+  .vzd-bar .btn:nth-of-type(1):nth-last-of-type(2){grid-column:1/-1}
+}
+
+.vzd-parts{display:flex;flex-direction:column;gap:8px;padding:8px 16px}
+.vzd-parts>.btn{min-height:44px}
+
+.vz-label[hidden]{display:none}
+
+.vzd-turned{display:block;padding:4px 10px;font-size:.75rem;font-weight:600;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -9450,11 +9497,38 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     return { v, n: Math.sqrt(n), c: colorOf(rgba) };
   }
-  var ctx;
+  var layers = [];
+  function draw(i, source, width, height) {
+    const c = layers[i] ||= document.createElement("canvas");
+    c.width = width;
+    c.height = height;
+    const g = c.getContext("2d", { willReadFrequently: width === 16 });
+    g.imageSmoothingQuality = "high";
+    g.drawImage(source, 0, 0, width, height);
+    return c;
+  }
   function signatureOf(source) {
-    ctx ||= Object.assign(document.createElement("canvas"), { width: 16, height: 16 }).getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(source, 0, 0, 16, 16);
-    return signatureOfPixels(ctx.getImageData(0, 0, 16, 16).data);
+    let w = source.videoWidth || source.naturalWidth || source.width || 256, h2 = source.videoHeight || source.naturalHeight || source.height || 256;
+    let i = 0, last2 = source;
+    while (w > 512 || h2 > 512) {
+      w = Math.ceil(w / 2);
+      h2 = Math.ceil(h2 / 2);
+      last2 = draw(i++, last2, w, h2);
+    }
+    for (const n of [256, 128, 64, 32, 16]) last2 = draw(i++, last2, n, n);
+    return signatureOfPixels(last2.getContext("2d").getImageData(0, 0, 16, 16).data);
+  }
+  var flips = /* @__PURE__ */ new WeakMap();
+  function flip(f) {
+    if (!f) return f;
+    let out = flips.get(f);
+    if (!out) {
+      const v = new Int8Array(256);
+      for (let i = 0; i < 256; i++) v[i] = f.v[i - i % 16 + 15 - i % 16];
+      out = { v, n: f.n, c: f.c && [1, 0, 3, 2].flatMap((q) => f.c.slice(q * 3, q * 3 + 3)) };
+      flips.set(f, out);
+    }
+    return out;
   }
   function ncc(a, b) {
     let d = 0;
@@ -9463,7 +9537,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
 
   // src/features/visor/analysis/probe.js
-  var VERSION = 7;
+  var VERSION = 8;
   var isVideoFile = (f) => /^video\//.test(f.type) || /\.(mp4|m4v|webm|mov|mkv|ogv|avi|3gp|wmv|flv)$/i.test(f.name);
   var isAudioFile = (f) => /^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|amr)$/i.test(f.name);
   var isMediaFile = (f) => /^(image|video|audio)\//.test(f.type) || isAudioFile(f) || /\.(mkv|mov|m4v|avi|3gp|wmv|flv|avif|heic|heif|tiff?)$/i.test(f.name);
@@ -9602,6 +9676,67 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
   }
 
+  // src/features/visor/analysis/match.js
+  function forShape(a, b, level2) {
+    const off = Math.abs(Math.log(a.w / a.h / (b.w / b.h)));
+    if (off > Math.log(1.35)) return null;
+    if (!(off > 0.05)) return level2;
+    const up = (x) => x + (1 - x) * 0.4;
+    return { video: up(level2.video), image: up(level2.image), color: level2.color * 0.8 };
+  }
+  var flipped = /* @__PURE__ */ new WeakMap();
+  var mirror = (it) => flipped.get(it.s) || flipped.set(it.s, { ...it, s: it.s.map((x) => ({ ...x, f: flip(x.f) })), e: it.e.map((x) => ({ ...x, f: flip(x.f) })) }).get(it.s);
+  var LEVELS = {
+    strict: { video: 0.95, image: 0.98, color: 10 },
+    normal: { video: 0.9, image: 0.95, color: 18 },
+    loose: { video: 0.84, image: 0.9, color: 30 }
+  };
+  function align(a, b) {
+    const out = [], byTime = new Map(b.s.map((x) => [x.t, x.f]));
+    const put = (kind, list, shared, shift) => out.push({ kind, shift, shared: Math.max(0, shared), pairs: list.filter(([x, y]) => x && y) });
+    put("mismos instantes", a.s.map((x) => [x.f, byTime.get(x.t)]), Math.min(a.duration, b.duration), 0);
+    if (a.video) {
+      for (let sh = -3; sh <= 3; sh++) if (sh) put("inicio desplazado", a.s.filter((x) => x.t < 8).map((x) => [x.f, byTime.get(x.t + sh)]), Math.min(a.duration, b.duration - sh) - Math.max(0, -sh), sh);
+      for (let sh = -2; sh <= 2; sh++) put("final", a.e.map((x) => [x.f, b.e[x.k + sh]?.f]), Math.min(a.duration, b.duration), sh);
+    }
+    return out;
+  }
+  function judge({ pairs, kind, shared, shift }, a, level2) {
+    const need = a.video ? a.duration <= 20 ? 3 : 4 : 1, threshold = a.video ? level2.video : level2.image;
+    if (pairs.length < need) return null;
+    const maxFail = Math.floor(pairs.length * 0.15);
+    if (pairs.reduce((t, [x, y]) => t + colorDistance(x, y), 0) / pairs.length > level2.color) return null;
+    let fail = 0, sum = 0;
+    for (const [x, y] of pairs) {
+      const q = ncc(x, y);
+      sum += q;
+      if (q < threshold && ++fail > maxFail) return null;
+    }
+    if (pairs.length > 2) {
+      let diff = 0;
+      for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < 0.97) diff++;
+      if (diff < 2) return null;
+    }
+    return { sim: sum / pairs.length, n: pairs.length, kind, shared, shift };
+  }
+  function matchPair(a, b, level2 = LEVELS.normal) {
+    if (a.video !== b.video) return null;
+    const rules = forShape(a, b, level2);
+    if (!rules) return null;
+    const hit = compare(a, b, rules);
+    if (hit) return hit;
+    const seen2 = compare(a, mirror(b), rules);
+    return seen2 && { ...seen2, mirrored: true };
+  }
+  function compare(a, b, level2) {
+    let best2 = null;
+    for (const c of align(a, b)) {
+      const r = judge(c, a, level2);
+      if (r && (!best2 || r.n > best2.n || r.n === best2.n && r.sim > best2.sim)) best2 = r;
+    }
+    return best2;
+  }
+
   // src/features/visor/analysis/deep.js
   var SHIFTS = [0, 1, -1, 0.5, -0.5, 1.5, -1.5, 2, -2, 3, -3];
   var frames = /* @__PURE__ */ new WeakMap();
@@ -9639,7 +9774,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       }
     };
   }
-  async function collect(short, long, stopped2, pause2) {
+  async function collect(short, long, stopped2, pause2, mirrored) {
     const D = short.duration, a = sampler(short.file, pause2), b = sampler(long.file, pause2);
     try {
       const anchors = [];
@@ -9648,7 +9783,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           if (stopped2()) return null;
           const t = want + move, f = t >= 0 && t < D ? await a.at(t) : null;
           if (f) {
-            anchors.push({ t, f });
+            anchors.push({ t, f: mirrored ? flip(f) : f });
             break;
           }
         }
@@ -9683,23 +9818,30 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   var judgeEvidence = (e, level2) => e.pairs.length >= 4 && e.varied >= 2 && e.pairs.filter(([q, color]) => q < level2.video || color > level2.color).length <= 1;
   async function deepMatch(x, y, level2, stopped2, { pause: pause2 = async () => {
   }, store: store2 } = {}) {
-    if (!x.video || !y.video || Math.abs(x.duration - y.duration) <= 0.5 || Math.abs(x.w / x.h - y.w / y.h) > 0.08) return false;
+    if (!x.video || !y.video || Math.abs(x.duration - y.duration) <= 0.5) return false;
+    const rules = forShape(x, y, level2);
+    if (!rules) return false;
     const [short, long] = x.duration < y.duration ? [x, y] : [y, x];
-    if (!first(short, 6).some((p) => first(long, 8).some((q) => similar(p.f, q.f, level2)))) return false;
-    const seen2 = get(memo, short.file, () => /* @__PURE__ */ new Map());
-    let e = seen2.get(long.file) || await store2?.load(short.file, long.file);
-    if (!e) {
-      const run2 = () => collect(short, long, stopped2, pause2);
-      try {
-        e = await run2().catch(run2);
-      } catch {
-        return null;
+    for (const mirrored of [false, true]) {
+      const turn = (f) => mirrored ? flip(f) : f;
+      if (!first(short, 6).some((p) => first(long, 8).some((q) => similar(turn(p.f), q.f, rules)))) continue;
+      const seen2 = get(memo, short.file, () => /* @__PURE__ */ new Map()), tag = mirrored ? "|espejo" : "";
+      const byLong = get(seen2, long.file, () => /* @__PURE__ */ new Map());
+      let e = byLong.get(tag) || await store2?.load(short.file, long.file, tag);
+      if (!e) {
+        const run2 = () => collect(short, long, stopped2, pause2, mirrored);
+        try {
+          e = await run2().catch(run2);
+        } catch {
+          return null;
+        }
+        if (!e) return false;
+        store2?.save(short.file, long.file, e, tag);
       }
-      if (!e) return false;
-      store2?.save(short.file, long.file, e);
+      byLong.set(tag, e);
+      if (judgeEvidence(e, rules)) return mirrored ? "mirrored" : true;
     }
-    seen2.set(long.file, e);
-    return judgeEvidence(e, level2);
+    return false;
   }
 
   // src/features/visor/analysis/eta.js
@@ -9792,7 +9934,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   // src/features/visor/analysis/moment.js
   var memo2 = /* @__PURE__ */ new WeakMap();
   var needsMoment = (a, b) => a.video && b.video && !a.unreadable && !b.unreadable && Math.abs(a.duration - b.duration) > 0.5;
-  async function sampler2(file) {
+  async function sampler2(file, turned) {
     const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url = URL.createObjectURL(file);
     const free = () => {
       v.removeAttribute("src");
@@ -9809,7 +9951,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     return { free, async at(t) {
       await seekTo(v, Math.max(0, Math.min(t, v.duration - 0.05)));
-      return signatureOf(v);
+      const f = signatureOf(v);
+      return turned ? flip(f) : f;
     } };
   }
   async function search(a, b, progress) {
@@ -9817,7 +9960,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const s = await sampler2(short.file);
     let l, best2 = null;
     try {
-      l = await sampler2(long.file);
+      l = await sampler2(long.file, !!a.turned !== !!b.turned);
       for (const to of extra > 12 ? [15, extra + 3] : [15]) {
         for (const part of [0.5, 0.2, 0.8]) {
           const r = await findOffset({
@@ -9843,7 +9986,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
   function sameMoment(a, b, { progress = () => {
   }, force = false } = {}) {
-    const map = memo2.get(a.file) || memo2.set(a.file, /* @__PURE__ */ new Map()).get(a.file);
+    const byTurn = memo2.get(a.file) || memo2.set(a.file, [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()]).get(a.file);
+    const map = byTurn[+(!!a.turned !== !!b.turned)];
     let job = !force && map.get(b.file);
     if (!job) {
       const listeners2 = /* @__PURE__ */ new Set();
@@ -9865,50 +10009,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
   }
 
-  // src/features/visor/analysis/match.js
-  var LEVELS = {
-    strict: { video: 0.95, image: 0.98, color: 10 },
-    normal: { video: 0.9, image: 0.95, color: 18 },
-    loose: { video: 0.84, image: 0.9, color: 30 }
-  };
-  function align(a, b) {
-    const out = [], byTime = new Map(b.s.map((x) => [x.t, x.f]));
-    const put = (kind, list, shared, shift) => out.push({ kind, shift, shared: Math.max(0, shared), pairs: list.filter(([x, y]) => x && y) });
-    put("mismos instantes", a.s.map((x) => [x.f, byTime.get(x.t)]), Math.min(a.duration, b.duration), 0);
-    if (a.video) {
-      for (let sh = -3; sh <= 3; sh++) if (sh) put("inicio desplazado", a.s.filter((x) => x.t < 8).map((x) => [x.f, byTime.get(x.t + sh)]), Math.min(a.duration, b.duration - sh) - Math.max(0, -sh), sh);
-      for (let sh = -2; sh <= 2; sh++) put("final", a.e.map((x) => [x.f, b.e[x.k + sh]?.f]), Math.min(a.duration, b.duration), sh);
-    }
-    return out;
-  }
-  function judge({ pairs, kind, shared, shift }, a, level2) {
-    const need = a.video ? a.duration <= 20 ? 3 : 4 : 1, threshold = a.video ? level2.video : level2.image;
-    if (pairs.length < need) return null;
-    const maxFail = Math.floor(pairs.length * 0.15);
-    if (pairs.reduce((t, [x, y]) => t + colorDistance(x, y), 0) / pairs.length > level2.color) return null;
-    let fail = 0, sum = 0;
-    for (const [x, y] of pairs) {
-      const q = ncc(x, y);
-      sum += q;
-      if (q < threshold && ++fail > maxFail) return null;
-    }
-    if (pairs.length > 2) {
-      let diff = 0;
-      for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < 0.97) diff++;
-      if (diff < 2) return null;
-    }
-    return { sim: sum / pairs.length, n: pairs.length, kind, shared, shift };
-  }
-  function matchPair(a, b, level2 = LEVELS.normal) {
-    if (a.video !== b.video || Math.abs(a.w / a.h - b.w / b.h) > 0.08) return null;
-    let best2 = null;
-    for (const c of align(a, b)) {
-      const r = judge(c, a, level2);
-      if (r && (!best2 || r.n > best2.n || r.n === best2.n && r.sim > best2.sim)) best2 = r;
-    }
-    return best2;
-  }
-
   // src/features/visor/analysis/duplicates.js
   var path = (it) => it.file.webkitRelativePath || it.file.name;
   var byPath = (a, b) => (path(a) < path(b) ? -1 : path(a) > path(b) ? 1 : 0) || a.file.size - b.file.size || a.file.lastModified - b.file.lastModified;
@@ -9918,7 +10018,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (a.size !== b.size) return false;
     const known = seen.get(a) || seen.set(a, /* @__PURE__ */ new WeakMap()).get(a);
     if (known.has(b)) return known.get(b);
-    const same = await readBoth(a, b, stopped2);
+    const same = await readBoth(a, b, stopped2).catch(() => null);
+    if (same === null) return false;
     if (!stopped2()) known.set(b, same);
     return same;
   }
@@ -9955,7 +10056,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         done += rest;
         continue;
       }
-      const members = [c];
+      const members = [c], mirrored = /* @__PURE__ */ new Set();
       let sim = 1, trimmed = false;
       for (const other of clusters.slice(i + 1)) {
         progress(false, done++, pairs);
@@ -9971,11 +10072,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         if (!hit && !deep) continue;
         if (hit) sim = Math.min(sim, hit.sim);
         else trimmed = true;
+        if (hit?.mirrored || deep === "mirrored") other.forEach((x) => mirrored.add(x));
         members.push(other);
         used.add(other);
       }
       const g = members.flat();
-      if (g.length > 1) groups.push({ exact: members.length === 1, sim, trimmed, g, twins: new Map(members.flatMap((m, k) => m.map((x) => [x, m.length > 1 ? k : -1]))) });
+      if (g.length > 1) groups.push({ exact: members.length === 1, sim, trimmed, mirrored, g, twins: new Map(members.flatMap((m, k) => m.map((x) => [x, m.length > 1 ? k : -1]))) });
     }
     return stopped2() ? null : Object.assign(groups, { failed });
   }
@@ -10096,7 +10198,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return { count: all.filter((r) => r.v === VERSION).length, bytes: all.reduce((t, r) => t + (r.thumb?.length || 0) + 200, 0) };
   };
   var clearSaved = () => idb("readwrite", (s) => s.clear());
-  V.analysis = { stats: savedStats, clear: clearSaved };
+  V.analysis = {
+    stats: savedStats,
+    clear: clearSaved,
+    get: (key) => idb("readonly", (s) => s.get(key)),
+    put: async (key, value) => {
+      if (persist()) await idb("readwrite", (s) => s.put(value, key));
+    }
+  };
   var cache = /* @__PURE__ */ new Map();
   var state = { items: [], busy: "", progress: "", ratio: 0, missing: 0, failed: 0, error: "" };
   var listeners = /* @__PURE__ */ new Set();
@@ -10123,13 +10232,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   };
   var stopped = () => stop;
   var mediaEntries = () => V.workspace.entries.filter((e) => isMediaFile(e.file));
+  var RESULTS = `${VERSION}.2`;
   var keyOf = (e) => `${e.name}|${e.file.size}|${e.file.lastModified}`;
   var persist = () => flag(KEEP) || V.prefs?.get("autoDraft") !== false;
   function prints() {
-    const count = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), byId = new Map(mediaEntries().map((e) => [e.id, e]));
+    const count2 = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), byId = new Map(mediaEntries().map((e) => [e.id, e]));
     for (const i of state.items) {
-      const k = keyOf(byId.get(i.id)), n = count.get(k) || 0;
-      count.set(k, n + 1);
+      const k = keyOf(byId.get(i.id)), n = count2.get(k) || 0;
+      count2.set(k, n + 1);
       out.set(i, `${k}#${n}`);
     }
     return out;
@@ -10138,8 +10248,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const r = results.get(value);
     if (!persist() || !fresh(r)) return;
     const fp = prints();
-    const groups = r.groups.map((x) => ({ exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: x.g.filter((i) => fp.has(i)).map((i) => [fp.get(i), x.twins.get(i)]) }));
-    await idb("readwrite", (s) => s.put({ v: 1, no: dismissed.size, failed: r.failed, files: [...fp.values()], groups }, "dups|" + value)).catch((e) => console.warn("[análisis]", e));
+    const groups = r.groups.map((x) => ({ exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: x.g.filter((i) => fp.has(i)).map((i) => [fp.get(i), x.twins.get(i), x.mirrored?.has(i)]) }));
+    await idb("readwrite", (s) => s.put({ v: RESULTS, no: dismissed.size, failed: r.failed, files: [...fp.values()], groups }, "dups|" + value)).catch((e) => console.warn("[análisis]", e));
   }
   async function restoreResults() {
     if (!persist()) return;
@@ -10147,12 +10257,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     for (const value of ORDER) {
       if (results.has(value)) continue;
       const rec = await idb("readonly", (s) => s.get("dups|" + value)).catch(() => null);
-      if (rec?.v !== 1 || rec.no !== dismissed.size) continue;
+      if (rec?.v !== RESULTS || rec.no !== dismissed.size) continue;
       const checked = new Set(rec.files.map((k) => byFp.get(k)).filter(Boolean));
       if (!checked.size) continue;
       const groups = rec.groups.map((x) => {
-        const found = x.g.map(([k, twin]) => [byFp.get(k), twin]).filter((p) => p[0]);
-        return { exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: found.map((p) => p[0]), twins: new Map(found) };
+        const found = x.g.map(([k, twin, turned]) => [byFp.get(k), twin, turned]).filter((p) => p[0]);
+        return { exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: found.map((p) => p[0]), twins: new Map(found.map((p) => [p[0], p[1]])), mirrored: new Set(found.filter((p) => p[2]).map((p) => p[0])) };
       }).filter((x) => x.g.length > 1);
       results.set(value, { groups, checked, failed: rec.failed, version, serial: ++serial });
       if (value === level || !recent) recent = value;
@@ -10333,11 +10443,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (state.busy || syncing || duplicatesReady()) return Promise.resolve();
     return dupsRun = runDuplicates();
   }
-  var pairId = (a, b) => "deep|" + [a, b].map((f) => keyOf({ name: f.name, file: f })).join("|");
+  var pairId = (a, b) => `deep${VERSION}|` + [a, b].map((f) => keyOf({ name: f.name, file: f })).join("|");
   var store = {
-    load: async (a, b) => persist() ? idb("readonly", (s) => s.get(pairId(a, b))).catch(() => null) : null,
-    save: (a, b, e) => {
-      if (persist()) idb("readwrite", (s) => s.put(e, pairId(a, b))).catch(() => {
+    load: async (a, b, tag = "") => persist() ? idb("readonly", (s) => s.get(pairId(a, b) + tag)).catch(() => null) : null,
+    save: (a, b, e, tag = "") => {
+      if (persist()) idb("readwrite", (s) => s.put(e, pairId(a, b) + tag)).catch(() => {
       });
     }
   };
@@ -10451,6 +10561,98 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return out;
   }
 
+  // src/features/visor/analysis/overlap.js
+  var STEP = 2;
+  function findShared(a, b, step) {
+    const same = (x, y) => !!x && !!y && ncc(x, y) >= 0.85 && colorDistance(x, y) <= 30;
+    let best2 = null;
+    for (let d = 1 - b.length; d < a.length; d++) {
+      let first2 = -1, last2 = -1, hits = 0, varied = 0, prev = null, miss = 0;
+      const close = () => {
+        if (hits >= 5 && varied >= 3 && hits / (last2 - first2 + 1) >= 0.7 && (!best2 || hits > best2.hits)) best2 = { hits, a: first2 * step, b: (first2 - d) * step, length: (last2 - first2) * step };
+        first2 = -1;
+        hits = 0;
+        varied = 0;
+        prev = null;
+        miss = 0;
+      };
+      for (let i = Math.max(0, d); i < a.length && i - d < b.length; i++) {
+        if (same(a[i], b[i - d])) {
+          if (first2 < 0) first2 = i;
+          last2 = i;
+          hits++;
+          miss = 0;
+          if (prev && ncc(prev, a[i]) < 0.97) varied++;
+          prev = a[i];
+        } else if (first2 >= 0 && ++miss > 2) close();
+      }
+      close();
+    }
+    return best2;
+  }
+  function findEither(a, b, step) {
+    const straight = findShared(a, b, step), turned = findShared(a, b.map(flip), step);
+    return turned && (!straight || turned.hits > straight.hits) ? { ...turned, mirrored: true } : straight;
+  }
+  async function read2(item, step, stopped2, progress) {
+    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url = URL.createObjectURL(item.file);
+    try {
+      const ready = waitFor(v, "loadeddata");
+      v.src = url;
+      await ready;
+      const out = [];
+      for (let t = 0; t < item.duration - 0.2; t += step) {
+        if (stopped2()) return null;
+        await seekTo(v, t).catch(() => {
+        });
+        out.push(signatureOf(v));
+        progress();
+      }
+      return out;
+    } finally {
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function timeline(item, stopped2, progress) {
+    const f = item.file, store2 = globalThis.Visor?.analysis, key = `timeline${VERSION}|${f.name}|${f.size}|${f.lastModified}`;
+    const saved = await store2?.get(key).catch(() => null);
+    if (saved) {
+      saved.forEach(progress);
+      return saved;
+    }
+    const out = await read2(item, STEP, stopped2, progress);
+    if (out) await store2?.put(key, out).catch((e) => console.warn("[tramos]", e));
+    return out;
+  }
+  var count = (item) => Math.ceil(item.duration / STEP);
+  async function sharedPart(x, y, { stopped: stopped2 = () => false, progress = () => {
+  } } = {}) {
+    let done = 0;
+    const tick2 = () => progress(Math.min(1, ++done / (count(x) + count(y))));
+    const a = await timeline(x, stopped2, tick2), b = a && await timeline(y, stopped2, tick2);
+    return b ? findEither(a, b, STEP) : null;
+  }
+  async function sharedAmong(videos, { skip = () => false, stopped: stopped2 = () => false, progress = () => {
+  } } = {}) {
+    const total = videos.reduce((n, v) => n + count(v), 0), lines = [], found = [];
+    let done = 0, failed = 0;
+    for (const item of videos) {
+      const line = await timeline(item, stopped2, () => progress(Math.min(1, ++done / total))).catch(() => (failed++, []));
+      if (!line) return null;
+      lines.push(line);
+    }
+    for (let i = 0; i < videos.length; i++) for (let j = i + 1; j < videos.length; j++) {
+      if (stopped2()) return null;
+      if (skip(videos[i], videos[j])) continue;
+      await new Promise((ok) => setTimeout(ok));
+      const part = findEither(lines[i], lines[j], STEP);
+      if (part) found.push({ x: videos[i], y: videos[j], ...part });
+    }
+    return { found, failed };
+  }
+
   // src/features/visor/duplicates/view.js
   var LEVEL_NAMES = [["strict", "Estricto"], ["normal", "Normal"], ["loose", "Flexible"]];
   var pathOf = (it) => it.file.webkitRelativePath || it.file.name;
@@ -10465,7 +10667,49 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       onChange();
     };
     const btn = (text, onclick, cls = "") => h("button", { type: "button", class: "btn " + cls, text, onclick });
-    const bar = h("div", { class: "vz-selbar", hidden: true });
+    const bar = h("div", { class: "vz-selbar vzd-bar", hidden: true });
+    const parts = h("div", { class: "vzd-parts" });
+    let searching = false, cancel = false, last2 = null;
+    const paintParts = (note) => {
+      const list = (last2?.found || []).filter((p) => state.items.includes(p.x) && state.items.includes(p.y));
+      parts.replaceChildren(
+        btn(searching ? "Cancelar la búsqueda" : "Buscar partes repetidas en mis videos", () => searching ? cancel = true : searchParts()),
+        note ? h("p", { class: "vzd-summary", role: "status", text: note }) : "",
+        ...list.map((p) => h(
+          "section",
+          { class: "vz-group" },
+          h("p", { text: `Comparten unos ${duration(p.length, "auto")}: ${pathOf(p.x)} desde ${duration(p.a, "auto")} y ${pathOf(p.y)} desde ${duration(p.b, "auto")}.${p.mirrored ? " Uno está volteado en espejo." : ""}` }),
+          btn("Comparar", () => onCompare([p.x, p.y]), "primary")
+        ))
+      );
+    };
+    async function searchParts() {
+      const videos = state.items.filter((i) => i.video && i.duration >= 10);
+      if (videos.length < 2) return paintParts("Hacen falta al menos dos videos de más de 10 segundos.");
+      if (state.busy) return paintParts("Espera a que termine el análisis actual.");
+      searching = true;
+      cancel = false;
+      last2 = null;
+      const together = new Set((liveGroups() || []).flatMap(({ g }) => g.flatMap((a) => g.map((b) => a.id + "|" + b.id))));
+      let shown = -1;
+      paintParts("Leyendo videos…");
+      try {
+        last2 = await sharedAmong(videos, {
+          skip: (a, b) => together.has(a.id + "|" + b.id),
+          stopped: () => cancel,
+          progress: (p) => {
+            const n = Math.floor(p * 100);
+            if (n !== shown) paintParts(`Leyendo videos: ${shown = n} %. Puede tardar; deja la app abierta.`);
+          }
+        });
+        searching = false;
+        paintParts(!last2 ? "Búsqueda cancelada. Lo ya leído quedó guardado." : (last2.found.length ? "" : "No encontré partes repetidas.") + (last2.failed ? ` No pude leer ${last2.failed} video(s).` : ""));
+      } catch (e) {
+        searching = false;
+        paintParts("La búsqueda falló: " + e.message);
+      }
+    }
+    paintParts("");
     function prepare({ g }) {
       for (const it of g) if (!marks.has(it)) marks.set(it, false);
       if (g.every((i) => marks.get(i))) marks.set(best(g), false);
@@ -10564,6 +10808,7 @@ ${failed.join("\n")}` : ""));
       return h(
         "article",
         { class: "vzd-card" + (out ? " out" : "") },
+        group.mirrored?.has(it) ? h("span", { class: "vzd-turned", text: "Volteado (espejo)" }) : null,
         h(
           "button",
           { type: "button", class: "vz-thumb", "aria-label": "Abrir " + it.file.name, onclick: () => onOpen(group.g, group.g.indexOf(it)) },
@@ -10617,12 +10862,12 @@ ${failed.join("\n")}` : ""));
           liveGroups().flatMap((x) => x.g.filter(pass).sort(order).map((i) => i.id + ":" + i.thumb?.length))
         ].join("|");
       },
-      render(pass, order) {
+      render(pass, order, groupOrder = () => 0) {
         use(dupView().from);
         const groups = liveGroups().map((x) => ({ ...x, g: x.g.filter(pass) })).filter((x) => x.g.length > 1);
         groups.forEach(prepare);
         const waste = ({ g }) => g.reduce((t, i) => t + i.file.size, 0) - best(g).file.size;
-        groups.sort((a, b) => waste(b) - waste(a));
+        groups.sort((a, b) => groupOrder(a, b) || waste(b) - waste(a));
         const out = groups.flatMap((x) => x.g.filter((i) => marks.get(i)));
         const size2 = out.reduce((t, i) => t + i.file.size, 0);
         bar.hidden = !out.length;
@@ -10637,9 +10882,10 @@ ${failed.join("\n")}` : ""));
           }, "danger")] : [],
           btn("Copiar lista", () => copy(out))
         );
-        if (!groups.length) return [controls(), h("div", { class: "vz-empty" }, h("p", { text: "No encontré duplicados con esta exigencia y estos filtros." }))];
+        if (!groups.length) return [controls(), parts, h("div", { class: "vz-empty" }, h("p", { text: "No encontré duplicados con esta exigencia y estos filtros." }))];
         return [
           controls(),
+          parts,
           h("p", { class: "vzd-summary", text: `${groups.length === 1 ? "1 grupo" : groups.length + " grupos"}. Quedándote con uno de cada uno liberas hasta ${size(groups.reduce((t, x) => t + waste(x), 0))}.` }),
           groups.some((x) => copies(x).some((i) => !marks.get(i))) ? btn(`Marcar copias idénticas (${groups.flatMap(copies).length})`, () => markCopies(groups), "vzd-start") : null,
           btn("Revisar uno por uno", () => onCompare(ordered(groups[0]).slice(0, 4), review(groups, 0)), "primary vzd-start"),
@@ -10722,7 +10968,7 @@ ${failed.join("\n")}` : ""));
     let shown = [], last2 = null, live = () => [];
     const button = (cls, label, onclick, ...kids) => h("button", { type: "button", class: cls, "aria-label": label, title: label, onclick }, ...kids);
     const textBtn = (text, onclick, cls = "") => h("button", { type: "button", class: "btn " + cls, text, onclick });
-    const count = h("span", { class: "vz-count" });
+    const count2 = h("span", { class: "vz-count" });
     const search2 = h("input", { type: "search", class: "vz-field vz-search", placeholder: "Buscar por nombre", "aria-label": "Buscar por nombre o formato", oninput: () => {
       ui.filters.text = search2.value;
       render();
@@ -10775,6 +11021,18 @@ ${failed.join("\n")}` : ""));
       minSize: field("", "minSize", { placeholder: "Sin límite" }),
       minHeight: field("Alto mínimo (px)", "minHeight", { placeholder: "Sin límite" })
     };
+    const groupFields = {
+      groupSort: field("Ordenar grupos", "groupSort", { options: [["", "Más espacio a liberar"], ["countDown", "Grupos más grandes primero"], ["countUp", "Grupos más pequeños primero"], ["simDown", "Más parecidos primero"], ["simUp", "Menos parecidos primero"]] })
+    };
+    Object.assign(fields, groupFields);
+    const groupOrder = (a, b) => {
+      const by = ui.filters.groupSort;
+      if (by === "countDown" || by === "countUp") return (by === "countDown" ? -1 : 1) * (a.g.length - b.g.length);
+      if (by !== "simDown" && by !== "simUp") return 0;
+      const sim = (x) => x.exact ? 1.01 : x.trimmed ? null : x.sim, i = sim(a), j = sim(b);
+      if (i == null || j == null) return (i == null) - (j == null);
+      return by === "simDown" ? j - i : i - j;
+    };
     const clearFilters = () => {
       const text = ui.filters.text;
       ui.filters = { ...emptyFilters(), text };
@@ -10826,7 +11084,7 @@ ${failed.join("\n")}` : ""));
         "header",
         { class: "vz-bar" },
         button("btn vz-icon", "Cerrar el visor", onClose, icon("back")),
-        h("div", { class: "vz-title" }, h("h2", { text: "Visor" }), count),
+        h("div", { class: "vz-title" }, h("h2", { text: "Visor" }), count2),
         textBtn("Carpeta", openFolder),
         folder.input
       ),
@@ -10926,7 +11184,7 @@ ${failed.join("\n")}` : ""));
       filterCount.hidden = !active;
       sort.value = ui.sort;
       dir.textContent = ui.sort === "name" ? ui.desc ? "Z a A" : "A a Z" : ui.desc ? "Mayor primero" : "Menor primero";
-      count.textContent = all.length === 1 ? "1 archivo" : all.length + " archivos";
+      count2.textContent = all.length === 1 ? "1 archivo" : all.length + " archivos";
       const found = dupView(), total = found ? liveGroups().length : null, working = state.busy === "dups" && !duplicatesReady();
       for (const b of tabs) {
         b.setAttribute("aria-pressed", String(b.dataset.value === ui.tab));
@@ -10939,17 +11197,20 @@ ${failed.join("\n")}` : ""));
       marked.hidden = !canFilterMarked;
       marked.textContent = `Solo los marcados (${markedCount})`;
       marked.setAttribute("aria-pressed", String(ui.onlyMarked));
+      Object.values(groupFields).forEach((f) => {
+        f.node.hidden = !(ui.tab === "dups" && found && liveGroups().length);
+      });
       live = () => state.items.filter(pass).sort(order);
       let nodes = [];
       shown = [];
-      const key = ui.tab === "dups" && found && all.length ? dups.key(pass, order) : null, same = key !== null && key === lastKey;
+      const key = ui.tab === "dups" && found && all.length ? dups.key(pass, order) + `|${ui.filters.groupSort || ""}` : null, same = key !== null && key === lastKey;
       lastKey = key;
       if (!same) dups.hide();
       if (!all.length) {
         if (!state.busy) nodes = [emptyState("Elige una carpeta para buscar duplicados, o añade archivos sueltos.", h("div", { class: "vz-actions" }, textBtn("Analizar una carpeta", openFolder, "primary"), textBtn("Añadir archivos", () => document.querySelector("#file").click())))];
       } else if (ui.tab === "dups") {
         if (found) {
-          if (!same) nodes = dups.render(pass, order);
+          if (!same) nodes = dups.render(pass, order, groupOrder);
         } else if (state.busy) {
           nodes = [emptyState(state.busy === "dups" ? "Buscando duplicados… Aparecerán aquí al terminar." : "Primero termino de analizar los archivos; después busco los duplicados.")];
         } else nodes = [emptyState("La búsqueda no ha terminado.", textBtn("Buscar duplicados", computeDuplicates, "primary"))];
@@ -11479,12 +11740,12 @@ ${failed.join("\n")}` : ""));
     return ret;
   };
   var popcount = (value) => {
-    let count = 0;
+    let count2 = 0;
     while (value !== 0) {
       value &= value - 1;
-      count++;
+      count2++;
     }
-    return count;
+    return count2;
   };
   var ISO_639_2_REGEX = /^[a-z]{3}$/;
   var isIso639Dash2LanguageCode = (x) => {
@@ -11548,13 +11809,13 @@ ${failed.join("\n")}` : ""));
     return typeof x === "number" && !Number.isNaN(x);
   };
   var arrayCount = (array, predicate) => {
-    let count = 0;
+    let count2 = 0;
     for (let i = 0; i < array.length; i++) {
       if (predicate(array[i])) {
-        count++;
+        count2++;
       }
     }
-    return count;
+    return count2;
   };
   var arrayArgmin = (array, getValue) => {
     let minIndex = -1;
@@ -12043,7 +12304,7 @@ ${failed.join("\n")}` : ""));
       index: bitstream.readBits(2),
       pseudoSurroundEnabled: !!bitstream.readBits(1)
     } : null;
-    const readChannelElements = (count) => Array.from({ length: count }, () => ({
+    const readChannelElements = (count2) => Array.from({ length: count2 }, () => ({
       isCpe: !!bitstream.readBits(1),
       tagSelect: bitstream.readBits(4)
     }));
@@ -12078,7 +12339,7 @@ ${failed.join("\n")}` : ""));
   };
   var getAacProgramConfigElementChannelCount = (pce) => {
     const elements = [...pce.frontElements, ...pce.sideElements, ...pce.backElements];
-    return elements.reduce((count, element) => count + (element.isCpe ? 2 : 1), pce.lfeElementTags.length);
+    return elements.reduce((count2, element) => count2 + (element.isCpe ? 2 : 1), pce.lfeElementTags.length);
   };
 
   // node_modules/mediabunny/dist/modules/shared/mp3-misc.js
@@ -15641,8 +15902,8 @@ ${failed.join("\n")}` : ""));
               } else {
                 const lastTimingEntry = last(this.getSampleTableForTrack(track).sampleTimingEntries);
                 if (lastTimingEntry) {
-                  const { startDecodeTimestamp, count, delta } = lastTimingEntry;
-                  offsetFragmentTrackDataByTimestamp(trackData, startDecodeTimestamp + count * delta);
+                  const { startDecodeTimestamp, count: count2, delta } = lastTimingEntry;
+                  offsetFragmentTrackDataByTimestamp(trackData, startDecodeTimestamp + count2 * delta);
                 }
               }
             }
@@ -18611,8 +18872,8 @@ ${failed.join("\n")}` : ""));
     return output;
   };
   var decryptCbcs = (key, encryptionInfo, sampleEncryption, data) => {
-    const ctx2 = new Aes128CbcContext();
-    ctx2.init({ key, iv: sampleEncryption.iv });
+    const ctx = new Aes128CbcContext();
+    ctx.init({ key, iv: sampleEncryption.iv });
     const cryptByteBlock = encryptionInfo.defaultCryptByteBlock;
     const skipByteBlock = encryptionInfo.defaultSkipByteBlock;
     assert(cryptByteBlock !== null && skipByteBlock !== null);
@@ -18621,9 +18882,9 @@ ${failed.join("\n")}` : ""));
       const numBlocks = Math.floor(data.length / 16);
       for (let b = 0; b < numBlocks; b++) {
         const off = b * 16;
-        ctx2.in.set(data.subarray(off, off + 16));
-        ctx2.decrypt();
-        output2.set(ctx2.out, off);
+        ctx.in.set(data.subarray(off, off + 16));
+        ctx.decrypt();
+        output2.set(ctx.out, off);
       }
       return output2;
     }
@@ -18634,17 +18895,17 @@ ${failed.join("\n")}` : ""));
     const cryptRanges = collectCryptRanges(sampleEncryption.subsamples, cryptByteBlock, skipByteBlock, data.length);
     const ivView = new DataView(sampleEncryption.iv.buffer, sampleEncryption.iv.byteOffset, 16);
     for (const range2 of cryptRanges) {
-      ctx2.iv[0] = ivView.getUint32(0, false);
-      ctx2.iv[1] = ivView.getUint32(4, false);
-      ctx2.iv[2] = ivView.getUint32(8, false);
-      ctx2.iv[3] = ivView.getUint32(12, false);
+      ctx.iv[0] = ivView.getUint32(0, false);
+      ctx.iv[1] = ivView.getUint32(4, false);
+      ctx.iv[2] = ivView.getUint32(8, false);
+      ctx.iv[3] = ivView.getUint32(12, false);
       for (const seg of range2.perSubsample) {
         const numBlocks = seg.length / 16;
         for (let b = 0; b < numBlocks; b++) {
           const offset = seg.offset + b * 16;
-          ctx2.in.set(data.subarray(offset, offset + 16));
-          ctx2.decrypt();
-          output.set(ctx2.out, offset);
+          ctx.in.set(data.subarray(offset, offset + 16));
+          ctx.decrypt();
+          output.set(ctx.out, offset);
         }
       }
     }
@@ -26730,8 +26991,8 @@ ${failed.join("\n")}` : ""));
           throw new InputDisposedError();
         }
         const MAX_SOURCE_CACHE_SIZE = 4;
-        const count = arrayCount(this._sourceCache, (x) => x.cacheGroup === cacheGroup && x.sourceRef.source._refCount === 1);
-        if (count >= MAX_SOURCE_CACHE_SIZE) {
+        const count2 = arrayCount(this._sourceCache, (x) => x.cacheGroup === cacheGroup && x.sourceRef.source._refCount === 1);
+        if (count2 >= MAX_SOURCE_CACHE_SIZE) {
           const minAgeIndex = arrayArgmin(this._sourceCache, (x) => x.cacheGroup === cacheGroup && x.sourceRef.source._refCount === 1 ? x.age : Infinity);
           assert(minAgeIndex !== -1);
           const entry = this._sourceCache[minAgeIndex];
@@ -27923,20 +28184,20 @@ ${failed.join("\n")}` : ""));
   globalThis[MEDIABUNNY_LOADED_SYMBOL] = true;
 
   // src/features/visor/analysis/tracks.js
-  var once = (read2) => {
+  var once = (read3) => {
     const memo3 = /* @__PURE__ */ new WeakMap();
     return (file) => {
-      if (!memo3.has(file)) memo3.set(file, run(file, read2).catch(() => {
+      if (!memo3.has(file)) memo3.set(file, run(file, read3).catch(() => {
         memo3.delete(file);
         return null;
       }));
       return memo3.get(file);
     };
   };
-  async function run(file, read2) {
+  async function run(file, read3) {
     const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, MATROSKA, WEBM, MPEG_TS, OGG] });
     try {
-      return await read2(input);
+      return await read3(input);
     } finally {
       input.dispose();
     }
@@ -28246,9 +28507,9 @@ ${failed.join("\n")}` : ""));
       levels.push(Math.sqrt(e / (win * chs.length)));
     }
     levels.sort((a, b) => a - b);
-    const N = 4096, top = new Float64Array(N / 2), count = Math.min(300, Math.floor(len / N));
-    for (let k = 0; k < count; k++) {
-      const s = Math.floor((len - N) * (k + 0.5) / count);
+    const N = 4096, top = new Float64Array(N / 2), count2 = Math.min(300, Math.floor(len / N));
+    for (let k = 0; k < count2; k++) {
+      const s = Math.floor((len - N) * (k + 0.5) / count2);
       for (const d of chs.slice(0, 2)) {
         const re = new Float64Array(N), im = new Float64Array(N);
         for (let i = 0; i < N; i++) re[i] = d[s + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)));
@@ -28279,7 +28540,7 @@ ${failed.join("\n")}` : ""));
       rms: db(Math.sqrt(sq / (len * chs.length || 1))),
       clips,
       floor: levels.length ? db(levels[Math.floor(levels.length * 0.1)]) : -Infinity,
-      cut: count ? cut : null,
+      cut: count2 ? cut : null,
       same
     };
   }
@@ -28835,7 +29096,7 @@ ${failed.join("\n")}` : ""));
   var KEEP_S = 0.4;
   var KEEP_MAX = 24;
   function createScreen(items, media, view, { offsets, playing: playing2, busy = playing2, tiles }) {
-    const canvas2 = h("canvas", { class: "cmpv-screen", "aria-hidden": "true" }), ctx2 = canvas2.getContext("2d");
+    const canvas2 = h("canvas", { class: "cmpv-screen", "aria-hidden": "true" }), ctx = canvas2.getContext("2d");
     const gone = new AbortController(), shown = [], stills = [], rings = items.map(() => []), handles = [];
     let dpr = 1, queued = 0;
     const isVideo = (k) => items[k].video;
@@ -28852,7 +29113,10 @@ ${failed.join("\n")}` : ""));
         c.width = cw;
         c.height = ch;
       }
-      c.getContext("2d").drawImage(media[k], 0, 0, cw, ch);
+      const g = c.getContext("2d");
+      if (media[k].dataset.turned) g.setTransform(-1, 0, 0, 1, cw, 0);
+      else g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(media[k], 0, 0, cw, ch);
       return c;
     }
     function present(settled) {
@@ -28862,7 +29126,7 @@ ${failed.join("\n")}` : ""));
         shown[k] = capture(k, stills[k] ||= {}, 2560) || shown[k];
         rings[k].length = 0;
       }
-      draw();
+      draw2();
     }
     function compose() {
       queued = 0;
@@ -28874,7 +29138,7 @@ ${failed.join("\n")}` : ""));
       const t = Math.min(...(moving.length ? moving : live).map((k) => rings[k][rings[k].length - 1].t));
       if (live.some((k) => rings[k][0].t > t + 4e-3)) return;
       for (const k of live) shown[k] = atTime(rings[k], t).c;
-      draw();
+      draw2();
     }
     function frame(k, mediaTime) {
       if (!playing2()) return present();
@@ -28899,26 +29163,30 @@ ${failed.join("\n")}` : ""));
       };
       next();
     });
-    function draw() {
+    function draw2() {
       const W = canvas2.width, H = canvas2.height;
       if (!W || !H) return;
-      ctx2.globalCompositeOperation = "source-over";
-      ctx2.fillStyle = "#000";
-      ctx2.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
       const paint = (k, box = { x: 0, y: 0, w: W, h: H }) => {
         const src = isVideo(k) ? shown[k] : items[k].audio ? null : media[k];
         const [w, ht] = src ? isVideo(k) ? [src.width, src.height] : size2(src) : [0, 0];
         if (!w) return;
         const s = Math.min(box.w / w, box.h / ht), ox = box.x + view.x / 100 * box.w, oy = box.y + view.y / 100 * box.h;
-        ctx2.save();
-        ctx2.beginPath();
-        ctx2.rect(box.x, box.y, box.w, box.h);
-        ctx2.clip();
-        ctx2.translate(ox, oy);
-        ctx2.scale(view.zoom, view.zoom);
-        ctx2.translate(-ox, -oy);
-        ctx2.drawImage(src, box.x + (box.w - w * s) / 2, box.y + (box.h - ht * s) / 2, w * s, ht * s);
-        ctx2.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
+        ctx.translate(ox, oy);
+        ctx.scale(view.zoom, view.zoom);
+        ctx.translate(-ox, -oy);
+        if (!isVideo(k) && media[k].dataset.turned) {
+          ctx.translate(2 * box.x + box.w, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(src, box.x + (box.w - w * s) / 2, box.y + (box.h - ht * s) / 2, w * s, ht * s);
+        ctx.restore();
       };
       if (view.mode === "side") {
         const origin = canvas2.getBoundingClientRect();
@@ -28929,16 +29197,16 @@ ${failed.join("\n")}` : ""));
       }
       if (view.mode === "flip") return paint(view.held ? view.b : view.a);
       paint(view.a);
-      ctx2.save();
+      ctx.save();
       if (view.mode === "curtain") {
         const x = Math.round(view.split / 100 * W);
-        ctx2.beginPath();
-        ctx2.rect(x, 0, W - x, H);
-        ctx2.clip();
-        ctx2.fillRect(x, 0, W - x, H);
-      } else ctx2.globalCompositeOperation = "difference";
+        ctx.beginPath();
+        ctx.rect(x, 0, W - x, H);
+        ctx.clip();
+        ctx.fillRect(x, 0, W - x, H);
+      } else ctx.globalCompositeOperation = "difference";
       paint(view.b);
-      ctx2.restore();
+      ctx.restore();
     }
     const fit = () => {
       const r = canvas2.getBoundingClientRect();
@@ -28948,7 +29216,7 @@ ${failed.join("\n")}` : ""));
       if (canvas2.width !== w || canvas2.height !== ht) {
         canvas2.width = w;
         canvas2.height = ht;
-        draw();
+        draw2();
       }
     };
     const sizes = new ResizeObserver(fit);
@@ -28959,11 +29227,11 @@ ${failed.join("\n")}` : ""));
       update() {
         fit();
         for (const k of used()) if (isVideo(k) && !shown[k] && ready(k) && !busy()) shown[k] = capture(k, stills[k] ||= {}, 2560);
-        draw();
+        draw2();
       },
       refresh() {
         fit();
-        if (playing2()) draw();
+        if (playing2()) draw2();
         else present();
       },
       present,
@@ -28992,7 +29260,7 @@ ${failed.join("\n")}` : ""));
         if (m.currentTime) m.currentTime = 0;
       }
     }
-    const layers = media.map((m, k) => {
+    const layers2 = media.map((m, k) => {
       const layer = h("div", { class: "cmpv-layer" }, m, h("span", { class: "cmpv-tag", text: `${letter(k)} · ${items[k].file.name}` }));
       if (items[k].audio) layer.append(h("p", { class: "cmpv-fail", text: "♪ Audio: elige su sonido abajo para escucharlo." }));
       m.addEventListener("error", () => {
@@ -29001,14 +29269,14 @@ ${failed.join("\n")}` : ""));
       return layer;
     });
     const handle = h("div", { class: "cmpv-handle", role: "slider", tabindex: "0", "aria-label": "Divisor de la cortina", "aria-valuemin": "0", "aria-valuemax": "100" });
-    const root2 = h("div", { class: "cmpv-stage" }, layers, handle);
+    const root2 = h("div", { class: "cmpv-stage" }, layers2, handle);
     const view = { mode: "side", a: 0, b: 1, held: false, split: 50, zoom: 1, x: 50, y: 50 };
     const clamp2 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function paint() {
       root2.dataset.mode = view.mode;
       root2.classList.toggle("portrait", items.every((i) => i.h > i.w));
       root2.classList.toggle("zoomed", view.zoom > 1);
-      layers.forEach((layer, k) => {
+      layers2.forEach((layer, k) => {
         const top = view.mode === "flip" && view.held ? view.b : view.a;
         layer.classList.toggle("cmpv-off", view.mode === "flip" ? k !== top : view.mode === "curtain" || view.mode === "diff" ? k !== view.a && k !== view.b : false);
         layer.classList.toggle("cmpv-over", (view.mode === "curtain" || view.mode === "diff") && k === view.b);
@@ -29021,7 +29289,7 @@ ${failed.join("\n")}` : ""));
       root2.style.setProperty("--oy", view.y + "%");
       root2.style.setProperty("--cols", items.length > 2 ? 2 : items.length);
     }
-    const screen = createScreen(items, media, view, { ...sync2, tiles: () => layers });
+    const screen = createScreen(items, media, view, { ...sync2, tiles: () => layers2 });
     root2.prepend(screen.canvas);
     const set = (changes) => {
       Object.assign(view, changes);
@@ -29095,6 +29363,22 @@ ${failed.join("\n")}` : ""));
     const start = () => range(items, offsets)[0], end = () => range(items, offsets)[1];
     const fit = (v) => Math.max(start(), Math.min(v, end()));
     const local = (k) => t + offsets[k];
+    const finest = () => {
+      let ref = -1, rate2 = 0;
+      frames2.forEach((times2, k) => {
+        if (times2 && times2.length / items[k].duration > rate2) {
+          rate2 = times2.length / items[k].duration;
+          ref = k;
+        }
+      });
+      return ref;
+    };
+    function snap(value) {
+      const ref = finest();
+      if (ref < 0) return value;
+      const i = frameIndex(frames2[ref], Math.max(0, value + offsets[ref]));
+      return frameCenter(frames2[ref], i, items[ref].duration) - offsets[ref];
+    }
     function aim([it, v, k]) {
       const times2 = frames2[k];
       if (!times2) return localTime(it, offsets[k], t);
@@ -29112,6 +29396,9 @@ ${failed.join("\n")}` : ""));
         })));
         if (!playing2 && !dead) onSettled();
       }
+      setTimeout(() => {
+        if (!playing2 && !placing && !dead) onSettled();
+      }, 300);
       placing = false;
     }
     function loop(now) {
@@ -29164,7 +29451,10 @@ ${failed.join("\n")}` : ""));
         v.pause();
         v.playbackRate = 1;
       }
-      if (was) place();
+      if (was) {
+        t = fit(snap(t));
+        place();
+      }
       onTick();
     }
     function play() {
@@ -29225,7 +29515,7 @@ ${failed.join("\n")}` : ""));
       },
       toggle: () => playing2 ? pause2() : play(),
       seek(value) {
-        t = fit(value);
+        t = fit(snap(value));
         place();
         onTick();
       },
@@ -29413,28 +29703,68 @@ ${failed.join("\n")}` : ""));
         const input = offsetInputs[k] = h("input", { type: "number", step: 0.05, value: 0, class: "cmpv-num", "aria-label": "Desfase de " + letter(k) + " en segundos", onchange: () => {
           touched.add(k);
           player.setOffset(k, +input.value || 0);
+          remember2(k, +input.value || 0, true);
         } });
-        const nudge = (d) => btn((d > 0 ? "+" : "−") + Math.abs(d), () => {
+        const nudge = (dir) => btn((dir > 0 ? "+" : "−") + "1 cuadro", () => {
           touched.add(k);
-          input.value = Math.round((player.offsets[k] + d) * 100) / 100;
+          input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1e3) / 1e3;
           player.setOffset(k, +input.value);
+          remember2(k, +input.value, true);
         });
-        return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge(-0.1), input, nudge(0.1), btn("Alinear solo", () => autoAlign(k, true)))];
+        return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge(-1), input, nudge(1), btn("Alinear solo", () => autoAlign(k, true)), btn("Buscar parte repetida", () => findPart(k)))];
       });
       const offsets = h("div", { class: "cmpv-offsets", hidden: true }, offsetRows);
       const offsetBtn = alignable ? btn("Desfase", () => {
         offsets.hidden = !offsets.hidden;
         offsetBtn.setAttribute("aria-pressed", String(!offsets.hidden));
       }) : null;
-      const touched = /* @__PURE__ */ new Set();
+      const touched = /* @__PURE__ */ new Set(), weak = /* @__PURE__ */ new Set();
+      const store2 = () => window.Visor.analysis;
+      const key = (k) => "moment|" + [L[0], L[k]].map((i) => `${i.file.name}|${i.file.size}|${i.file.lastModified}${i.turned ? "|espejo" : ""}`).join("|");
+      const turn = (k, on) => {
+        L[k].turned = on;
+        stage.media[k].toggleAttribute("data-turned", on);
+        if (on) stage.media[k].dataset.turned = "1";
+        player.seek(player.time);
+      };
+      L.forEach((it, k) => {
+        it.turned = false;
+        delete stage.media[k].dataset.turned;
+      });
+      const turnButtons = L.flatMap((it, k) => {
+        if (!k || it.audio) return [];
+        const b = btn("Voltear " + letter(k), () => {
+          turn(k, !L[k].turned);
+          b.setAttribute("aria-pressed", String(L[k].turned));
+        });
+        let same = false;
+        try {
+          same = !!matchPair(L[0], it, LEVELS.loose)?.mirrored;
+        } catch {
+        }
+        b.setAttribute("aria-pressed", "false");
+        if (same) queueMicrotask(() => {
+          turn(k, true);
+          b.setAttribute("aria-pressed", "true");
+        });
+        return [b];
+      });
+      const remember2 = (k, offset, manual) => store2()?.put(key(k), { offset, quality: 1, manual }).catch(() => {
+      });
       async function autoAlign(k, force) {
         try {
           const name = letter(k);
-          say(`Buscando el mismo momento de ${name}…`);
-          const r = await sameMoment(L[0], L[k], { force, progress: (p) => {
+          const saved = await store2()?.get(key(k)).catch(() => null);
+          if (!s.alive || !force && touched.has(k)) return;
+          let r = saved && !(force && saved.manual) ? saved : null;
+          if (!r) say(`Buscando el mismo momento de ${name}…`);
+          r ||= await sameMoment(L[0], L[k], { force: force && weak.has(k), progress: (p) => {
             if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`);
           } });
           if (!s.alive || !force && touched.has(k)) return;
+          weak.delete(k);
+          if (!r || r.quality < GOOD) weak.add(k);
+          else if (!saved?.manual || force) remember2(k, r.offset, false);
           if (!r || r.quality < GOOD) return say(`No encontré el mismo momento en ${name}. Puedes reintentar o usar «Desfase».`, () => autoAlign(k, true));
           offsetInputs[k].value = r.offset;
           player.setOffset(k, r.offset);
@@ -29444,15 +29774,40 @@ ${failed.join("\n")}` : ""));
           if (s.alive) say("No pude alinear: " + e.message, () => autoAlign(k, true));
         }
       }
+      let finding = false;
+      async function findPart(k) {
+        if (finding) return;
+        finding = true;
+        const A = letter(0), B = letter(k), at = duration;
+        try {
+          player.pause();
+          const r = await sharedPart(L[0], L[k], { stopped: () => !s.alive, progress: (p) => {
+            if (s.alive) say(`Buscando la parte repetida (puede tardar varios minutos)… ${Math.round(p * 100)} %`);
+          } });
+          if (!s.alive) return;
+          if (!r) return say(`No encontré un tramo repetido entre ${A} y ${B}.`);
+          const offset = r.b - r.a;
+          touched.add(k);
+          offsetInputs[k].value = offset;
+          player.setOffset(k, offset);
+          remember2(k, offset, true);
+          player.seek(r.a);
+          const [head, tail, join, from] = r.a >= r.b ? [A, B, r.a, r.b] : [B, A, r.b, r.a];
+          say(`Se repite unos ${at(r.length)}: ${A} ${at(r.a)}–${at(r.a + r.length)} = ${B} ${at(r.b)}–${at(r.b + r.length)}. Para unirlos: ${head} desde el inicio hasta ${at(join)} y luego ${tail} desde ${at(from)}.`);
+        } catch (e) {
+          if (s.alive) say("No pude buscarla: " + e.message);
+        } finally {
+          finding = false;
+        }
+      }
       async function alignAll() {
-        for (let k = 1; k < L.length && s.alive; k++) if (needsMoment(L[0], L[k])) await autoAlign(k);
+        for (let k = 1; k < L.length && s.alive; k++) if (L[0].video && L[k].video && (needsMoment(L[0], L[k]) || await store2()?.get(key(k)).catch(() => null))) await autoAlign(k);
       }
       function tick2() {
         seek2.min = player.start;
         seek2.max = player.duration || 1;
         seek2.value = player.time;
-        const numbers = frames2.flatMap((times2, k) => times2 ? [`${letter(k)} ${frameIndex(times2, Math.max(0, player.time + player.offsets[k])) + 1}`] : []).join(", ");
-        clock.textContent = player.playing ? `${duration(Math.floor(player.time - player.start), "auto")} / ${duration(player.duration - player.start, "auto")}` : `${stamp(player.time)}${numbers ? `, cuadro ${numbers}` : ""}`;
+        clock.textContent = player.playing ? `${duration(Math.floor(player.time - player.start), "auto")} / ${duration(player.duration - player.start, "auto")}` : stamp(player.time);
         play.textContent = player.playing ? "Pausa" : "Reproducir";
       }
       const quality2 = h("div", { class: "cmpv-quality" });
@@ -29551,8 +29906,12 @@ ${failed.join("\n")}` : ""));
       });
       function setPair(a, b) {
         if (a === b) b = (a + 1) % L.length;
-        pairA.value = a;
-        pairB.value = b;
+        const list = (select, other, value) => {
+          select.replaceChildren(...names.filter(([v]) => v !== other).map(([v, text]) => new Option(text, v)));
+          select.value = value;
+        };
+        list(pairA, b, a);
+        list(pairB, a, b);
         stage.set({ a, b });
         refill();
       }
@@ -29622,7 +29981,8 @@ ${failed.join("\n")}` : ""));
               "div",
               { class: "cmpv-transport" },
               videos ? [play, stepper("back", "Cuadro anterior", -1), stepper("next", "Cuadro siguiente", 1), h("div", { class: "cmpv-time" }, seek2, clock), sound, offsetBtn] : null,
-              h("label", { class: "cmpv-zoom" }, "Zoom", zoom, zoomTxt)
+              h("label", { class: "cmpv-zoom" }, "Zoom", zoom, zoomTxt),
+              ...turnButtons
             )
           ),
           panel
@@ -29632,6 +29992,7 @@ ${failed.join("\n")}` : ""));
         if (stage.view.mode === "flip") stage.set({ held });
       }, refill });
       root2.hidden = false;
+      setPair(0, 1);
       setMode("side");
       showPanel(wide2() || !!options.measure);
       refill();
@@ -29711,7 +30072,7 @@ ${failed.join("\n")}` : ""));
     }
   });
   var comparator2 = createCompare({ onClose: () => closeCompare?.() });
-  function compare(list, options) {
+  function compare2(list, options) {
     if (list.length < 2) return;
     if (closeCompare) return comparator2.open(list, options);
     gallery.root.hidden = true;
@@ -29739,7 +30100,7 @@ ${failed.join("\n")}` : ""));
   }
   var gallery = createGallery({
     onClose: () => closeGallery?.(),
-    onCompare: compare,
+    onCompare: compare2,
     onOpen: openViewer,
     onSettings: () => openSettings(() => {
       gallery.render();
@@ -29778,7 +30139,7 @@ ${failed.join("\n")}` : ""));
     if (!dialog.open || closeViewer || closeCompare) return;
     const picked = ids.map((id) => state.items.find((i) => i.id === id)).filter(Boolean);
     if (picked.length === 1) openViewer(picked, 0, { measure: true });
-    else if (picked.length && picked.length <= 4) compare(picked, { measure: true });
+    else if (picked.length && picked.length <= 4) compare2(picked, { measure: true });
     else if (picked.length) gallery.choose(picked);
   }
   V3.visor = { show };
@@ -30093,6 +30454,44 @@ window.Visor.nav.add({ id: 'direct', order: 50, label: 'Edición directa', icon:
   }, true);
   new MutationObserver(sync).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
   sync();
+})();
+</script>
+<script>/* En el teléfono las listas de opciones salen como un panel de la app, desde abajo, y no como la ventana del sistema. */
+(() => {
+  const V = window.Visor;
+  const phone = () => document.documentElement.classList.contains('apk') || matchMedia('(pointer: coarse)').matches;
+  const titleOf = s => s.getAttribute('aria-label') || s.labels?.[0]?.querySelector('b, span')?.textContent || 'Elige una opción';
+
+  function open(select) {
+    const dlg = document.createElement('dialog'), box = document.createElement('div'), title = document.createElement('h3');
+    dlg.className = 'sheet';
+    title.textContent = titleOf(select);
+    dlg.setAttribute('aria-label', title.textContent);
+    for (const o of select.options) {
+      if (o.hidden) continue;
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sheet-opt', textContent: o.text, disabled: o.disabled });
+      b.setAttribute('aria-pressed', String(o.selected));
+      b.onclick = () => {
+        const changed = select.value !== o.value;
+        dlg.close();
+        if (!changed) return;
+        select.value = o.value;
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      box.append(b);
+    }
+    dlg.append(title, box);
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // tocar fuera cierra
+    const done = V.router.openLayer(() => dlg.close());   // y «atrás» del teléfono también
+    dlg.addEventListener('close', () => { done(); dlg.remove(); });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  const target = e => { const s = e.target.closest?.('select'); return s && !s.multiple && !s.disabled && phone() ? s : null; };
+  document.addEventListener('mousedown', e => { if (target(e)) e.preventDefault(); }, true);   // evita la ventana del sistema
+  document.addEventListener('click', e => { const s = target(e); if (s) { e.preventDefault(); open(s); } }, true);
 })();
 </script>
 <script>/* Acción: ver, editar y borrar metadatos de UN archivo (motor: engines/metadatos.js) */
