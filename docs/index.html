@@ -1416,6 +1416,10 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .cmpv-layer [data-turned]{transform:scale(var(--zoom)) translateX(calc(100% - 2*var(--ox))) scaleX(-1)}
 
 .cmpv-hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.cmpv .cmpv-file,.cmpv-file{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:8px 10px;margin:6px 0;border-radius:16px;background:color-mix(in srgb,currentColor 8%,transparent)}
+.cmpv-file p{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmpv-file .btn{border-radius:999px;padding:0 12px;min-height:40px}
+.cmpv-fine{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 10px}.cmpv-fine:empty{display:none}.cmpv-fine label{display:flex;gap:6px;align-items:center;font-size:.75rem}.cmpv-fine input{flex:1;min-width:0}
 .vzd-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .vzd-seg{display:flex;padding:3px;border:1px solid var(--line-strong);border-radius:12px}
 .vzd-seg button{min-height:36px;padding:0 14px;font:inherit;font-size:.875rem;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}
@@ -44287,7 +44291,7 @@ ${names}${lost.length > 5 ? `
     }
     return out;
   }
-  function judge({ pairs, kind, shared, shift }, a, level2) {
+  function judge({ pairs, kind, shared, shift }, a, level2, twin) {
     const need = a.video ? a.duration <= 20 ? 3 : 4 : 1, threshold = a.video ? level2.video : level2.image;
     if (pairs.length < need) return null;
     const maxFail = Math.floor(pairs.length * 0.15);
@@ -44298,7 +44302,7 @@ ${names}${lost.length > 5 ? `
       sum += q;
       if (q < threshold && ++fail > maxFail) return null;
     }
-    if (pairs.length > 2) {
+    if (pairs.length > 2 && !twin) {
       let diff = 0;
       for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < 0.97) diff++;
       if (diff < 2) return null;
@@ -44314,10 +44318,12 @@ ${names}${lost.length > 5 ? `
     const seen2 = compare(a, mirror(b), rules);
     return seen2 && { ...seen2, mirrored: true };
   }
+  var sameFile = (a, b) => Math.abs(a.duration - b.duration) < 0.2 && Math.abs(a.file?.size - b.file?.size) <= 0.02 * a.file?.size;
   function compare(a, b, level2) {
     let best2 = null;
     for (const c of align(a, b)) {
-      const r = judge(c, a, level2);
+      const twin = a.video && c.kind === "mismos instantes" && sameFile(a, b) && c.pairs.every(([x, y]) => ncc(x, y) > 0.998 && colorDistance(x, y) <= 3);
+      const r = judge(c, a, level2, twin);
       if (r && (!best2 || r.n > best2.n || r.n === best2.n && r.sim > best2.sim)) best2 = r;
     }
     return best2;
@@ -44456,7 +44462,7 @@ ${names}${lost.length > 5 ? `
       if (!seen2.has(key)) seen2.set(key, await sampleB(key));
       return seen2.get(key);
     };
-    const score = async (shift) => {
+    const score2 = async (shift) => {
       let sum = 0, n = 0;
       for (const r of refs) {
         const t = r.t + shift;
@@ -44473,7 +44479,7 @@ ${names}${lost.length > 5 ? `
       for (let i = 0; i <= n; i++) {
         if (cancelled()) return false;
         const shift = round(from2 + i * step);
-        tried.push({ shift, q: await score(shift) });
+        tried.push({ shift, q: await score2(shift) });
         progress(done + share * i / n);
       }
       return true;
@@ -44917,7 +44923,7 @@ ${names}${lost.length > 5 ? `
   };
   var stopped = () => stop;
   var mediaEntries = () => V.workspace.entries.filter((e) => isMediaFile(e.file));
-  var RESULTS = `${VERSION2}.2`;
+  var RESULTS = `${VERSION2}.3`;
   var keyOf = (e) => `${e.name}|${e.file.size}|${e.file.lastModified}`;
   var persist = () => flag(KEEP) || V.prefs?.get("autoDraft") !== false;
   function prints() {
@@ -46759,6 +46765,45 @@ ${failed.join("\n")}` : ""));
     });
   }
 
+  // src/features/visor/analysis/place.js
+  function score(full, piece, r, n) {
+    let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, v = (j + 0.5) / n;
+      const x = piece.d[(v * piece.h | 0) * piece.w + (u * piece.w | 0)];
+      const y = full.d[Math.min(full.h - 1, (r.y + v * r.h) * full.h | 0) * full.w + Math.min(full.w - 1, (r.x + u * r.w) * full.w | 0)];
+      a += x;
+      b += y;
+      aa += x * x;
+      bb += y * y;
+      ab += x * y;
+    }
+    const c = n * n, den = Math.sqrt((aa - a * a / c) * (bb - b * b / c));
+    return den ? (ab - a * b / c) / den : 0;
+  }
+  function findPlace(full, piece) {
+    const shape = piece.h / piece.w * (full.w / full.h);
+    let best2 = { score: -1 };
+    const tryAt = (r, n) => {
+      if (r.x < 0 || r.y < 0 || r.x + r.w > 1.001 || r.y + r.h > 1.001 || r.w < 0.2 || r.h < 0.2) return;
+      const s = score(full, piece, r, n);
+      if (s > best2.score) best2 = { ...r, score: s };
+    };
+    for (let w = 0.3; w <= 1.0001; w += 0.025) {
+      const h2 = w * shape;
+      if (h2 > 1.001) break;
+      for (let y = 0; y <= 1.001 - h2; y += 2 / full.h) for (let x = 0; x <= 1.001 - w; x += 2 / full.w) tryAt({ x, y, w, h: h2 }, 16);
+    }
+    if (best2.score < 0.5) return null;
+    best2.score = score(full, piece, best2, 48);
+    for (let step = 0.02; step > 2e-3; step /= 2) for (let again2 = true, i = 0; again2 && i < 20; i++) {
+      const before = best2.score;
+      for (const k of ["x", "y", "w", "h"]) for (const d of [-step, step]) tryAt({ x: best2.x, y: best2.y, w: best2.w, h: best2.h, [k]: best2[k] + d }, 48);
+      again2 = best2.score > before;
+    }
+    return best2;
+  }
+
   // src/features/visor/compare/sync-math.js
   var timelineEnd = (items, offsets) => Math.max(0, ...items.map((it, k) => it.timed ? it.duration - offsets[k] : 0));
   var localTime = (it, offset, t) => Math.max(0, Math.min(t + offset, it.duration - 0.05));
@@ -46872,7 +46917,9 @@ ${failed.join("\n")}` : ""));
         const src = isVideo(k) ? shown[k] : items[k].audio ? null : media[k];
         const [w, ht] = src ? isVideo(k) ? [src.width, src.height] : size2(src) : [0, 0];
         if (!w) return;
-        const s = Math.min(box2.w / w, box2.h / ht), ox = box2.x + view2.x / 100 * box2.w, oy = box2.y + view2.y / 100 * box2.h;
+        const at2 = view2.place?.k === k ? view2.place : null, base = at2 && (isVideo(at2.base) ? shown[at2.base] : media[at2.base]);
+        const [bw, bh] = base ? isVideo(at2.base) ? [base.width, base.height] : size2(base) : [w, ht];
+        const s = Math.min(box2.w / bw, box2.h / bh), ox = box2.x + view2.x / 100 * box2.w, oy = box2.y + view2.y / 100 * box2.h;
         ctx.save();
         ctx.beginPath();
         ctx.rect(box2.x, box2.y, box2.w, box2.h);
@@ -46884,7 +46931,9 @@ ${failed.join("\n")}` : ""));
           ctx.translate(2 * box2.x + box2.w, 0);
           ctx.scale(-1, 1);
         }
-        ctx.drawImage(src, box2.x + (box2.w - w * s) / 2, box2.y + (box2.h - ht * s) / 2, w * s, ht * s);
+        const x = box2.x + (box2.w - bw * s) / 2, y = box2.y + (box2.h - bh * s) / 2;
+        if (base) ctx.drawImage(src, x + at2.x * bw * s, y + at2.y * bh * s, at2.w * bw * s, at2.h * bh * s);
+        else ctx.drawImage(src, x, y, w * s, ht * s);
         ctx.restore();
       };
       if (view2.mode === "side") {
@@ -47283,8 +47332,8 @@ ${failed.join("\n")}` : ""));
     for (const c of align(a, b)) {
       const n = c.pairs.length;
       if (n < (a.video ? 2 : 1)) continue;
-      const sim = c.pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / n, score = sim * Math.min(1, n / 4);
-      if (!top || score > top.score) top = { score, sim };
+      const sim = c.pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / n, score2 = sim * Math.min(1, n / 4);
+      if (!top || score2 > top.score) top = { score: score2, sim };
     }
     return top ? Math.round(Math.max(0, top.sim) * 100) + " %" : "No comparable";
   }
@@ -47316,13 +47365,14 @@ ${failed.join("\n")}` : ""));
         )))
       )),
       ...extra,
-      ...(actions ? items : []).map((it, k) => h(
+      ...actions ? [h("h3", { text: "¿Cuál conservas?" }), ...items.map((it, k) => h(
         "div",
         { class: "cmpv-file" },
-        h("p", { text: `${letter(k)} · ${shortName(it.file)}` }),
-        h("button", { type: "button", class: "btn primary", text: `Conservar ${letter(k)}`, onclick: () => keep(it) }),
-        h("button", { type: "button", class: "btn", text: `Quitar ${letter(k)}`, onclick: () => remove2(it) })
-      ))
+        h("b", { text: letter(k) }),
+        h("p", { text: shortName(it.file) }),
+        h("button", { type: "button", class: "btn primary", text: "Conservar", "aria-label": `Conservar ${letter(k)}`, onclick: () => keep(it) }),
+        h("button", { type: "button", class: "btn", text: "Quitar", "aria-label": `Quitar ${letter(k)}`, onclick: () => remove2(it) })
+      ))] : []
     );
   }
 
@@ -47333,6 +47383,7 @@ ${failed.join("\n")}` : ""));
   var GOOD = 0.9;
   var stamp = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, "0").replace(".", ",")}`;
   var wide2 = () => matchMedia("(min-width: 800px)").matches;
+  var remembered = /* @__PURE__ */ new Map();
   function createCompare({ onClose }) {
     const root2 = h("section", { class: "cmpv", hidden: true });
     let session = null;
@@ -47559,7 +47610,8 @@ ${failed.join("\n")}` : ""));
         const [x, y] = [L[a], L[b]];
         if (x.audio || y.audio || x.unreadable || y.unreadable) return null;
         if (x.video !== y.video) return "No calculo SSIM entre una imagen y un video.";
-        if (Math.abs(x.w / x.h - y.w / y.h) / (x.w / x.h) > 0.02) return "No calculo SSIM porque tienen proporciones distintas.";
+        const at2 = stage.view.place;
+        if (!at2 && Math.abs(x.w / x.h - y.w / y.h) / (x.w / x.h) > 0.02) return "No calculo SSIM porque tienen proporciones distintas.";
         const small = x.w * x.h <= y.w * y.h ? x : y, k = Math.min(1, 1280 / Math.max(small.w, small.h));
         const w = Math.max(8, Math.round(small.w * k)), hh = Math.max(8, Math.round(small.h * k));
         const shift = player.offsets[b] - player.offsets[a], res = [];
@@ -47571,8 +47623,15 @@ ${failed.join("\n")}` : ""));
           return el;
         };
         const ea = await load(a), eb = await load(b);
+        const common = (el, i) => {
+          if (at2?.base !== i) return el;
+          const W = el.videoWidth || el.naturalWidth, H = el.videoHeight || el.naturalHeight;
+          const c = h("canvas", { width: Math.round(at2.w * W), height: Math.round(at2.h * H) });
+          c.getContext("2d").drawImage(el, at2.x * W, at2.y * H, at2.w * W, at2.h * H, 0, 0, c.width, c.height);
+          return c;
+        };
         try {
-          if (!x.video) res.push(similarity(ea, eb, w, hh));
+          if (!x.video) res.push(similarity(common(ea, a), common(eb, b), w, hh));
           else {
             const lo = Math.max(0, -shift), hi = Math.min(x.duration, y.duration - shift);
             if (hi - lo < 1) return "No comparten un tramo en común: no hay fotogramas que comparar.";
@@ -47583,7 +47642,7 @@ ${failed.join("\n")}` : ""));
                 el.currentTime = time;
                 await seeked;
               }
-              res.push({ ...similarity(ea, eb, w, hh), t: t - player.offsets[a] });
+              res.push({ ...similarity(common(ea, a), common(eb, b), w, hh), t: t - player.offsets[a] });
             }
           }
         } finally {
@@ -47597,6 +47656,16 @@ ${failed.join("\n")}` : ""));
         const n = (v, d) => v.toLocaleString("es-CO", { maximumFractionDigits: d });
         s.worst = x.video ? res.reduce((m, r) => r.ssim < m.ssim ? r : m).t : null;
         return `SSIM ${n(ssim, 4)} (1 = idénticos) y PSNR ${mse ? n(10 * Math.log10(65025 / mse), 1) + " dB" : "infinito"} entre ${letter(a)} y ${letter(b)}` + (x.video ? `, en 5 momentos${Math.abs(shift) > 0.04 ? ` con desfase de ${n(shift, 2)} s` : ""}.` : ".");
+      }
+      const measured = L.map((it) => `${it.file.name}|${it.file.size}|${it.file.lastModified}`).join("~");
+      function showQuality({ fid, worst, reports }) {
+        s.worst = worst;
+        mount(quality2, ...[fid ? h("p", { class: "cmpv-ssim", text: fid }) : null, fid && worst != null ? h("button", { type: "button", class: "btn", text: "Ver el momento más distinto", onclick: () => {
+          player.pause();
+          player.seek(worst);
+          setMode("diff");
+        } }) : null, qualityTable(reports, L.map((_, i) => letter(i)))]);
+        measureBtn.textContent = "Volver a medir";
       }
       async function runQuality() {
         const id = s.measure = (s.measure || 0) + 1, stale = () => !s.alive || id !== s.measure;
@@ -47621,20 +47690,16 @@ ${failed.join("\n")}` : ""));
           line("Calculando el parecido…");
           const fid = await fidelity(a, b).catch(() => "No pude comparar los fotogramas. Toca «Volver a medir» para reintentar.");
           if (stale()) return;
-          mount(quality2, ...[fid ? h("p", { class: "cmpv-ssim", text: fid }) : null, fid && s.worst != null ? h("button", { type: "button", class: "btn", text: "Ver el momento más distinto", onclick: () => {
-            player.pause();
-            player.seek(s.worst);
-            setMode("diff");
-          } }) : null, qualityTable(reports, L.map((_, i) => letter(i)))]);
+          const result = { fid, worst: s.worst, reports };
+          remembered.set(measured, result);
+          showQuality(result);
         } catch (e) {
           if (!stale()) line("No pude terminar la medida: " + (e.message || e));
         } finally {
-          if (!stale()) {
-            measureBtn.disabled = false;
-            measureBtn.textContent = "Volver a medir";
-          }
+          if (!stale()) measureBtn.disabled = false;
         }
       }
+      if (remembered.has(measured)) showQuality(remembered.get(measured));
       const refill = () => fillPanel(panel, L, stage.view, {
         extra: [h("p", { class: "cmpv-like", text: "Análisis opcional y más lento: mide nitidez, ruido, audio y cuánto difieren, para decidir cuál conservar." }), measureBtn, quality2],
         actions: !options.review,
@@ -47681,6 +47746,34 @@ ${failed.join("\n")}` : ""));
         for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, stop2);
         return b;
       };
+      const gray = (m) => {
+        const w = m.videoWidth || m.naturalWidth, ht = m.videoHeight || m.naturalHeight;
+        if (!w) return null;
+        const c = h("canvas", { width: 96, height: Math.max(8, Math.round(96 * ht / w)) }), g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(m, 0, 0, c.width, c.height);
+        const p = g.getImageData(0, 0, c.width, c.height).data;
+        return { w: c.width, h: c.height, d: Float64Array.from({ length: c.width * c.height }, (_, i) => 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2]) };
+      };
+      const fine = h("div", { class: "cmpv-fine" }), note = h("span", { role: "status" });
+      function setPlace(place) {
+        stage.set({ place });
+        fine.replaceChildren(...place ? [["x", "Izquierda"], ["y", "Arriba"], ["w", "Ancho"], ["h", "Alto"]].map(([k, text]) => h("label", {}, text, h("input", { type: "range", min: 0, max: 1, step: 2e-3, value: place[k], oninput: (e) => stage.set({ place: { ...stage.view.place, [k]: +e.target.value } }) }))) : []);
+      }
+      const fitButton = h("button", { type: "button", class: "cmpv-btn", text: "Encajar recorte", onclick: () => {
+        if (stage.view.place) {
+          setPlace(null);
+          fitButton.textContent = "Encajar recorte";
+          note.textContent = "";
+          return;
+        }
+        const { a, b } = stage.view, ga = gray(stage.media[a]), gb = gray(stage.media[b]);
+        if (!ga || !gb) return;
+        const found = [[a, b, findPlace(ga, gb)], [b, a, findPlace(gb, ga)]].filter((f) => f[2]).sort((p, q) => q[2].score - p[2].score)[0];
+        const ok = found && found[2].score > 0.8, [base, k, r] = ok ? found : [a, b, { x: 0, y: 0, w: 1, h: 1 }];
+        setPlace({ base, k, x: r.x, y: r.y, w: r.w, h: r.h });
+        fitButton.textContent = "Quitar encaje";
+        note.textContent = ok ? `${letter(k)} es un pedazo de ${letter(base)}` : "No lo encontré solo: ajústalo a mano";
+      } });
       const review = options.review;
       const decide = review ? h(
         "div",
@@ -47726,8 +47819,11 @@ ${failed.join("\n")}` : ""));
               videos ? [play, stepper("back", "Cuadro anterior", -1), stepper("next", "Cuadro siguiente", 1), h("div", { class: "cmpv-time" }, seek2, clock), sound, offsetBtn] : null,
               h("label", { class: "cmpv-zoom" }, "Zoom", zoom, zoomTxt),
               ...turnButtons,
+              fitButton,
+              note,
               ...others
-            )
+            ),
+            fine
           ),
           panel
         )

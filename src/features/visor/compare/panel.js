@@ -38,8 +38,8 @@ export function fillPanel(panel, items, { a, b }, { extra = [], actions = true, 
       h('tbody', {}, ROWS.map(([label], r) => h('tr', { class: new Set(values[r]).size > 1 && r < ROWS.length - 1 ? 'differs' : '' },
         h('th', { scope: 'row', text: label }), values[r].map(v => h('td', { text: v }))))))),
     ...extra,
-    ...(actions ? items : []).map((it, k) => h('div', { class: 'cmpv-file' },
-      h('p', { text: `${letter(k)} · ${shortName(it.file)}` }),
-      h('button', { type: 'button', class: 'btn primary', text: `Conservar ${letter(k)}`, onclick: () => keep(it) }),
-      h('button', { type: 'button', class: 'btn', text: `Quitar ${letter(k)}`, onclick: () => remove(it) }))));
+    ...(actions ? [h('h3', { text: '¿Cuál conservas?' }), ...items.map((it, k) => h('div', { class: 'cmpv-file' },
+      h('b', { text: letter(k) }), h('p', { text: shortName(it.file) }),
+      h('button', { type: 'button', class: 'btn primary', text: 'Conservar', 'aria-label': `Conservar ${letter(k)}`, onclick: () => keep(it) }),
+      h('button', { type: 'button', class: 'btn', text: 'Quitar', 'aria-label': `Quitar ${letter(k)}`, onclick: () => remove(it) })))] : []));
 }

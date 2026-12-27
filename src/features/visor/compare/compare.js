@@ -1,4 +1,5 @@
 /* Comparador unificado: cabecera con modos, escenario, transporte y panel de datos. */
+import { findPlace } from '../analysis/place.js';
 import { h, icon, mount } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
 import { matchPair, LEVELS } from '../analysis/match.js';
@@ -19,6 +20,8 @@ const HINTS = { diff: 'Lo negro es idéntico; lo que brilla es distinto.', side:
 const SURE = .97, GOOD = .9;   // parecido mínimo para fiarse de un desfase
 const stamp = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0').replace('.', ',')}`;
 const wide = () => matchMedia('(min-width: 800px)').matches;
+
+const remembered = new Map();
 
 export function createCompare({ onClose }) {
   const root = h('section', { class: 'cmpv', hidden: true });
@@ -193,7 +196,8 @@ export function createCompare({ onClose }) {
       const [x, y] = [L[a], L[b]];
       if (x.audio || y.audio || x.unreadable || y.unreadable) return null;
       if (x.video !== y.video) return 'No calculo SSIM entre una imagen y un video.';
-      if (Math.abs(x.w / x.h - y.w / y.h) / (x.w / x.h) > .02) return 'No calculo SSIM porque tienen proporciones distintas.';
+      const at = stage.view.place;
+      if (!at && Math.abs(x.w / x.h - y.w / y.h) / (x.w / x.h) > .02) return 'No calculo SSIM porque tienen proporciones distintas.';
       const small = x.w * x.h <= y.w * y.h ? x : y, k = Math.min(1, 1280 / Math.max(small.w, small.h));
       const w = Math.max(8, Math.round(small.w * k)), hh = Math.max(8, Math.round(small.h * k));
       const shift = player.offsets[b] - player.offsets[a], res = [];
@@ -205,15 +209,22 @@ export function createCompare({ onClose }) {
         return el;
       };
       const ea = await load(a), eb = await load(b);
+      const common = (el, i) => {
+        if (at?.base !== i) return el;
+        const W = el.videoWidth || el.naturalWidth, H = el.videoHeight || el.naturalHeight;
+        const c = h('canvas', { width: Math.round(at.w * W), height: Math.round(at.h * H) });
+        c.getContext('2d').drawImage(el, at.x * W, at.y * H, at.w * W, at.h * H, 0, 0, c.width, c.height);
+        return c;
+      };
       try {
-        if (!x.video) res.push(similarity(ea, eb, w, hh));
+        if (!x.video) res.push(similarity(common(ea, a), common(eb, b), w, hh));
         else {
           const lo = Math.max(0, -shift), hi = Math.min(x.duration, y.duration - shift);
           if (hi - lo < 1) return 'No comparten un tramo en común: no hay fotogramas que comparar.';
           for (let i = 0; i < 5 && s.alive; i++) {
             const t = lo + (hi - lo) * (i + .5) / 5;
             for (const [el, time] of [[ea, t], [eb, t + shift]]) { const seeked = waitFor(el, 'seeked'); el.currentTime = time; await seeked; }
-            res.push({ ...similarity(ea, eb, w, hh), t: t - player.offsets[a] });
+            res.push({ ...similarity(common(ea, a), common(eb, b), w, hh), t: t - player.offsets[a] });
           }
         }
       } finally { for (const el of [ea, eb]) { el.removeAttribute('src'); el.load?.(); } }
@@ -223,6 +234,13 @@ export function createCompare({ onClose }) {
       s.worst = x.video ? res.reduce((m, r) => (r.ssim < m.ssim ? r : m)).t : null;
       return `SSIM ${n(ssim, 4)} (1 = idénticos) y PSNR ${mse ? n(10 * Math.log10(65025 / mse), 1) + ' dB' : 'infinito'} entre ${letter(a)} y ${letter(b)}` +
         (x.video ? `, en 5 momentos${Math.abs(shift) > .04 ? ` con desfase de ${n(shift, 2)} s` : ''}.` : '.');
+    }
+    /* el resultado se recuerda mientras la app siga abierta */
+    const measured = L.map(it => `${it.file.name}|${it.file.size}|${it.file.lastModified}`).join('~');
+    function showQuality({ fid, worst, reports }) {
+      s.worst = worst;
+      mount(quality, ...[fid ? h('p', { class: 'cmpv-ssim', text: fid }) : null, fid && worst != null ? h('button', { type: 'button', class: 'btn', text: 'Ver el momento más distinto', onclick: () => { player.pause(); player.seek(worst); setMode('diff'); } }) : null, qualityTable(reports, L.map((_, i) => letter(i)))]);
+      measureBtn.textContent = 'Volver a medir';
     }
     async function runQuality() {
       const id = s.measure = (s.measure || 0) + 1, stale = () => !s.alive || id !== s.measure;
@@ -242,10 +260,14 @@ export function createCompare({ onClose }) {
         line('Calculando el parecido…');
         const fid = await fidelity(a, b).catch(() => 'No pude comparar los fotogramas. Toca «Volver a medir» para reintentar.');
         if (stale()) return;
-        mount(quality, ...[fid ? h('p', { class: 'cmpv-ssim', text: fid }) : null, fid && s.worst != null ? h('button', { type: 'button', class: 'btn', text: 'Ver el momento más distinto', onclick: () => { player.pause(); player.seek(s.worst); setMode('diff'); } }) : null, qualityTable(reports, L.map((_, i) => letter(i)))]);
+        const result = { fid, worst: s.worst, reports };
+        remembered.set(measured, result);
+        showQuality(result);
       } catch (e) { if (!stale()) line('No pude terminar la medida: ' + (e.message || e)); }
-      finally { if (!stale()) { measureBtn.disabled = false; measureBtn.textContent = 'Volver a medir'; } }
+      finally { if (!stale()) measureBtn.disabled = false; }
     }
+
+    if (remembered.has(measured)) showQuality(remembered.get(measured));
 
     const refill = () => fillPanel(panel, L, stage.view, {
       extra: [h('p', { class: 'cmpv-like', text: 'Análisis opcional y más lento: mide nitidez, ruido, audio y cuánto difieren, para decidir cuál conservar.' }), measureBtn, quality],
@@ -278,6 +300,32 @@ export function createCompare({ onClose }) {
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop);
       return b;
     };
+    /* encaje de un recorte: automático con el cuadro actual, y a mano */
+    const gray = m => {
+      const w = m.videoWidth || m.naturalWidth, ht = m.videoHeight || m.naturalHeight;
+      if (!w) return null;
+      const c = h('canvas', { width: 96, height: Math.max(8, Math.round(96 * ht / w)) }), g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(m, 0, 0, c.width, c.height);
+      const p = g.getImageData(0, 0, c.width, c.height).data;
+      return { w: c.width, h: c.height, d: Float64Array.from({ length: c.width * c.height }, (_, i) => .3 * p[4 * i] + .59 * p[4 * i + 1] + .11 * p[4 * i + 2]) };
+    };
+    const fine = h('div', { class: 'cmpv-fine' }), note = h('span', { role: 'status' });
+    function setPlace(place) {
+      stage.set({ place });
+      fine.replaceChildren(...(place ? [['x', 'Izquierda'], ['y', 'Arriba'], ['w', 'Ancho'], ['h', 'Alto']].map(([k, text]) =>
+        h('label', {}, text, h('input', { type: 'range', min: 0, max: 1, step: .002, value: place[k], oninput: e => stage.set({ place: { ...stage.view.place, [k]: +e.target.value } }) }))) : []));
+    }
+    const fitButton = h('button', { type: 'button', class: 'cmpv-btn', text: 'Encajar recorte', onclick: () => {
+      if (stage.view.place) { setPlace(null); fitButton.textContent = 'Encajar recorte'; note.textContent = ''; return; }
+      const { a, b } = stage.view, ga = gray(stage.media[a]), gb = gray(stage.media[b]);
+      if (!ga || !gb) return;
+      const found = [[a, b, findPlace(ga, gb)], [b, a, findPlace(gb, ga)]].filter(f => f[2]).sort((p, q) => q[2].score - p[2].score)[0];
+      const ok = found && found[2].score > .8, [base, k, r] = ok ? found : [a, b, { x: 0, y: 0, w: 1, h: 1 }];
+      setPlace({ base, k, x: r.x, y: r.y, w: r.w, h: r.h });
+      fitButton.textContent = 'Quitar encaje';
+      note.textContent = ok ? `${letter(k)} es un pedazo de ${letter(base)}` : 'No lo encontré solo: ajústalo a mano';
+    } });
+
     const review = options.review;
     const decide = review ? h('div', { class: 'cmpv-review' },
       h('div', { class: 'cmpv-nav' }, h('button', { type: 'button', class: 'cmpv-btn', onclick: review.prev }, icon('back')), h('strong', { text: review.title }), h('button', { type: 'button', class: 'cmpv-btn', onclick: review.next }, icon('next'))),
@@ -294,7 +342,7 @@ export function createCompare({ onClose }) {
         h('div', { class: 'cmpv-center' }, pair, stage.root, status, offsets,
           h('div', { class: 'cmpv-transport' },
             videos ? [play, stepper('back', 'Cuadro anterior', -1), stepper('next', 'Cuadro siguiente', 1), h('div', { class: 'cmpv-time' }, seek, clock), sound, offsetBtn] : null,
-            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons, ...others)),
+            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons, fitButton, note, ...others), fine),
         panel));
 
     Object.assign(s, { setMode, setZoom, step, showPanel, panel, setHeld: held => { if (stage.view.mode === 'flip') stage.set({ held }); }, refill });

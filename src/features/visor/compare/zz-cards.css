@@ -1,0 +1,4 @@
+.cmpv .cmpv-file,.cmpv-file{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:8px 10px;margin:6px 0;border-radius:16px;background:color-mix(in srgb,currentColor 8%,transparent)}
+.cmpv-file p{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmpv-file .btn{border-radius:999px;padding:0 12px;min-height:40px}
+.cmpv-fine{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 10px}.cmpv-fine:empty{display:none}.cmpv-fine label{display:flex;gap:6px;align-items:center;font-size:.75rem}.cmpv-fine input{flex:1;min-width:0}

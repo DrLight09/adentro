@@ -84,13 +84,18 @@ export function createScreen(items, media, view, { offsets, playing, busy = play
       const src = isVideo(k) ? shown[k] : items[k].audio ? null : media[k];
       const [w, ht] = src ? (isVideo(k) ? [src.width, src.height] : size(src)) : [0, 0];
       if (!w) return;
-      const s = Math.min(box.w / w, box.h / ht), ox = box.x + view.x / 100 * box.w, oy = box.y + view.y / 100 * box.h;
+      /* un recorte se dibuja en su sitio dentro del encuadre del video completo */
+      const at = view.place?.k === k ? view.place : null, base = at && (isVideo(at.base) ? shown[at.base] : media[at.base]);
+      const [bw, bh] = base ? (isVideo(at.base) ? [base.width, base.height] : size(base)) : [w, ht];
+      const s = Math.min(box.w / bw, box.h / bh), ox = box.x + view.x / 100 * box.w, oy = box.y + view.y / 100 * box.h;
       ctx.save();
       ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
       ctx.translate(ox, oy); ctx.scale(view.zoom, view.zoom); ctx.translate(-ox, -oy);
       /* las fotos se voltean aquí; los videos ya vienen volteados de «capture» */
       if (!isVideo(k) && media[k].dataset.turned) { ctx.translate(2 * box.x + box.w, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(src, box.x + (box.w - w * s) / 2, box.y + (box.h - ht * s) / 2, w * s, ht * s);
+      const x = box.x + (box.w - bw * s) / 2, y = box.y + (box.h - bh * s) / 2;
+      if (base) ctx.drawImage(src, x + at.x * bw * s, y + at.y * bh * s, at.w * bw * s, at.h * bh * s);
+      else ctx.drawImage(src, x, y, w * s, ht * s);
       ctx.restore();
     };
     if (view.mode === 'side') {

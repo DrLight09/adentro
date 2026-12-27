@@ -34,14 +34,14 @@ export function align(a, b) {
   return out;
 }
 
-function judge({ pairs, kind, shared, shift }, a, level) {
+function judge({ pairs, kind, shared, shift }, a, level, twin) {
   const need = a.video ? (a.duration <= 20 ? 3 : 4) : 1, threshold = a.video ? level.video : level.image;
   if (pairs.length < need) return null;
   const maxFail = Math.floor(pairs.length * .15);
   if (pairs.reduce((t, [x, y]) => t + colorDistance(x, y), 0) / pairs.length > level.color) return null;
   let fail = 0, sum = 0;
   for (const [x, y] of pairs) { const q = ncc(x, y); sum += q; if (q < threshold && ++fail > maxFail) return null; }
-  if (pairs.length > 2) {   // si todos los fotogramas son casi iguales entre sí, no hay evidencia
+  if (pairs.length > 2 && !twin) {   // si todos los fotogramas son casi iguales entre sí, no hay evidencia
     let diff = 0;
     for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < .97) diff++;
     if (diff < 2) return null;
@@ -59,10 +59,16 @@ export function matchPair(a, b, level = LEVELS.normal) {
   return seen && { ...seen, mirrored: true };
 }
 
+const sameFile = (a, b) => Math.abs(a.duration - b.duration) < .2
+  && Math.abs(a.file?.size - b.file?.size) <= .02 * a.file?.size;
+
 function compare(a, b, level) {
   let best = null;
   for (const c of align(a, b)) {
-    const r = judge(c, a, level);
+    /* videos quietos (todos los cuadros parecidos): valen si además coinciden duración, peso y cada cuadro casi exacto */
+    const twin = a.video && c.kind === 'mismos instantes' && sameFile(a, b)
+      && c.pairs.every(([x, y]) => ncc(x, y) > .998 && colorDistance(x, y) <= 3);
+    const r = judge(c, a, level, twin);
     if (r && (!best || r.n > best.n || (r.n === best.n && r.sim > best.sim))) best = r;
   }
   return best;
