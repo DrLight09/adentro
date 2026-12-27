@@ -1,4 +1,5 @@
 /* Visor: monta la galería y el visor de un archivo, y los conecta con la app. */
+import '../editor/ui/editor.js';
 import { h } from '../../shared/dom.js';
 import { createGallery } from './gallery/gallery.js';
 import { createViewer } from './viewer/viewer.js';

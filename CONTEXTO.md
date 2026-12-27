@@ -263,3 +263,6 @@ Sin comprobar: en el teléfono con la carpeta real.
 - Comparador: los 4 modos en un lienzo; en pausa todos buscan y se repinta una vez; paso por cuadros del video de más fps.
 - `shared/dom.js` `mount()`: usarlo en vez de `replaceChildren` cuando haya hijos opcionales (origen del texto «null»).
 - Comprobado: `npm test` (23) y Chromium a 390 px con WebM de prueba.
+
+## Editor de video (27 dic)
+Plan: adentro-editor-video-plan.md. Etapa 1 empezada: src/features/editor/{timing/frames.js,project/clips.js,project/history.js} y tests/editor-cuts.test.js. Pantalla en ui/editor.js (acción «Cortar video», dentro del paquete visor; vista previa con <video>, provisional). Autoguardado en localStorage y exportación en export/render.js (recomprime, salida en memoria). Falta: tira deslizante, copia sin recomprimir, escritura por partes. Sin probar en APK.
