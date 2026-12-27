@@ -2,7 +2,7 @@
    compara por zonas varios cuadros a 128 px y el volumen del sonido en el tiempo. No mira el peso del archivo. */
 import { Input, BlobSource, AudioBufferSink, ALL_FORMATS } from 'mediabunny';
 import { waitFor, seekTo } from './probe.js';
-import { worstBlock, envelopeGap, judgeFine } from './fine-math.js';
+import { zoneErrors, envelopeGap, judgeFine } from './fine-math.js';
 
 /* de cada instante, un cuadro por cada corrimiento pedido */
 async function pictures(file, times, pause, offsets = [0]) {
@@ -65,7 +65,9 @@ export async function measure(a, b, { mirrored = false, pause = async () => {} }
       const D = Math.min(a.duration, b.duration), times = [.03, .2, .4, .6, .8, .95].map(k => k * D);
       const x = await pictures(a.file, times, pause), y = await pictures(b.file, times, pause, [0, -.066, .066, -.133, .133]);
       const sounds = [await loudness(a.file, [times[1], times[2], times[4]]), await loudness(b.file, [times[1], times[2], times[4]])];
-      found = { blocks: x.map(([f], i) => Math.min(...y[i].map(g => worstBlock(f, g, mirrored)))),
+      /* de los instantes vecinos de B, el que mejor encaja */
+      const zones = x.map(([f], i) => y[i].map(g => zoneErrors(f, g, mirrored)).reduce((a, b) => Math.max(...b) < Math.max(...a) ? b : a));
+      found = { blocks: zones.map(z => Math.max(...z)), wide: zones.map(z => z.filter(v => v > 14).length),
         sound: envelopeGap(...sounds, { segment: 100, window: 5, maxLag: 15 }), heard: sounds.every(s => s?.length),
         detail: x.some(([f]) => hasDetail(f)) };
       sides[+mirrored] = found;

@@ -7,6 +7,7 @@ import { fineMatch } from './analysis/fine.js';
 import { timeLeft } from './analysis/eta.js';
 import { best } from './analysis/rank.js';
 import { needsMoment, prepareMoments } from './analysis/moment.js';
+import { timed } from './analysis/timing.js';
 import { probe, blank, isMediaFile, isVideoFile, VERSION } from './analysis/probe.js';
 import { findDuplicates, pairKey } from './analysis/duplicates.js';
 import { LEVELS } from './analysis/match.js';
@@ -59,7 +60,7 @@ export const stopWork = () => { stop = true; state.halted = true; };   // lo det
 const stopped = () => stop;
 const mediaEntries = () => V.workspace.entries.filter(e => isMediaFile(e.file));
 /* sin la ruta: un proyecto recuperado la pierde y el análisis guardado debe seguir sirviendo */
-const RESULTS = `${VERSION}.5`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
+const RESULTS = `${VERSION}.6`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
 const keyOf = e => `${e.name}|${e.file.size}|${e.file.lastModified}`;
 const persist = () => flag(KEEP) || V.prefs?.get('autoDraft') !== false;   // si se guarda la copia automática, también su análisis
 /* identidad de cada archivo entre sesiones; #n distingue a los que coinciden en todo */
@@ -182,7 +183,7 @@ export async function sync() {
       say(0);
       await pause();
       try {
-        const r = await probe(e.file, () => stop || gone(), say).catch(async err => {
+        const r = await timed(e.file.type.startsWith('video/') ? 'Leer videos' : 'Leer otros archivos', probe(e.file, () => stop || gone(), say)).catch(async err => {
           if (err.message === 'stop') throw err;
           await visible();   // en segundo plano el navegador frena el video: se reintenta al volver
           return probe(e.file, () => stop || gone(), say);
@@ -245,7 +246,7 @@ async function pause() {
 async function compute(used, snapshot) {
   const since = Date.now(), at = version, name = { strict: 'Estricto', normal: 'Normal', loose: 'Flexible' }[used];
   running = used;
-  const groups = await findDuplicates(snapshot, {
+  const groups = await timed('Comparar todo', findDuplicates(snapshot, {
     level: LEVELS[used], dismissed, stopped, verify: (a, b, l, s) => deepMatch(a, b, l, s, { pause, store }),
     confirm: (a, b, l, mirrored) => fineMatch(a, b, l, { mirrored, pause }),
     /* solo se anuncia lo que la persona está esperando y si tarda: un aviso de una fracción de segundo es un parpadeo */
@@ -255,7 +256,7 @@ async function compute(used, snapshot) {
       state.progress = `${name}${used === level ? '' : ' (en segundo plano)'}: ${Math.floor(state.ratio * 100)} % · ${exact ? 'Buscando copias exactas' : 'Comparando imágenes'}…`;
       emit();
     },
-  });
+  }));
   if (!groups) return null;
   results.set(used, { groups, checked: new Set(snapshot), failed: groups.failed, version: at, serial: ++serial });
   if (used === level) recent = used;

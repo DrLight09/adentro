@@ -53,6 +53,8 @@ export function exportScreen(host, { name, run, again }) {
       h('video', { src: url, controls: true, playsInline: true, preload: 'auto' }),
       h('p', {}, `${made.width} × ${made.height} · ${fmt.size(made.size ?? made.blob.size)}` + (made.reduced ? ' · se redujo: este teléfono no admite el tamaño completo' : '')),
       where ? h('p', { class: 'ed-saved' }, '✓ Guardado en ' + where) : failed && h('p', {}, 'No se pudo guardar: ' + failed),
+      made.url && button('Compartir', e => window.Capacitor.Plugins.Adentro.shareExport({ name })
+        .catch(err => { e.target.textContent = err.message || 'No pude compartir'; }), 'main'),
       !where && h('a', { class: 'main', href: url, download: name }, 'Guardar video'),
       h('div', { class: 'ed-out-row' }, button('Seguir editando', () => close()), button('Editar otro video', again)),
       !where && h('small', {}, 'Guárdalo antes de cerrar esta pantalla.'));

@@ -5,6 +5,7 @@ import { matchPair, align, forShape, LEVELS } from './match.js';
 import { ncc, colorDistance, flip } from './signature.js';
 import { measure } from './fine.js';
 import { judgeFine } from './fine-math.js';
+import { timings } from './timing.js';
 
 const n = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : '—';
 const about = (it, tag) => `${tag}: ${it.file.name} | ${it.w}×${it.h} | ${n(it.duration, 2)} s | ${fmt.size(it.file.size)}`;
@@ -19,7 +20,7 @@ export async function groupReport(group, level, pause) {
       `Firma: ${pairs.length} cuadros | mínimo ${n(Math.min(...pairs.map(p => p[0])))} | media ${n(pairs.reduce((s, p) => s + p[0], 0) / pairs.length)} | color máx ${n(Math.max(...pairs.map(p => p[1])), 1)}`);
     if (!a.video || !b.video) continue;
     const m = await measure(a, b, { mirrored, pause });
-    out.push(m ? `Imagen por zonas: ${m.blocks.map(x => n(x, 1)).join(' / ')} | Sonido: ${n(m.sound)} | Con detalle: ${m.detail ? 'sí' : 'no'}` : 'Prueba fina: no se pudo leer');
+    out.push(m ? `Imagen por zonas: ${m.blocks.map(x => n(x, 1)).join(' / ')} | Zonas sobre 14: ${m.wide.join('/')} de 256 | Sonido: ${n(m.sound)} | Con detalle: ${m.detail ? 'sí' : 'no'}` : 'Prueba fina: no se pudo leer');
   }
   return out.join('\n');
 }
@@ -36,5 +37,6 @@ export async function pairReport(a, b, level = 'loose', pause) {
   out.push(`Primer paso: ${!hit ? 'no coinciden' : hit.still ? 'casi quietos, pasa a la prueba fina' : 'coinciden'}`);
   const m = await measure(a, b, { mirrored: !!hit?.mirrored, pause });
   out.push(m ? `Zonas: ${m.blocks.map(x => n(x, 1)).join(' / ')} | Sonido: ${n(m.sound)} | Prueba fina: ${judgeFine(m, rules) ? 'iguales' : 'distintos'}` : 'Prueba fina: no se pudo leer');
+  out.push('Tiempos en este equipo:', timings() || 'sin medidas todavía');
   return out.join('\n');
 }

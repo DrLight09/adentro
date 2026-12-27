@@ -1,15 +1,38 @@
 /* Cálculos de la prueba fina, sin DOM. Imágenes: grises de 128×128. */
-/* mayor diferencia media entre zonas de 8×8, quitando el cambio global de brillo: un gesto o un texto distinto
-   se concentra en una zona; el ruido de recomprimir se reparte y queda bajo */
-export function worstBlock(a, b, mirrored = false) {
-  const at = i => mirrored ? i - (i % 128) + 127 - (i % 128) : i;
-  let shift = 0;
-  for (let i = 0; i < a.length; i++) shift += a[i] - b[i];
-  shift /= a.length;
-  const sums = new Float64Array(256);
-  for (let i = 0; i < a.length; i++) sums[(i >> 10) * 16 + ((i % 128) >> 3)] += Math.abs(a[i] - b[at(i)] - shift);
-  return Math.max(...sums) / 64;
+/* Diferencia media de cada zona de 8×8 (256 zonas), quitando el cambio global de brillo. Se suaviza antes y cada
+   zona puede correrse 2 px: una copia reescalada, enfocada o mínimamente recortada cambia todos los bordes sin ser
+   otra imagen. Un gesto o un texto distinto no se explica corriendo la zona. */
+const SIDE = 128, clamp = v => v < 0 ? 0 : v > SIDE - 1 ? SIDE - 1 : v;
+function soften(f, mirrored) {
+  const out = new Float32Array(f.length);
+  for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const column = clamp(x + dx);
+      sum += f[clamp(y + dy) * SIDE + (mirrored ? SIDE - 1 - column : column)];
+    }
+    out[y * SIDE + x] = sum / 9;
+  }
+  return out;
 }
+export function zoneErrors(first, second, mirrored = false) {
+  const a = soften(first), b = soften(second, mirrored);
+  let light = 0;
+  for (let i = 0; i < a.length; i++) light += a[i] - b[i];
+  light /= a.length;
+  return Array.from({ length: 256 }, (_, zone) => {
+    const left = (zone % 16) * 8, top = (zone >> 4) * 8;
+    let best = Infinity;
+    for (let sy = -2; sy <= 2; sy++) for (let sx = -2; sx <= 2; sx++) {
+      let sum = 0;
+      for (let y = top; y < top + 8; y++) for (let x = left; x < left + 8; x++)
+        sum += Math.abs(a[y * SIDE + x] - b[clamp(y + sy) * SIDE + clamp(x + sx)] - light);
+      best = Math.min(best, sum / 64);
+    }
+    return best;
+  });
+}
+export const worstBlock = (a, b, mirrored = false) => Math.max(...zoneErrors(a, b, mirrored));
 /* 0 = el volumen sube y baja igual; 1 = nada que ver (o solo uno tiene audio).
    Cada tramo de `segment` medidas se compara en ventanas de `window`, probando desfases de hasta `maxLag`:
    recomprimir (sobre todo a 8 kHz) puede correr el sonido unas décimas sin que sea otro. */

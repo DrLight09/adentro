@@ -3,6 +3,23 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: medición y compartir (27 dic, el más reciente)
+- `analysis/timing.js` mide leer y comparar; sale al final de «Copiar diagnóstico de duplicados». **Con esos datos** decidir la lectura nativa de cuadros (con `MediaMetadataRetriever` no está claro que gane).
+- «Compartir» en la pantalla de resultado del APK (`shareExport`).
+- Todo el Java desde el selector está **sin compilar**. Pendiente: análisis nativo; comprimir y convertir con `ExportService`; confirmar el par duplicado; discutir editor solo APK y SVG solo PC.
+
+## LEER PRIMERO: selector nativo completo (27 dic, el más reciente)
+- Los archivos sueltos ya tienen origen (`locate` + `03-carpetas.js`): exportar sin copiar, borrar desde duplicados y recuperar proyectos. Dos archivos con igual nombre y tamaño quedan sin origen, a propósito.
+- **Sin compilar ni probar.** Probar el borrado primero con copias.
+- Falta, en el orden del usuario: análisis de duplicados nativo (antes medir tiempos; recalibrar umbrales), comprimir/convertir/combinar, compartir.
+
+## LEER PRIMERO: orden nativo, duplicado y selector (27 dic, el más reciente)
+- La exportación nativa **compiló**; falta que el usuario confirme que exporta bien.
+- **Orden del usuario:** 1) selector nativo, 2) análisis de duplicados, 3) comprimir/convertir/combinar, 4) compartir.
+- Selector, primera parte hecha (sin compilar): `onShowFileChooser` abre el de documentos y recuerda cada origen; exportar ya no copia esos archivos. Falta borrar y recuperar archivos sueltos con esos orígenes.
+- Duplicado real aún no detectado: zonas 28 iguales en los 6 cuadros, sonido .101, firma .997. Ahora las zonas se suavizan y toleran 2 px (`zoneErrors`, `RESULTS` .6). Pedir el diagnóstico otra vez.
+- **Para discutir después:** dejar el editor de video solo en el APK (el usuario solo lo usa en el celular) y el SVG solo en el navegador del PC.
+
 ## LEER PRIMERO: qué pasar a nativo (27 dic, el más reciente)
 Criterio del usuario: siempre la mejor solución de raíz. Antes de sumar código nativo, confirmar que `ExportService` compila y exporta.
 1. **Selector nativo único de archivos** (en `onShowFileChooser`, guardando cada URI): exportar sin copiar a caché, borrar y recuperar también archivos sueltos.

@@ -29,7 +29,8 @@ import java.util.List;
 @CapacitorPlugin(name = "Adentro")
 public class AdentroPlugin extends Plugin {
     private static final int LIMIT = 20000;
-    private ActivityResultLauncher<Intent> tree;
+    private ActivityResultLauncher<Intent> tree, open;
+    private final java.util.Map<String, Uri> known = new java.util.concurrent.ConcurrentHashMap<>();   // nombre|tamaño → origen
     private ValueCallback<Uri[]> waiting;
     private final List<String> paths = new ArrayList<>();
     private final List<String> docs = new ArrayList<>();
@@ -40,6 +41,17 @@ public class AdentroPlugin extends Plugin {
 
     @Override
     public void load() {
+        open = getActivity().registerForActivityResult(new StartActivityForResult(), result -> {
+            Intent data = result.getData();
+            List<Uri> uris = new ArrayList<>();
+            if (result.getResultCode() == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null)
+                    for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+                else if (data.getData() != null) uris.add(data.getData());
+            }
+            for (Uri uri : uris) remember(uri);
+            deliver(uris.isEmpty() ? null : uris.toArray(new Uri[0]));
+        });
         tree = getActivity().registerForActivityResult(new StartActivityForResult(), result -> {
             Intent data = result.getData();
             if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
@@ -106,9 +118,77 @@ public class AdentroPlugin extends Plugin {
                     shared.clear();
                     return true;
                 }
-                return super.onShowFileChooser(view, callback, params);
+                /* selector propio para conocer el origen de cada archivo; con extensiones sueltas, el de siempre */
+                List<String> types = new ArrayList<>();
+                for (String type : params.getAcceptTypes()) {
+                    for (String t : type.split(",")) if (!t.trim().isEmpty()) types.add(t.trim());
+                }
+                for (String t : types) if (!t.contains("/")) return super.onShowFileChooser(view, callback, params);
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(types.size() == 1 ? types.get(0) : "*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+                if (types.size() > 1) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+                deliver(null);
+                waiting = callback;
+                open.launch(pick);
+                return true;
             }
         });
+    }
+
+    private void remember(Uri uri) {
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);   // escribir = poder borrarlo
+        } catch (SecurityException e) {
+            try {
+                getContext().getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException denied) {
+                android.util.Log.w("Adentro", "Sin permiso duradero", denied);
+            }
+        }
+        String[] columns = { android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE };
+        try (Cursor c = getContext().getContentResolver().query(uri, columns, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return;
+            String key = c.getString(0) + "|" + c.getLong(1);
+            /* dos archivos distintos con igual nombre y tamaño: no se sabe cuál es, y ante un borrado mejor ninguno */
+            Uri before = origin(key);
+            boolean twice = before != null && !before.equals(uri) && (before.equals(Uri.EMPTY) || readable(before));
+            Uri kept = twice ? Uri.EMPTY : uri;
+            known.put(key, kept);
+            getContext().getSharedPreferences("origenes", 0).edit().putString(key, kept.toString()).apply();
+        } catch (Exception e) {
+            android.util.Log.w("Adentro", "Archivo sin datos", e);
+        }
+    }
+
+    private Uri origin(String key) {
+        Uri uri = known.get(key);
+        if (uri != null) return uri;
+        String saved = getContext().getSharedPreferences("origenes", 0).getString(key, null);
+        return saved == null ? null : Uri.parse(saved);
+    }
+
+    private boolean readable(Uri uri) {
+        try (android.content.res.AssetFileDescriptor file = getContext().getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            return file != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /* origen de un archivo ya elegido, solo si todavía se puede leer y no hay duda de cuál es */
+    @PluginMethod
+    public void locate(PluginCall call) {
+        Uri uri = origin(call.getString("name") + "|" + Math.round(call.getDouble("size", 0.0)));
+        JSObject out = new JSObject();
+        if (uri != null && !uri.equals(Uri.EMPTY) && readable(uri)) {
+            out.put("uri", uri.toString());
+            picked.add(uri.toString());
+            if (DocumentsContract.isDocumentUri(getContext(), uri))
+                out.put("provider", uri.getAuthority()).put("doc", DocumentsContract.getDocumentId(uri));
+        }
+        call.resolve(out);
     }
 
     private void deliver(Uri[] uris) {
@@ -313,6 +393,31 @@ public class AdentroPlugin extends Plugin {
         androidx.core.content.ContextCompat.startForegroundService(getContext(),
             new Intent(getContext(), ExportService.class).putExtra("job", call.getString("job")));
         call.resolve();
+    }
+
+    /* comparte el video recién exportado con su nombre, no con el interno */
+    @PluginMethod
+    public void shareExport(PluginCall call) {
+        new Thread(() -> {
+            try {
+                java.io.File dir = new java.io.File(getContext().getCacheDir(), "compartir");
+                dir.mkdirs();
+                java.io.File copy = new java.io.File(dir, call.getString("name"));
+                try (java.io.InputStream in = new java.io.FileInputStream(ExportService.output);
+                     java.io.OutputStream out = new java.io.FileOutputStream(copy)) {
+                    byte[] buffer = new byte[1 << 20];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                }
+                Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", copy);
+                Intent send = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri("", uri));
+                getActivity().startActivity(Intent.createChooser(send, "Compartir video"));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("No pude compartir el video", e);
+            }
+        }).start();
     }
 
     @PluginMethod

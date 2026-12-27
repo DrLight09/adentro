@@ -17,6 +17,9 @@ export async function renderNative(sources, { clips, format }, name, { signal, p
   let copied = 0;
   for (const [n, id] of used.entries()) {
     const { file } = sources.get(id), path = 'export/fuente' + n;
+    /* elegido con el selector del teléfono: el servicio lo lee de donde está, sin copiar */
+    const found = await native.locate({ name: file.name, size: file.size });
+    if (found.uri) { uris.set(id, found.uri); copied += file.size; continue; }
     for (let at = 0; !at || at < file.size; at += CHUNK) {
       if (signal.aborted) throw new Error('cancelada');
       await fs[at ? 'appendFile' : 'writeFile']({ path, directory, recursive: true, data: await base64(file.slice(at, at + CHUNK)) });

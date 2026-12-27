@@ -37,3 +37,8 @@ test('solo Flexible, con el mismo sonido, tolera bordes distintos', () => {
   assert.equal(judgeFine(found, { video: .9 }), false);
   assert.equal(judgeFine({ ...found, heard: false }, { video: .84 }), false);
 });
+
+test('correrse un píxel no es otra imagen', () => {
+  const stripes = shift => Float32Array.from({ length: 16384 }, (_, i) => ((((i % 128) + shift) >> 3) & 1 ? 200 : 30));
+  assert.ok(worstBlock(stripes(0), stripes(1)) < 10);   // el borde de la imagen no se puede alinear
+});

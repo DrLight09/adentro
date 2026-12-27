@@ -4,6 +4,24 @@
   const V = window.Visor, cap = window.Capacitor, plugin = cap?.isNativePlatform?.() ? cap.Plugins.Adentro : null;
   const refs = new WeakMap();   // File -> documento de Android; dura mientras la app siga abierta
   if (plugin) V.phone = { ref: file => refs.get(file), remove: options => plugin.remove(options), restore };
+  /* archivos sueltos: se pide su origen al elegirlos; así también se borran desde duplicados y se recuperan */
+  async function learn(input) {
+    for (const file of [...input.files || []]) {
+      if (refs.has(file) || file.webkitRelativePath) continue;
+      const found = await plugin.locate({ name: file.name, size: file.size }).catch(() => ({}));
+      if (found.doc && !refs.has(file)) refs.set(file, found);
+    }
+  }
+  if (plugin) {
+    const watched = new WeakSet(), click = HTMLInputElement.prototype.click;
+    const onChange = e => { if (e.target instanceof HTMLInputElement && e.target.type === 'file' && !['application/x-carpeta', 'application/x-restaurar'].includes(e.target.accept)) learn(e.target); };
+    document.addEventListener('change', onChange, true);
+    /* los que se crean sin ponerlos en la página no llegan al documento */
+    HTMLInputElement.prototype.click = function () {
+      if (this.type === 'file' && !this.isConnected && !watched.has(this)) { watched.add(this); this.addEventListener('change', onChange, true); }
+      click.call(this);
+    };
+  }
   /* devuelve Map uri -> File de los que siguen en el teléfono sin cambios */
   async function restore(list) {
     const { found } = await plugin.restore({ files: list });

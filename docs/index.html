@@ -8394,6 +8394,24 @@ window.Visor = (() => {
   const V = window.Visor, cap = window.Capacitor, plugin = cap?.isNativePlatform?.() ? cap.Plugins.Adentro : null;
   const refs = new WeakMap();   // File -> documento de Android; dura mientras la app siga abierta
   if (plugin) V.phone = { ref: file => refs.get(file), remove: options => plugin.remove(options), restore };
+  /* archivos sueltos: se pide su origen al elegirlos; así también se borran desde duplicados y se recuperan */
+  async function learn(input) {
+    for (const file of [...input.files || []]) {
+      if (refs.has(file) || file.webkitRelativePath) continue;
+      const found = await plugin.locate({ name: file.name, size: file.size }).catch(() => ({}));
+      if (found.doc && !refs.has(file)) refs.set(file, found);
+    }
+  }
+  if (plugin) {
+    const watched = new WeakSet(), click = HTMLInputElement.prototype.click;
+    const onChange = e => { if (e.target instanceof HTMLInputElement && e.target.type === 'file' && !['application/x-carpeta', 'application/x-restaurar'].includes(e.target.accept)) learn(e.target); };
+    document.addEventListener('change', onChange, true);
+    /* los que se crean sin ponerlos en la página no llegan al documento */
+    HTMLInputElement.prototype.click = function () {
+      if (this.type === 'file' && !this.isConnected && !watched.has(this)) { watched.add(this); this.addEventListener('change', onChange, true); }
+      click.call(this);
+    };
+  }
   /* devuelve Map uri -> File de los que siguen en el teléfono sin cambios */
   async function restore(list) {
     const { found } = await plugin.restore({ files: list });
@@ -43805,20 +43823,20 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
 
   // src/features/visor/analysis/tracks.js
-  var once = (read3) => {
+  var once = (read4) => {
     const memo4 = /* @__PURE__ */ new WeakMap();
     return (file) => {
-      if (!memo4.has(file)) memo4.set(file, run(file, read3).catch(() => {
+      if (!memo4.has(file)) memo4.set(file, run(file, read4).catch(() => {
         memo4.delete(file);
         return null;
       }));
       return memo4.get(file);
     };
   };
-  async function run(file, read3) {
+  async function run(file, read4) {
     const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, MATROSKA, WEBM, MPEG_TS, OGG] });
     try {
-      return await read3(input);
+      return await read4(input);
     } finally {
       input.dispose();
     }
@@ -44238,6 +44256,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         h("video", { src: url2, controls: true, playsInline: true, preload: "auto" }),
         h("p", {}, `${made.width} × ${made.height} · ${size(made.size ?? made.blob.size)}` + (made.reduced ? " · se redujo: este teléfono no admite el tamaño completo" : "")),
         where ? h("p", { class: "ed-saved" }, "✓ Guardado en " + where) : failed && h("p", {}, "No se pudo guardar: " + failed),
+        made.url && button("Compartir", (e) => window.Capacitor.Plugins.Adentro.shareExport({ name }).catch((err) => {
+          e.target.textContent = err.message || "No pude compartir";
+        }), "main"),
         !where && h("a", { class: "main", href: url2, download: name }, "Guardar video"),
         h("div", { class: "ed-out-row" }, button("Seguir editando", () => close()), button("Editar otro video", again2)),
         !where && h("small", {}, "Guárdalo antes de cerrar esta pantalla.")
@@ -44263,6 +44284,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     let copied = 0;
     for (const [n2, id] of used.entries()) {
       const { file } = sources.get(id), path2 = "export/fuente" + n2;
+      const found = await native.locate({ name: file.name, size: file.size });
+      if (found.uri) {
+        uris.set(id, found.uri);
+        copied += file.size;
+        continue;
+      }
       for (let at2 = 0; !at2 || at2 < file.size; at2 += CHUNK) {
         if (signal.aborted) throw new Error("cancelada");
         await fs[at2 ? "appendFile" : "writeFile"]({ path: path2, directory, recursive: true, data: await base64(file.slice(at2, at2 + CHUNK)) });
@@ -45130,14 +45157,36 @@ ${names}${lost.length > 5 ? `
   }
 
   // src/features/visor/analysis/fine-math.js
-  function worstBlock(a, b, mirrored = false) {
-    const at2 = (i) => mirrored ? i - i % 128 + 127 - i % 128 : i;
-    let shift = 0;
-    for (let i = 0; i < a.length; i++) shift += a[i] - b[i];
-    shift /= a.length;
-    const sums = new Float64Array(256);
-    for (let i = 0; i < a.length; i++) sums[(i >> 10) * 16 + (i % 128 >> 3)] += Math.abs(a[i] - b[at2(i)] - shift);
-    return Math.max(...sums) / 64;
+  var SIDE = 128;
+  var clamp2 = (v) => v < 0 ? 0 : v > SIDE - 1 ? SIDE - 1 : v;
+  function soften(f, mirrored) {
+    const out = new Float32Array(f.length);
+    for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const column = clamp2(x + dx);
+        sum += f[clamp2(y + dy) * SIDE + (mirrored ? SIDE - 1 - column : column)];
+      }
+      out[y * SIDE + x] = sum / 9;
+    }
+    return out;
+  }
+  function zoneErrors(first2, second, mirrored = false) {
+    const a = soften(first2), b = soften(second, mirrored);
+    let light = 0;
+    for (let i = 0; i < a.length; i++) light += a[i] - b[i];
+    light /= a.length;
+    return Array.from({ length: 256 }, (_, zone) => {
+      const left = zone % 16 * 8, top = (zone >> 4) * 8;
+      let best2 = Infinity;
+      for (let sy = -2; sy <= 2; sy++) for (let sx = -2; sx <= 2; sx++) {
+        let sum = 0;
+        for (let y = top; y < top + 8; y++) for (let x = left; x < left + 8; x++)
+          sum += Math.abs(a[y * SIDE + x] - b[clamp2(y + sy) * SIDE + clamp2(x + sx)] - light);
+        best2 = Math.min(best2, sum / 64);
+      }
+      return best2;
+    });
   }
   function envelopeGap(a, b, { segment = a?.length, window: window2 = 1, maxLag = 0 } = {}) {
     if (a === void 0 || b === void 0) return 0;
@@ -45242,8 +45291,10 @@ ${names}${lost.length > 5 ? `
         const D = Math.min(a.duration, b.duration), times2 = [0.03, 0.2, 0.4, 0.6, 0.8, 0.95].map((k) => k * D);
         const x = await pictures(a.file, times2, pause2), y = await pictures(b.file, times2, pause2, [0, -0.066, 0.066, -0.133, 0.133]);
         const sounds = [await loudness(a.file, [times2[1], times2[2], times2[4]]), await loudness(b.file, [times2[1], times2[2], times2[4]])];
+        const zones = x.map(([f], i) => y[i].map((g) => zoneErrors(f, g, mirrored)).reduce((a2, b2) => Math.max(...b2) < Math.max(...a2) ? b2 : a2));
         found = {
-          blocks: x.map(([f], i) => Math.min(...y[i].map((g) => worstBlock(f, g, mirrored)))),
+          blocks: zones.map((z) => Math.max(...z)),
+          wide: zones.map((z) => z.filter((v) => v > 14).length),
           sound: envelopeGap(...sounds, { segment: 100, window: 5, maxLag: 15 }),
           heard: sounds.every((s) => s?.length),
           detail: x.some(([f]) => hasDetail(f))
@@ -45524,6 +45575,30 @@ ${names}${lost.length > 5 ? `
     }
   }
 
+  // src/features/visor/analysis/timing.js
+  var KEY2 = "adentro.tiempos";
+  var read2 = () => {
+    try {
+      return JSON.parse(localStorage.getItem(KEY2)) || {};
+    } catch {
+      return {};
+    }
+  };
+  async function timed(phase, work) {
+    const from = performance.now();
+    try {
+      return await work;
+    } finally {
+      const all = read2(), [ms, times2] = all[phase] || [0, 0];
+      all[phase] = [ms + performance.now() - from, times2 + 1];
+      try {
+        localStorage.setItem(KEY2, JSON.stringify(all));
+      } catch {
+      }
+    }
+  }
+  var timings = () => Object.entries(read2()).map(([phase, [ms, times2]]) => `${phase}: ${(ms / 1e3).toFixed(1)} s en ${times2} (${(ms / 1e3 / times2).toFixed(2)} s cada uno)`).join("\n");
+
   // src/features/visor/analysis/duplicates.js
   var path = (it) => it.file.webkitRelativePath || it.file.name;
   var byPath = (a, b) => (path(a) < path(b) ? -1 : path(a) > path(b) ? 1 : 0) || a.file.size - b.file.size || a.file.lastModified - b.file.lastModified;
@@ -45680,7 +45755,7 @@ ${names}${lost.length > 5 ? `
   // src/features/visor/library.js
   var V = window.Visor;
   var KEEP = "ad-mm-keep";
-  var read2 = (k) => {
+  var read3 = (k) => {
     try {
       return localStorage.getItem(k);
     } catch {
@@ -45688,7 +45763,7 @@ ${names}${lost.length > 5 ? `
     }
   };
   var flag = (key, fallback = false) => {
-    const v = read2(key);
+    const v = read3(key);
     return v == null ? fallback : v === "1";
   };
   var setFlag = (key, on) => {
@@ -45752,7 +45827,7 @@ ${names}${lost.length > 5 ? `
   };
   var stopped = () => stop;
   var mediaEntries = () => V.workspace.entries.filter((e) => isMediaFile(e.file));
-  var RESULTS = `${VERSION2}.5`;
+  var RESULTS = `${VERSION2}.6`;
   var keyOf = (e) => `${e.name}|${e.file.size}|${e.file.lastModified}`;
   var persist = () => flag(KEEP) || V.prefs?.get("autoDraft") !== false;
   function prints() {
@@ -45794,7 +45869,7 @@ ${names}${lost.length > 5 ? `
   };
   var stored = (k, fallback) => {
     try {
-      return JSON.parse(read2(k)) ?? fallback;
+      return JSON.parse(read3(k)) ?? fallback;
     } catch {
       return fallback;
     }
@@ -45906,7 +45981,7 @@ ${names}${lost.length > 5 ? `
           say(0);
           await pause();
           try {
-            const r = await probe(e.file, () => stop || gone(), say).catch(async (err) => {
+            const r = await timed(e.file.type.startsWith("video/") ? "Leer videos" : "Leer otros archivos", probe(e.file, () => stop || gone(), say)).catch(async (err) => {
               if (err.message === "stop") throw err;
               await visible();
               return probe(e.file, () => stop || gone(), say);
@@ -45984,7 +46059,7 @@ ${names}${lost.length > 5 ? `
   async function compute(used, snapshot) {
     const since = Date.now(), at2 = version, name = { strict: "Estricto", normal: "Normal", loose: "Flexible" }[used];
     running2 = used;
-    const groups = await findDuplicates(snapshot, {
+    const groups = await timed("Comparar todo", findDuplicates(snapshot, {
       level: LEVELS[used],
       dismissed,
       stopped,
@@ -45997,7 +46072,7 @@ ${names}${lost.length > 5 ? `
         state.progress = `${name}${used === level ? "" : " (en segundo plano)"}: ${Math.floor(state.ratio * 100)} % · ${exact ? "Buscando copias exactas" : "Comparando imágenes"}…`;
         emit();
       }
-    });
+    }));
     if (!groups) return null;
     results.set(used, { groups, checked: new Set(snapshot), failed: groups.failed, version: at2, serial: ++serial });
     if (used === level) recent = used;
@@ -46103,7 +46178,7 @@ ${names}${lost.length > 5 ? `
       );
       if (!a.video || !b.video) continue;
       const m = await measure(a, b, { mirrored, pause: pause2 });
-      out.push(m ? `Imagen por zonas: ${m.blocks.map((x) => n(x, 1)).join(" / ")} | Sonido: ${n(m.sound)} | Con detalle: ${m.detail ? "sí" : "no"}` : "Prueba fina: no se pudo leer");
+      out.push(m ? `Imagen por zonas: ${m.blocks.map((x) => n(x, 1)).join(" / ")} | Zonas sobre 14: ${m.wide.join("/")} de 256 | Sonido: ${n(m.sound)} | Con detalle: ${m.detail ? "sí" : "no"}` : "Prueba fina: no se pudo leer");
     }
     return out.join("\n");
   }
@@ -46118,6 +46193,7 @@ ${names}${lost.length > 5 ? `
     out.push(`Primer paso: ${!hit ? "no coinciden" : hit.still ? "casi quietos, pasa a la prueba fina" : "coinciden"}`);
     const m = await measure(a, b, { mirrored: !!hit?.mirrored, pause: pause2 });
     out.push(m ? `Zonas: ${m.blocks.map((x) => n(x, 1)).join(" / ")} | Sonido: ${n(m.sound)} | Prueba fina: ${judgeFine(m, rules) ? "iguales" : "distintos"}` : "Prueba fina: no se pudo leer");
+    out.push("Tiempos en este equipo:", timings() || "sin medidas todavía");
     return out.join("\n");
   }
 
@@ -47726,9 +47802,9 @@ ${failed.join("\n")}` : ""));
     return { seek: false, rate: 1 };
   }
   function range(items, offsets) {
-    const timed = items.map((it, k) => [it, offsets[k]]).filter(([it]) => it.timed);
-    const lo = Math.max(0, ...timed.map(([, o]) => -o)), hi = Math.min(...timed.map(([it, o]) => it.duration - o));
-    return timed.length && hi - lo >= 0.5 ? [lo, hi] : [0, timelineEnd(items, offsets)];
+    const timed2 = items.map((it, k) => [it, offsets[k]]).filter(([it]) => it.timed);
+    const lo = Math.max(0, ...timed2.map(([, o]) => -o)), hi = Math.min(...timed2.map(([it, o]) => it.duration - o));
+    return timed2.length && hi - lo >= 0.5 ? [lo, hi] : [0, timelineEnd(items, offsets)];
   }
   function atTime(frames2, t) {
     for (let i = frames2.length - 1; i >= 0; i--) if (frames2[i].t <= t + 4e-3) return frames2[i];
@@ -47931,7 +48007,7 @@ ${failed.join("\n")}` : ""));
     const handle = h("div", { class: "cmpv-handle", role: "slider", tabindex: "0", "aria-label": "Divisor de la cortina", "aria-valuemin": "0", "aria-valuemax": "100" });
     const root2 = h("div", { class: "cmpv-stage" }, layers2, handle);
     const view2 = { mode: "side", a: 0, b: 1, held: false, split: 50, zoom: 1, x: 50, y: 50 };
-    const clamp2 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const clamp3 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function paint2() {
       root2.dataset.mode = view2.mode;
       root2.classList.toggle("portrait", items.every((i) => i.h > i.w));
@@ -47967,10 +48043,10 @@ ${failed.join("\n")}` : ""));
     function move2(e) {
       if (!drag) return;
       const r = root2.getBoundingClientRect();
-      if (drag.divider) return set({ split: clamp2((e.clientX - r.left) / r.width * 100, 0, 100) });
+      if (drag.divider) return set({ split: clamp3((e.clientX - r.left) / r.width * 100, 0, 100) });
       if (view2.zoom > 1) {
         const k = 100 / (view2.zoom - 1);
-        set({ x: clamp2(view2.x - (e.clientX - drag.x) / r.width * k, 0, 100), y: clamp2(view2.y - (e.clientY - drag.y) / r.height * k, 0, 100) });
+        set({ x: clamp3(view2.x - (e.clientX - drag.x) / r.width * k, 0, 100), y: clamp3(view2.y - (e.clientY - drag.y) / r.height * k, 0, 100) });
         drag.x = e.clientX;
         drag.y = e.clientY;
       }
@@ -47986,13 +48062,13 @@ ${failed.join("\n")}` : ""));
     root2.addEventListener("pointercancel", release);
     root2.addEventListener("wheel", (e) => {
       e.preventDefault();
-      api.onZoom(clamp2(view2.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 8));
+      api.onZoom(clamp3(view2.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 8));
     }, { passive: false });
     handle.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       e.preventDefault();
       e.stopPropagation();
-      set({ split: clamp2(view2.split + (e.key === "ArrowLeft" ? -2 : 2), 0, 100) });
+      set({ split: clamp3(view2.split + (e.key === "ArrowLeft" ? -2 : 2), 0, 100) });
     });
     const api = {
       root: root2,
