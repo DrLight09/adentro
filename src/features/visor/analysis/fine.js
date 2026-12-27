@@ -4,7 +4,8 @@ import { Input, BlobSource, AudioBufferSink, ALL_FORMATS } from 'mediabunny';
 import { waitFor, seekTo } from './probe.js';
 import { worstBlock, envelopeGap, judgeFine } from './fine-math.js';
 
-async function pictures(file, times, pause) {
+/* de cada instante, un cuadro por cada corrimiento pedido */
+async function pictures(file, times, pause, offsets = [0]) {
   const v = Object.assign(document.createElement('video'), { muted: true, preload: 'auto' }), url = URL.createObjectURL(file);
   const make = n => Object.assign(document.createElement('canvas'), { width: n, height: n }).getContext('2d', { willReadFrequently: n === 128 });
   const steps = [512, 256, 128].map(make);   // por mitades: reducir de golpe inventa diferencias
@@ -12,17 +13,21 @@ async function pictures(file, times, pause) {
     const ready = waitFor(v, 'loadeddata'); v.src = url; await ready;
     const out = [];
     for (const t of times) {
-      await pause();
-      await seekTo(v, t);
-      steps.reduce((from, g) => { g.drawImage(from, 0, 0, g.canvas.width, g.canvas.height); return g.canvas; }, v);
-      const rgba = steps[2].getImageData(0, 0, 128, 128).data;
-      out.push(Float32Array.from({ length: 16384 }, (_, i) => rgba[i * 4] * .3 + rgba[i * 4 + 1] * .59 + rgba[i * 4 + 2] * .11));
+      const near = [];
+      for (const d of offsets) {
+        await pause();
+        await seekTo(v, Math.max(0, t + d));
+        steps.reduce((from, g) => { g.drawImage(from, 0, 0, g.canvas.width, g.canvas.height); return g.canvas; }, v);
+        const rgba = steps[2].getImageData(0, 0, 128, 128).data;
+        near.push(Float32Array.from({ length: 16384 }, (_, i) => rgba[i * 4] * .3 + rgba[i * 4 + 1] * .59 + rgba[i * 4 + 2] * .11));
+      }
+      out.push(near);
     }
     return out;
   } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
 }
 
-/* volumen cada 100 ms en 2 s a partir de cada instante; null = sin audio, undefined = no se puede leer */
+/* volumen cada 20 ms en 2 s a partir de cada instante; null = sin audio, undefined = no se puede leer */
 async function loudness(file, times) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
@@ -31,12 +36,12 @@ async function loudness(file, times) {
     if (!await track.canDecode()) return undefined;
     const zero = await input.getFirstTimestamp(), sink = new AudioBufferSink(track), out = [];
     for (const t of times) {
-      const sum = new Float64Array(20), count = new Float64Array(20);
+      const sum = new Float64Array(100), count = new Float64Array(100);
       for await (const { buffer, timestamp } of sink.buffers(zero + t, zero + t + 2)) {
         const data = buffer.getChannelData(0);
         for (let i = 0; i < data.length; i++) {
-          const k = Math.floor((timestamp - zero - t + i / buffer.sampleRate) * 10);
-          if (k >= 0 && k < 20) { sum[k] += data[i] * data[i]; count[k]++; }
+          const k = Math.floor((timestamp - zero - t + i / buffer.sampleRate) * 50);
+          if (k >= 0 && k < 100) { sum[k] += data[i] * data[i]; count[k]++; }
         }
       }
       out.push(...sum.map((s, k) => Math.sqrt(s / (count[k] || 1))));
@@ -58,9 +63,11 @@ export async function measure(a, b, { mirrored = false, pause = async () => {} }
   if (!found) {
     try {
       const D = Math.min(a.duration, b.duration), times = [.03, .2, .4, .6, .8, .95].map(k => k * D);
-      const x = await pictures(a.file, times, pause), y = await pictures(b.file, times, pause);
+      const x = await pictures(a.file, times, pause), y = await pictures(b.file, times, pause, [0, -.066, .066, -.133, .133]);
       const sounds = [await loudness(a.file, [times[1], times[2], times[4]]), await loudness(b.file, [times[1], times[2], times[4]])];
-      found = { blocks: x.map((f, i) => worstBlock(f, y[i], mirrored)), sound: envelopeGap(...sounds), detail: x.some(hasDetail) };
+      found = { blocks: x.map(([f], i) => Math.min(...y[i].map(g => worstBlock(f, g, mirrored)))),
+        sound: envelopeGap(...sounds, { segment: 100, window: 5, maxLag: 15 }), heard: sounds.every(s => s?.length),
+        detail: x.some(([f]) => hasDetail(f)) };
       sides[+mirrored] = found;
     } catch { return null; }
   }

@@ -24,3 +24,16 @@ test('misma imagen con otro sonido no es duplicado', () => {
   assert.equal(judgeFine({ blocks: [1, 1], sound: 0, detail: true }, level), true);
   assert.equal(judgeFine({ blocks: [1, 1], sound: 0, detail: false }, level), false);
 });
+
+test('sonido corrido unas décimas sigue siendo el mismo', () => {
+  const a = Array.from({ length: 100 }, (_, i) => (Math.floor(i / 13) % 2 ? .5 : .05)), b = [...Array(9).fill(.05), ...a.slice(0, 91)];
+  const options = { segment: 100, window: 5, maxLag: 15 };
+  assert.ok(envelopeGap(a, b) > .15);
+  assert.ok(envelopeGap(a, b, options) < .08);
+});
+test('solo Flexible, con el mismo sonido, tolera bordes distintos', () => {
+  const found = { blocks: [18, 19, 5], sound: .03, detail: true, heard: true };
+  assert.equal(judgeFine(found, { video: .84 }), true);
+  assert.equal(judgeFine(found, { video: .9 }), false);
+  assert.equal(judgeFine({ ...found, heard: false }, { video: .84 }), false);
+});

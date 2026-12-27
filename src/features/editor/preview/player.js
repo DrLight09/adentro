@@ -1,19 +1,22 @@
 /* Reproductor sobre lienzo (WebCodecs): sin <video>. El siguiente tramo se decodifica antes de llegar a él,
    venga del mismo archivo o de otro. */
 import { CanvasSink, AudioBufferSink } from 'mediabunny';
-import { paint, outputSize } from '../compose/paint.js';
+import { paint, outputSize, limitSize } from '../compose/paint.js';
 import { runs, indexAt, startOf, lengthOf } from '../timing/timeline.js';
 
+/* lado largo de la vista previa: la pantalla del teléfono no muestra más, y decodificar en grande traba */
+const PREVIEW = 960;
+const small = s => s.width > s.height ? { width: Math.min(PREVIEW, s.width) } : { height: Math.min(PREVIEW, s.height) };
 const nextPaint = () => new Promise(requestAnimationFrame);
 export function createPlayer(canvas, sources) {
   const g = canvas.getContext('2d'), video = new WeakMap(), audio = new WeakMap();
   const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
-  const pictures = s => sinkOf(video, s, () => new CanvasSink(s.video));
+  const pictures = s => sinkOf(video, s, () => new CanvasSink(s.video, small(s)));
   const sounds = s => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
   let session = 0, ctx, nodes = new Set(), wanted, busy = false;
 
   function draw(image, { clips, format }, c) {
-    const [w, h] = outputSize(clips, x => sources.get(x.input), format);
+    const [w, h] = limitSize(outputSize(clips, x => sources.get(x.input), format), PREVIEW);
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
     paint(g, image, c, format);
   }
@@ -66,13 +69,15 @@ export function createPlayer(canvas, sources) {
       }
     };
     listen().catch(console.error);
+    let shown = 0;
     for (let k = 0; k < list.length; k++) {
       const r = list[k], next = list[k + 1] && open(list[k + 1]);
       for (let s = await now.first; !s.done; s = await now.it.next()) {
         const t = r.at + Math.max(0, s.value.timestamp - now.source.zero - r.in) / r.speed;
         while (me === session && clock() < t) await nextPaint();
         if (me !== session) { now.it.return(); next?.it.return(); return; }
-        if (clock() - t < 0.15) draw(s.value.canvas, state, clips[indexAt(clips, t + 1e-4)]);
+        /* atrasado se salta cuadros, pero nunca deja la imagen congelada */
+        if (clock() - t < 0.15 || clock() - shown > 0.1) { shown = clock(); draw(s.value.canvas, state, clips[indexAt(clips, t + 1e-4)]); }
         onTime(Math.min(total, Math.max(from, clock())));
       }
       now = next;

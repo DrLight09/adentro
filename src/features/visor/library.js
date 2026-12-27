@@ -59,7 +59,7 @@ export const stopWork = () => { stop = true; state.halted = true; };   // lo det
 const stopped = () => stop;
 const mediaEntries = () => V.workspace.entries.filter(e => isMediaFile(e.file));
 /* sin la ruta: un proyecto recuperado la pierde y el análisis guardado debe seguir sirviendo */
-const RESULTS = `${VERSION}.4`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
+const RESULTS = `${VERSION}.5`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
 const keyOf = e => `${e.name}|${e.file.size}|${e.file.lastModified}`;
 const persist = () => flag(KEEP) || V.prefs?.get('autoDraft') !== false;   // si se guarda la copia automática, también su análisis
 /* identidad de cada archivo entre sesiones; #n distingue a los que coinciden en todo */

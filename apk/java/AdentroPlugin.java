@@ -18,6 +18,8 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.ArrayList;
 import java.util.List;
@@ -245,6 +247,93 @@ public class AdentroPlugin extends Plugin {
     @PluginMethod
     public void pending(PluginCall call) {
         call.resolve(count());
+    }
+
+    @PluginMethod
+    public void chooseFolder(PluginCall call) {
+        startActivityForResult(call, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), "folderChosen");
+    }
+
+    @ActivityCallback
+    private void folderChosen(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        JSObject out = new JSObject();
+        if (result.getResultCode() == Activity.RESULT_OK && data != null && data.getData() != null) {
+            Uri root = data.getData();
+            try {
+                getContext().getContentResolver().takePersistableUriPermission(root,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                String id = DocumentsContract.getTreeDocumentId(root);
+                String name = id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+                out.put("uri", root.toString());
+                out.put("name", name.isEmpty() ? "Carpeta" : name);
+            } catch (SecurityException e) {
+                call.reject("Android no dio permiso duradero para esa carpeta");
+                return;
+            }
+        }
+        call.resolve(out);
+    }
+
+    /* copia un archivo de la caché de la app a la carpeta elegida */
+    @PluginMethod
+    public void publish(PluginCall call) {
+        new Thread(() -> {
+            android.content.ContentResolver resolver = getContext().getContentResolver();
+            Uri made = null;
+            try {
+                Uri root = Uri.parse(call.getString("tree"));
+                Uri dir = DocumentsContract.buildDocumentUriUsingTree(root, DocumentsContract.getTreeDocumentId(root));
+                made = DocumentsContract.createDocument(resolver, dir, call.getString("mime"), call.getString("name"));
+                try (java.io.InputStream in = new java.io.FileInputStream(Uri.parse(call.getString("path")).getPath());
+                     java.io.OutputStream out = resolver.openOutputStream(made)) {
+                    byte[] buffer = new byte[1 << 20];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                }
+                String name = call.getString("name");
+                try (Cursor c = resolver.query(made, new String[] { Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+                    if (c != null && c.moveToFirst()) name = c.getString(0);
+                }
+                JSObject out = new JSObject();
+                out.put("name", name);
+                call.resolve(out);
+            } catch (Exception e) {
+                try { if (made != null) DocumentsContract.deleteDocument(resolver, made); } catch (Exception ignored) { }
+                call.reject("No pude escribir en la carpeta elegida. Elígela otra vez en Ajustes.", e);
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void exportStart(PluginCall call) {
+        ExportService.state = "running";
+        ExportService.progress = 0;
+        ExportService.error = "";
+        androidx.core.content.ContextCompat.startForegroundService(getContext(),
+            new Intent(getContext(), ExportService.class).putExtra("job", call.getString("job")));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void exportCancel(PluginCall call) {
+        if ("running".equals(ExportService.state))
+            getContext().startService(new Intent(getContext(), ExportService.class).setAction("cancel"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void exportStatus(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("state", ExportService.state);
+        o.put("progress", ExportService.progress);
+        o.put("where", ExportService.where);
+        o.put("error", ExportService.error);
+        o.put("output", ExportService.output);
+        o.put("width", ExportService.width);
+        o.put("height", ExportService.height);
+        o.put("size", new java.io.File(ExportService.output).length());
+        call.resolve(o);
     }
 
     @PluginMethod

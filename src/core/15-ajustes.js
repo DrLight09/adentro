@@ -81,6 +81,14 @@
         opt('zipDate', 'Conservar la fecha original', 'Entrega el archivo dentro de un .zip.'),
         V.native ? null : opt('warnClose', 'Avisar antes de cerrar', 'Cuando hay cambios sin guardar.'),
         V.canInstall?.() ? opt('showInstall', 'Botón «Instalar app»', 'En la barra superior.') : null),
+      window.AdentroSave ? group('Guardado',
+        row('Carpeta de guardado', t('small', { text: window.AdentroSave.where() }),
+          t('span', {}, t('button', { type: 'button', class: 'btn', text: 'Cambiar', onclick: async e => {
+            const label = e.target.closest('.cfg-item').querySelector('small');
+            try { await window.AdentroSave.choose(); label.textContent = window.AdentroSave.where(); }
+            catch (err) { label.textContent = err.message || String(err); }
+          } }),
+          t('button', { type: 'button', class: 'btn', text: 'Usar Documentos', onclick: e => { window.AdentroSave.reset(); e.target.closest('.cfg-item').querySelector('small').textContent = window.AdentroSave.where(); } })))) : null,
       group('Almacenamiento',
         row('Espacio usado por la app', total),
         row('Proyectos', proj, t('button', { type: 'button', class: 'btn', text: 'Administrar', onclick: () => document.querySelector('.appnav [data-id="projects"]').click() })),

@@ -22,17 +22,41 @@
     else timer = setTimeout(() => box.remove(), 6000);
     (document.querySelector('dialog[open]:modal') || document.body).append(box);
   }
-  async function save(blob, name) {
-    try {
-      const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
-      let path = 'Adentro/' + name;
-      for (let n = 2; await fs.stat({ path, directory }).then(() => true, () => false); n++) path = `Adentro/${stem} (${n})${ext}`;
-      note('Guardando…');
-      for (let at = 0; !at || at < blob.size; at += CHUNK)
-        await fs[at ? 'appendFile' : 'writeFile']({ path, directory, recursive: true, data: await base64(blob.slice(at, at + CHUNK)) });
-      note('Guardado en Documentos/' + path);
-    } catch (e) { note('No pude guardar: ' + (e.message || e), () => save(blob, name)); }
+  /* carpeta elegida en Ajustes; sin elegir, Documentos/Adentro */
+  const KEY = 'adentro.saveDir';
+  const folder = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+  const write = async (path, dir, blob) => {
+    for (let at = 0; !at || at < blob.size; at += CHUNK)
+      await fs[at ? 'appendFile' : 'writeFile']({ path, directory: dir, recursive: true, data: await base64(blob.slice(at, at + CHUNK)) });
+  };
+  /* devuelve dónde quedó */
+  async function store(blob, name) {
+    const chosen = folder();
+    if (chosen) {   // primero a la caché y de ahí el código nativo lo copia a la carpeta
+      const path = 'guardar/' + name;
+      try {
+        await write(path, 'CACHE', blob);
+        const { uri } = await fs.getUri({ path, directory: 'CACHE' });
+        const made = await cap.Plugins.Adentro.publish({ path: uri, name, mime: blob.type || 'application/octet-stream', tree: chosen.uri });
+        return `${chosen.name}/${made.name}`;
+      } finally { await fs.deleteFile({ path, directory: 'CACHE' }).catch(() => {}); }
+    }
+    const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    let path = 'Adentro/' + name;
+    for (let n = 2; await fs.stat({ path, directory }).then(() => true, () => false); n++) path = `Adentro/${stem} (${n})${ext}`;
+    await write(path, directory, blob);
+    return 'Documentos/' + path;
   }
+  async function save(blob, name) {
+    try { note('Guardando…'); note('Guardado en ' + await store(blob, name)); }
+    catch (e) { note('No pude guardar: ' + (e.message || e), () => save(blob, name)); }
+  }
+  window.AdentroSave = {
+    store, folder,
+    where: () => folder()?.name || 'Documentos/Adentro',
+    async choose() { const picked = await cap.Plugins.Adentro.chooseFolder(); if (picked.uri) localStorage.setItem(KEY, JSON.stringify(picked)); },
+    reset() { localStorage.removeItem(KEY); },
+  };
   function take(a) {
     if (!a?.hasAttribute('download') || !/^(blob|data):/.test(a.href)) return false;
     const blob = fetch(a.href).then(r => r.blob()), name = (a.download || 'archivo').replace(/[\\/:*?"<>|]/g, '_');

@@ -6,6 +6,25 @@ import { align } from '../analysis/match.js';
 import { ncc } from '../analysis/signature.js';
 import { differences } from './summary.js';
 import { letter } from './stage.js';
+import { pairReport } from '../analysis/report.js';
+
+function diagnose(x, y) {
+  const button = h('button', { type: 'button', class: 'btn', text: 'Copiar diagnóstico de duplicados' });
+  button.onclick = async () => {
+    button.disabled = true; button.textContent = 'Midiendo…';
+    let text;
+    try {
+      text = await pairReport(x, y);
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Diagnóstico copiado';
+    } catch (e) {
+      console.error(e); button.textContent = 'Copiar diagnóstico de duplicados';
+      if (text) await window.Visor.ui.alert(text);
+    }
+    button.disabled = false;
+  };
+  return button;
+}
 
 function likeness(a, b) {
   let top = null;
@@ -38,6 +57,7 @@ export function fillPanel(panel, items, { a, b }, { extra = [], actions = true, 
       h('tbody', {}, ROWS.map(([label], r) => h('tr', { class: new Set(values[r]).size > 1 && r < ROWS.length - 1 ? 'differs' : '' },
         h('th', { scope: 'row', text: label }), values[r].map(v => h('td', { text: v }))))))),
     ...extra,
+    ...(items[a].video && items[b].video ? [diagnose(items[a], items[b])] : []),
     ...(actions ? [h('h3', { text: '¿Cuál conservas?' }), ...items.map((it, k) => h('div', { class: 'cmpv-file' },
       h('b', { text: letter(k) }), h('p', { text: shortName(it.file) }),
       h('button', { type: 'button', class: 'btn primary', text: 'Conservar', 'aria-label': `Conservar ${letter(k)}`, onclick: () => keep(it) }),

@@ -8,6 +8,9 @@ import { createPlayer } from '../preview/player.js';
 import { renderClips } from '../export/render.js';
 import * as P from '../project/project.js';
 import { openSource, loadThumbs } from '../media/source.js';
+import { createStrip, pinch } from './strip.js';
+import { exportScreen } from './export-screen.js';
+import { renderNative } from '../export/native.js';
 
 const ICONS = {
   cut: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6',
@@ -110,7 +113,7 @@ async function run(files) {
   player = createPlayer(video, sources);
 
   let history = H.start({ format: saved?.format || P.FORMAT, clips: list });
-  let pos = 0, selected = null, pps = 60, scrolled = 0, dragging = false;
+  let pos = 0, selected = null, pps = 26, scrolled = 0, dragging = false;
   const sourceOf = c => sources.get(c.input), boundsFor = c => sourceOf(c).bounds;
   let strips = Promise.resolve();
   const clips = () => history.now.clips;
@@ -120,31 +123,24 @@ async function run(files) {
   const current = () => clips().find(c => c.id === selected) || clips()[here().i];
   const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
+  const tape = createStrip(strip, track, sourceOf);
   function show(seek = true) {
     const { i, frame } = here(), bounds = boundsFor(clips()[i]);
-    time.textContent = `${fmt(pos)} / ${fmt(total())}  cuadro ${frame + 1}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : '');
+    const text = `${fmt(pos)} / ${fmt(total())}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : '');
+    if (time.textContent !== text) time.textContent = text;
     if (seek) player.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
     return i;
   }
-  function place() { strip.scrollLeft = pos * pps; scrolled = strip.scrollLeft; }
+  function place() { strip.scrollLeft = pos * pps; scrolled = strip.scrollLeft; tape.view(); }
   function go(t) { pos = Math.min(total(), Math.max(0, t)); place(); show(); }
   function draw(list = clips()) {
-    track.replaceChildren(...list.map(c => {
+    tape.draw(list, pps, c => {
       const block = h('div', { class: 'ed-block' + (c.id === selected ? ' on' : '') + (c.mute ? ' mute' : ''),
         onclick: () => { selected = selected === c.id ? null : c.id; draw(); } });
-      block.style.width = lengthOf(c) * pps + 'px';
-      const { thumbs, step } = sourceOf(c);
-      for (let k = Math.floor(c.in / step); k * step < c.out; k++) {
-        if (!thumbs[k]) continue;   // sin imagen todavía no se crea el <img>: evita el icono roto
-        const img = h('img', { src: thumbs[k], alt: '', draggable: false });
-        img.style.left = (k * step - c.in) / speedOf(c) * pps + 'px';
-        img.style.width = step / speedOf(c) * pps + 'px';
-        block.append(img);
-      }
       if (c.id === selected) for (const edge of ['in', 'out'])
         block.append(h('i', { class: 'ed-grip ' + edge, onpointerdown: e => drag(e, c.id, edge), onclick: e => e.stopPropagation() }));
       return block;
-    }));
+    });
   }
   const keep = () => {
     const refs = [...sources.values()].map(s => P.refOf(s.id, s.file));
@@ -176,7 +172,7 @@ async function run(files) {
       if (edge === 'in') track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + 'px';
       const f = boundAt(bounds, now[edge]) - (edge === 'out' ? 1 : 0);
       player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next }, i0);
-      time.textContent = `Dura ${fmt(lengthOf(now))}  cuadro ${f + 1}`;
+      time.textContent = `Dura ${fmt(lengthOf(now))}`;
     };
     const stop = () => {
       removeEventListener('pointermove', moving); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
@@ -188,6 +184,7 @@ async function run(files) {
     addEventListener('pointermove', moving); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
   }
   strip.addEventListener('scroll', () => {
+    tape.view();
     if (dragging || playing || Math.abs(strip.scrollLeft - scrolled) < 1) return;
     scrolled = strip.scrollLeft; pos = Math.min(total(), scrolled / pps); show();
   });
@@ -211,7 +208,8 @@ async function run(files) {
     if (f < boundAt(bounds, c.in)) return go(startOf(clips(), i) - 1e-4);
     go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + (bounds[f] - c.in) / speedOf(c) + 1e-4);
   };
-  const zoom = k => { pps = Math.min(600, Math.max(15, pps * k)); draw(); place(); };
+  const zoom = k => { pause(); pps = Math.min(400, Math.max(8, pps * k)); draw(); place(); };
+  pinch(strip, zoom, ending.signal);
   /* toda herramienta actúa sobre un segmento, que queda elegido y bajo el cursor */
   const edit = change => { const c = current(); selected = c.id; commit(change(c), c.id); };
   const shift = n => edit(c => C.move(clips(), c.id, clips().indexOf(c) + n));
@@ -264,31 +262,20 @@ async function run(files) {
   let shown = '';
   const menu = name => { shown = name; nav.replaceChildren(...(name ? [tool('left', 'Atrás', () => menu(''))] : []), ...menus[name]()); };
   menu('');
-  let link, exporting;
-  const save = button('Exportar', async () => {
-    if (exporting) return exporting.abort();
+  const save = button('Exportar', () => {
     pause();
-    exporting = new AbortController();
-    const stopOnClose = () => exporting?.abort();
-    ending.signal.addEventListener('abort', stopOnClose);
-    save.textContent = 'Cancelar'; result.textContent = 'Exportando…';
-    window.Visor.awake('editor-export', true);   // si se apaga la pantalla, la codificación se frena
-    try {
-      const project = history.now, used = new Set(project.clips.map(c => c.input));
-      const made = await renderClips(new Map([...sources].map(([id, s]) => [id, s.file])), project,
-        { signal: exporting.signal, progress: p => { result.textContent = `Exportando… ${Math.round(p * 100)} %`; } });
-      if (link) URL.revokeObjectURL(link);
-      link = URL.createObjectURL(made.blob);
-      const name = first.name.replace(/\.[^.]+$/, '') + (used.size > 1 ? '-unido.mp4' : '-cortado.mp4');
-      mount(result, h('a', { href: link, download: name }, 'Guardar ' + name),
-        made.reduced && h('p', {}, `Este teléfono no admite el tamaño completo: salió a ${made.width} × ${made.height}.`));
-    } catch (e) {
-      if (!exporting.signal.aborted) console.error(e);
-      result.textContent = exporting.signal.aborted ? 'Exportación cancelada.' : 'No se pudo exportar: ' + e.message;
-    }
-    ending.signal.removeEventListener('abort', stopOnClose);
-    window.Visor.awake('editor-export', false);
-    exporting = null; save.textContent = 'Exportar';
+    const project = history.now, used = new Set(project.clips.map(c => c.input));
+    const files = new Map([...sources].map(([id, s]) => [id, s.file]));
+    const name = first.name.replace(/\.[^.]+$/, '') + (used.size > 1 ? '-unido.mp4' : '-cortado.mp4');
+    exportScreen(dialog, {
+      name,
+      run: options => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files, project, options),
+      again: async () => {
+        const chosen = await pickVideos();
+        if (!chosen.length || ending.signal.aborted) return;
+        close(); run(chosen);
+      },
+    });
   });
   save.className = 'ed-save';
   head.append(button('↶', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer'),
@@ -303,7 +290,7 @@ async function run(files) {
   /* de una en una, para no abrir varios decodificadores a la vez */
   function loadStrip(source) {
     strips = strips.then(() => loadThumbs(source, () => !ending.signal.aborted,
-      () => { if (!dragging) { draw(); if (!playing) place(); } })).catch(e => console.error(e));
+      () => tape.view(), () => playing)).catch(e => console.error(e));
   }
     new Set(clips().map(sourceOf)).forEach(loadStrip);
 }

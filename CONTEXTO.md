@@ -3,6 +3,43 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: qué pasar a nativo (27 dic, el más reciente)
+Criterio del usuario: siempre la mejor solución de raíz. Antes de sumar código nativo, confirmar que `ExportService` compila y exporta.
+1. **Selector nativo único de archivos** (en `onShowFileChooser`, guardando cada URI): exportar sin copiar a caché, borrar y recuperar también archivos sueltos.
+2. **Comprimir, convertir a MP4 y combinar** (`modules/75`, `70`, `export/combine.js`) con el mismo servicio: segundo plano y sin armar la salida en memoria. Formatos que Media3 no produce siguen en la web.
+3. **Compartir** nativo desde la pantalla de resultado.
+4. Lectura de cuadros del análisis de duplicados: solo tras medir que es el cuello de botella; obliga a recalibrar umbrales.
+No pasar: PDF, metadatos, SVG, Markdown, imagen (sin ganancia clara).
+
+## LEER PRIMERO: exportación nativa en el APK (27 dic, el más reciente)
+- El APK exporta con `apk/java/ExportService.java` (Media3 1.6.1, servicio en primer plano); `editor/export/native.js` le copia las fuentes a la caché y sigue el avance. La web sigue con `render.js`.
+- **Sin compilar ni probar.** Lo primero: que GitHub Actions compile.
+- Comprobar: cortes, velocidad (ahora conserva el tono), girar y voltear (sentido), formatos, silencio y unir videos distintos.
+- Límites: salir durante «Preparando» puede detenerlo; si se cierra la app exportando, al reabrir no muestra el resultado (queda la notificación). Siguiente mejora: elegir videos con selector nativo para no copiarlos.
+
+## LEER PRIMERO: exportar en segundo plano y carpeta de guardado (27 dic, el más reciente)
+- `shared/background.js`: único dueño del servicio en primer plano y las notificaciones (análisis y exportación).
+- En el APK la exportación se guarda sola y la notificación dice dónde. Ajustes → Guardado cambia la carpeta (`AdentroPlugin.chooseFolder`/`publish`); vale para todo lo que guarda el APK. Sin elegir: Documentos/Adentro.
+- **Sin compilar el APK ni probar.** Riesgo principal: que Android frene el WebView o el codificador en segundo plano; si pasa, hay que llevar la exportación a código nativo. Quitar la app de recientes la detiene.
+
+## LEER PRIMERO: pantalla de exportación (27 dic, el más reciente)
+- `ui/export-screen.js`: anillo de avance con «Cancelar»; al terminar, video para revisar, «Guardar video», «Seguir editando» y «Editar otro video». «Atrás» la cierra.
+- Guardar usa el enlace con `download` (en el APK lo recoge `core/02-apk.js`: Documentos/Adentro).
+- **Sin probar en navegador ni APK.**
+
+## LEER PRIMERO: fluidez del editor (27 dic, el más reciente)
+- Pedido: el editor iba con tirones y la tira mostraba cuadros muy seguidos. Referencia: InShot.
+- Tira nueva (`ui/strip.js`, `timing/tiles.js`): casillas fijas de 52 px (2 s cada una al abrir), solo las visibles; zoom con dos dedos.
+- Vista previa decodificada a 960 px como máximo; si se atrasa salta cuadros sin congelarse. Miniaturas en una pasada y en pausa al reproducir. La exportación no cambia.
+- **Sin probar en navegador ni APK.** Si al arrastrar la imagen aún tarda, falta mostrar la miniatura mientras decodifica.
+
+## LEER PRIMERO: duplicado no detectado (27 dic, el más reciente)
+- Par real: 752×848 (30,5 MB, audio 44,1 kHz) y 960×1080 (43,7 MB, 8 kHz), 2:34, Comparar 100 %, SSIM 0,77, nitidez 111 contra 234.
+- Causa **deducida, sin sus archivos**: casi quietos → prueba fina; la rechazan el sonido corrido (8 kHz) o los bordes distintos.
+- Cambios: sonido con desfase de hasta 0,3 s (`envelopeGap`); cuadros de B a ±0,13 s; en Flexible, con sonido casi idéntico, límite de zona 22. `RESULTS` .5.
+- En Comparar, «Copiar diagnóstico de duplicados» sirve para pares que no salen juntos.
+- **Sin probar en navegador ni APK.** Pedir el diagnóstico de ese par y ajustar `fine-math.js` con sus medidas. Vigilar falsos positivos (mismo audio, texto distinto) antes de borrar.
+
 ## LEER PRIMERO: unir videos (27 dic, último). Manda sobre lo anterior del editor
 **Hecho.** Probado en Chromium de computador a 360 px con tres WebM generados (vertical, horizontal y sin audio): añadir, reproducir, exportar, cerrar y reabrir. **Sin probar en el APK ni con MP4/H.264 como entrada.** `npm test`: 63.
 - «Añadir» en el editor (uno o varios videos, detrás del segmento actual). También se abre con varios videos marcados en «Mis archivos».
