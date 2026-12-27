@@ -3,6 +3,18 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: unir videos (27 dic, último). Manda sobre lo anterior del editor
+**Hecho.** Probado en Chromium de computador a 360 px con tres WebM generados (vertical, horizontal y sin audio): añadir, reproducir, exportar, cerrar y reabrir. **Sin probar en el APK ni con MP4/H.264 como entrada.** `npm test`: 63.
+- «Añadir» en el editor (uno o varios videos, detrás del segmento actual). También se abre con varios videos marcados en «Mis archivos».
+- El proyecto es `{format, clips}` + fuentes (`project/project.js`); el formato ya no se repite por segmento. Lo guardado por la versión anterior se lee.
+- Al reabrir, los videos añadidos se buscan en lo elegido y en «Mis archivos»; si faltan, se piden. El montaje queda guardado bajo el primer video abierto.
+- Salida: proporción del formato o del primer segmento; lado largo = el mayor usado; si no se puede codificar, baja a 1920 o 1280 y lo avisa. Audio: estéreo o mono según las fuentes, mezclado por trozos (`audio/mix.js`); 5.1 se mezcla.
+- Exportar se puede cancelar, se detiene al cerrar el editor y mantiene la pantalla encendida.
+
+**Probar en el celular:** unir un vertical y un horizontal; unir videos de la cámara (MP4) con otros descargados; oír el paso de uno a otro; guardar; cerrar la app y volver a abrir el primer video (¿pide los otros o los encuentra?).
+
+**Sigue, en orden:** escritura por partes al exportar (todo va en memoria: un montaje largo puede no caber); posición del encuadre; texto y música.
+
 ## LEER PRIMERO: informe de duplicados (27 dic)
 - Cada grupo (no idéntico) tiene «Copiar informe» (`analysis/report.js`). Sin probar en APK.
 - Cuando el usuario pegue un informe de un falso positivo, ajustar `fine-math.js` / `match.js` y añadir esas medidas como caso en `tests/`. Pedirle también informes de pares correctos para no perderlos.
@@ -26,7 +38,7 @@ Manda sobre las secciones antiguas sobre el editor. Pedir el ZIP más reciente.
 
 **Falta, en orden**
 1. Que el usuario pruebe en el APK (fluidez, sonido, exportar).
-2. Unir varios videos (`clips[].input` ya existe; reproductor y exportación leen un solo archivo).
+2. ~~Unir varios videos~~ hecho (ver arriba).
 3. Ajustar posición del encuadre, texto, música.
 4. Escritura por partes al exportar (hoy en memoria); combinado: parche y bordes.
 
@@ -320,4 +332,4 @@ El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, lo
 ## 27 dic: editor general (sin probar en APK)
 - «Editar video»: menú por categorías (Cortar, Imagen, Sonido). Girar, voltear y silenciar por segmento.
 - Vista previa propia en lienzo (`editor/preview/player.js`), sin `<video>`; composición común con la exportación (`editor/compose/paint.js`).
-- Falta: velocidad, recorte de encuadre, texto, música, unir varios videos.
+- Falta: recorte de encuadre, texto, música.

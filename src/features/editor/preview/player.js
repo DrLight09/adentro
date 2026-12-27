@@ -1,56 +1,60 @@
-/* Reproductor sobre lienzo (WebCodecs): sin <video>. El siguiente tramo se decodifica antes de llegar a él. */
-import { Input, BlobSource, CanvasSink, AudioBufferSink, ALL_FORMATS } from 'mediabunny';
-import { paint, frameSize } from '../compose/paint.js';
-import { runs, locate, startOf, lengthOf } from '../timing/timeline.js';
+/* Reproductor sobre lienzo (WebCodecs): sin <video>. El siguiente tramo se decodifica antes de llegar a él,
+   venga del mismo archivo o de otro. */
+import { CanvasSink, AudioBufferSink } from 'mediabunny';
+import { paint, outputSize } from '../compose/paint.js';
+import { runs, indexAt, startOf, lengthOf } from '../timing/timeline.js';
 
 const nextPaint = () => new Promise(requestAnimationFrame);
-export async function createPlayer(file, canvas) {
-  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-  const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-  if (!video || !await video.canDecode()) throw new Error('video no decodificable');
-  const zero = await video.getFirstTimestamp(), duration = await input.computeDuration() - zero;
-  const sink = new CanvasSink(video), sound = audio && await audio.canDecode() ? new AudioBufferSink(audio) : null;
-  const g = canvas.getContext('2d');
+export function createPlayer(canvas, sources) {
+  const g = canvas.getContext('2d'), video = new WeakMap(), audio = new WeakMap();
+  const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
+  const pictures = s => sinkOf(video, s, () => new CanvasSink(s.video));
+  const sounds = s => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
   let session = 0, ctx, nodes = new Set(), wanted, busy = false;
 
-  function draw(image, clips, c) {
-    const [w, h] = frameSize(image, clips[0]);
+  function draw(image, { clips, format }, c) {
+    const [w, h] = outputSize(clips, x => sources.get(x.input), format);
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
-    paint(g, image, c);
+    paint(g, image, c, format);
   }
-  /* mientras se arrastra solo importa la última posición pedida */
-  async function seek(t, clips, i) {
-    wanted = [t, clips, i];
+  /* mientras se arrastra solo importa la última posición pedida; t es un instante del archivo del segmento i */
+  async function seek(t, state, i) {
+    wanted = [t, state, i];
     if (busy) return;
     busy = true;
     try {
       while (wanted) {
-        const [at, list, k] = wanted; wanted = null;
-        const shot = await sink.getCanvas(zero + at);
-        if (shot) draw(shot.canvas, list, list[k]);
+        const [at, project, k] = wanted; wanted = null;
+        const clip = project.clips[k], source = sources.get(clip.input);
+        const shot = await pictures(source).getCanvas(source.zero + at);
+        if (shot) draw(shot.canvas, project, clip);
       }
     } finally { busy = false; }
   }
   function stop() { session++; wanted = null; for (const n of nodes) n.stop(); nodes.clear(); }
 
-  async function play(clips, from, onTime, onEnd) {
+  async function play(state, from, onTime, onEnd) {
     stop();
-    const me = session, total = startOf(clips, clips.length);
+    const me = session, { clips } = state, total = startOf(clips, clips.length);
     ctx ||= new AudioContext(); await ctx.resume();
     const list = runs(clips).filter(r => r.at + lengthOf(r) > from + 1e-3).map(r => {
       const skip = Math.max(0, from - r.at);
       return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
     });
-    const open = r => { const it = sink.canvases(zero + r.in, zero + r.out); return { it, first: it.next() }; };
+    const open = r => {
+      const source = sources.get(r.input), it = pictures(source).canvases(source.zero + r.in, source.zero + r.out);
+      return { it, source, first: it.next() };
+    };
     let now = open(list[0]);
     await now.first;
     if (me !== session) return now.it.return();
     const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
     const listen = async () => {
       for (const r of list) {
-        if (!sound || r.mute) continue;
-        for await (const { buffer, timestamp } of sound.buffers(zero + r.in, zero + r.out)) {
-          const t = timestamp - zero, skip = Math.max(0, r.in - t), length = Math.min(buffer.duration, r.out - t) - skip;
+        const source = sources.get(r.input);
+        if (!source.canHear || r.mute) continue;
+        for await (const { buffer, timestamp } of sounds(source).buffers(source.zero + r.in, source.zero + r.out)) {
+          const t = timestamp - source.zero, skip = Math.max(0, r.in - t), length = Math.min(buffer.duration, r.out - t) - skip;
           const when = r.at + (t + skip - r.in) / r.speed;
           while (me === session && when - clock() > 1) await new Promise(ok => setTimeout(ok, 200));
           if (me !== session) return;
@@ -65,10 +69,10 @@ export async function createPlayer(file, canvas) {
     for (let k = 0; k < list.length; k++) {
       const r = list[k], next = list[k + 1] && open(list[k + 1]);
       for (let s = await now.first; !s.done; s = await now.it.next()) {
-        const t = r.at + Math.max(0, s.value.timestamp - zero - r.in) / r.speed;
+        const t = r.at + Math.max(0, s.value.timestamp - now.source.zero - r.in) / r.speed;
         while (me === session && clock() < t) await nextPaint();
         if (me !== session) { now.it.return(); next?.it.return(); return; }
-        if (clock() - t < 0.15) draw(s.value.canvas, clips, clips[locate(clips, t + 1e-4, [r.in, r.out]).i]);
+        if (clock() - t < 0.15) draw(s.value.canvas, state, clips[indexAt(clips, t + 1e-4)]);
         onTime(Math.min(total, Math.max(from, clock())));
       }
       now = next;
@@ -76,5 +80,5 @@ export async function createPlayer(file, canvas) {
     while (me === session && clock() < total) await nextPaint();
     if (me === session) { onTime(total); onEnd(); }
   }
-  return { duration, seek, play, stop, close() { stop(); ctx?.close(); input.dispose(); } };
+  return { seek, play, stop, close() { stop(); ctx?.close(); } };
 }

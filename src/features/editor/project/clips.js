@@ -40,3 +40,8 @@ export function sharedFrames(clips, id, bounds) {
     if (others.some(o => bounds[f] >= o.in && bounds[f] < o.out)) count++;
   return count;
 }
+/* pone un segmento detrás de after (o al final) con un id nuevo */
+export function add(clips, clip, after) {
+  const i = at(clips, after);
+  return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
+}

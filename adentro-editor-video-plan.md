@@ -4,6 +4,8 @@ Fecha: 27 de diciembre de 2026. Idioma de trabajo: español.
 
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto (`adentro.zip`) y lee su `CONTEXTO.md`. Este archivo no contiene código. La etapa 1 (cortes) está empezada; el estado real está en `CONTEXTO.md`. Donde este plan difiera del análisis anterior, vale este.
 
+**Actualización:** unir varios videos ya funciona (sin probar en APK); carpetas añadidas: `audio/` (mezcla) y `media/` (fuentes abiertas).
+
 **Actualización:** el usuario pide un editor general. El estado real está al inicio de `CONTEXTO.md`.
 
 ## 1. Lo que pide el usuario

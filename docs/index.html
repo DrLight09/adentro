@@ -1281,7 +1281,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed header{display:flex;gap:8px;margin:0;padding:8px}
 .ed header button:first-child{margin-right:auto}
 .ed-view{flex:1;min-height:0;width:100%;object-fit:contain}
-.ed-time{text-align:center;font-variant-numeric:tabular-nums}
+.ed-time{padding:0 12px;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .ed-bar{display:flex;justify-content:center;gap:8px;padding:0 8px;flex-wrap:wrap}
 .ed-line{position:relative}
 .ed-line::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
@@ -1295,10 +1295,11 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed-grip{position:absolute;top:0;bottom:0;width:22px;background:#fff;touch-action:none;z-index:1}
 .ed-grip.in{left:0}
 .ed-grip.out{right:0}
-.ed-result{text-align:center;min-height:44px}
+.ed-result{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 8px;text-align:center}
+.ed-result p{flex-basis:100%;margin:0;font-size:13px}
+.ed .ed-result button{background:#222}
 .ed button,.ed a{border-radius:999px;background:transparent}
-.ed header button:last-child,.ed-result a{background:var(--accent);color:var(--on-accent);font-weight:600}
-.ed-result{min-height:0}
+.ed header .ed-save,.ed-result a{background:var(--accent);color:var(--on-accent);font-weight:600}
 .ed-result a{display:inline-flex;align-items:center}
 .ed-bar button{background:#1b1b1f}
 .ed-bar button:nth-child(3){min-width:56px;min-height:56px;background:#fff;color:#000}
@@ -9457,6 +9458,80 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return svg;
   }
 
+  // src/features/editor/timing/frames.js
+  function boundsOf(times2, duration2) {
+    const n2 = times2.length, last2 = times2[n2 - 1];
+    const end = duration2 > last2 ? duration2 : last2 + (last2 - times2[n2 - 2] || 1 / 30);
+    return [...times2, end];
+  }
+  function boundAt(bounds, t) {
+    let a = 0, b = bounds.length - 1;
+    while (a < b) {
+      const m = a + b >> 1;
+      if (bounds[m] < t) a = m + 1;
+      else b = m;
+    }
+    return a && t - bounds[a - 1] <= bounds[a] - t ? a - 1 : a;
+  }
+
+  // src/features/editor/project/clips.js
+  var newId = (clips) => 1 + clips.reduce((m, c) => Math.max(m, c.id), 0);
+  var fullClip = (input, bounds) => ({ id: 1, input, in: bounds[0], out: bounds.at(-1) });
+  var at = (clips, id) => clips.findIndex((c) => c.id === id);
+  function split(clips, id, t, bounds) {
+    const i = at(clips, id), c = clips[i];
+    if (!c) return clips;
+    const cut = bounds[boundAt(bounds, t)];
+    if (cut <= c.in || cut >= c.out) return clips;
+    return clips.toSpliced(i, 1, { ...c, out: cut }, { ...c, id: newId(clips), in: cut });
+  }
+  function nudge(clips, id, edge, n2, bounds) {
+    const i = at(clips, id), c = clips[i];
+    if (!c) return clips;
+    const lo = edge === "in" ? 0 : boundAt(bounds, c.in) + 1;
+    const hi = edge === "in" ? boundAt(bounds, c.out) - 1 : bounds.length - 1;
+    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
+    return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
+  }
+  var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
+  function move(clips, id, to) {
+    const i = at(clips, id);
+    const j = Math.min(clips.length - 1, Math.max(0, to));
+    return i < 0 || i === j ? clips : clips.toSpliced(i, 1).toSpliced(j, 0, clips[i]);
+  }
+  function add(clips, clip, after) {
+    const i = at(clips, after);
+    return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
+  }
+
+  // src/features/editor/timing/timeline.js
+  var speedOf = (c) => c.speed || 1;
+  var lengthOf = (c) => (c.out - c.in) / speedOf(c);
+  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + lengthOf(c), 0);
+  function indexAt(clips, t) {
+    let i = 0, start2 = 0;
+    while (i < clips.length - 1 && t >= start2 + lengthOf(clips[i]) - 1e-6) start2 += lengthOf(clips[i++]);
+    return i;
+  }
+  function locate(clips, t, boundsFor) {
+    const i = indexAt(clips, t), c = clips[i], bounds = boundsFor(c), src = c.in + Math.max(0, t - startOf(clips, i)) * speedOf(c);
+    let f = boundAt(bounds, src);
+    if (bounds[f] > src + 1e-6) f--;
+    return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
+  }
+  var runs = (clips) => clips.reduce((list, c) => {
+    const p = list.at(-1);
+    if (p && p.input === c.input && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
+    else list.push({ input: c.input, in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
+    return list;
+  }, []);
+
+  // src/features/editor/project/history.js
+  var start = (state2) => ({ past: [], now: state2, future: [] });
+  var commit = (h2, next, limit = 200) => next === h2.now ? h2 : { past: [...h2.past, h2.now].slice(-limit), now: next, future: [] };
+  var undo = (h2) => h2.past.length ? { past: h2.past.slice(0, -1), now: h2.past.at(-1), future: [h2.now, ...h2.future] } : h2;
+  var redo = (h2) => h2.future.length ? { past: [...h2.past, h2.now], now: h2.future[0], future: h2.future.slice(1) } : h2;
+
   // node_modules/mediabunny/dist/modules/src/misc.js
   function assert(x) {
     if (!x) {
@@ -13198,14 +13273,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           let shownFrameCount = 0;
           let frameStart = 0;
           for (let i = 0; i < frameCount; i++) {
-            let frameSize2 = 0;
+            let frameSize = 0;
             for (let j = 0; j < frameSizeLength; j++) {
-              frameSize2 += packetData[indexStart + 1 + i * frameSizeLength + j] * 2 ** (8 * j);
+              frameSize += packetData[indexStart + 1 + i * frameSizeLength + j] * 2 ** (8 * j);
             }
-            if (isShown(packetData.subarray(frameStart, frameStart + frameSize2))) {
+            if (isShown(packetData.subarray(frameStart, frameStart + frameSize))) {
               shownFrameCount++;
             }
-            frameStart += frameSize2;
+            frameStart += frameSize;
           }
           return shownFrameCount;
         }
@@ -13924,8 +13999,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (npcmblocks % DTS_SUBBAND_SAMPLES !== 0) {
       return null;
     }
-    const frameSize2 = bitstream.readBits(14) + 1;
-    if (frameSize2 < 96) {
+    const frameSize = bitstream.readBits(14) + 1;
+    if (frameSize < 96) {
       return null;
     }
     const amode = bitstream.readBits(6);
@@ -13959,7 +14034,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     const lfePresent = lff !== 0;
     return {
-      frameSize: frameSize2,
+      frameSize,
       sampleRate,
       numberOfChannels: DTS_AMODE_CHANNEL_COUNTS[amode] + (lfePresent ? 1 : 0),
       sampleCount: npcmblocks * DTS_PCM_BLOCK_SAMPLES,
@@ -13986,8 +14061,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const headerSizeBits = 8 + 4 * wideHeader;
     const frameSizeBits = 16 + 4 * wideHeader;
     bitstream.skipBits(headerSizeBits);
-    const frameSize2 = bitstream.readBits(frameSizeBits) + 1;
-    const incomplete = { frameSize: frameSize2, asset: null };
+    const frameSize = bitstream.readBits(frameSizeBits) + 1;
+    const incomplete = { frameSize, asset: null };
     if (!bitstream.readBits(1)) {
       return incomplete;
     }
@@ -14045,7 +14120,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       return incomplete;
     }
     return {
-      frameSize: frameSize2,
+      frameSize,
       asset: {
         sampleRate,
         numberOfChannels,
@@ -21908,13 +21983,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
             {
               let totalUsedSize = 0;
               for (let i = 0; i < frameCount - 1; i++) {
-                let frameSize2 = 0;
+                let frameSize = 0;
                 while (slice.bufferPos < slice.length) {
                   const value = readU8(slice);
-                  frameSize2 += value;
+                  frameSize += value;
                   if (value < 255) {
-                    frameSizes.push(frameSize2);
-                    totalUsedSize += frameSize2;
+                    frameSizes.push(frameSize);
+                    totalUsedSize += frameSize;
                     break;
                   }
                 }
@@ -21926,9 +22001,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           case BlockLacing.FixedSize:
             {
               const totalDataSize = slice.length - 1;
-              const frameSize2 = Math.floor(totalDataSize / frameCount);
+              const frameSize = Math.floor(totalDataSize / frameCount);
               for (let i = 0; i < frameCount; i++) {
-                frameSizes.push(frameSize2);
+                frameSizes.push(frameSize);
               }
             }
             ;
@@ -21972,8 +22047,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         }
         const blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));
         for (let i = 0; i < frameCount; i++) {
-          const frameSize2 = frameSizes[i];
-          const frameData = readBytes(slice, frameSize2);
+          const frameSize = frameSizes[i];
+          const frameData = readBytes(slice, frameSize);
           const frameStart = Math.floor(blockDuration * i / frameCount);
           const frameEnd = Math.floor(blockDuration * (i + 1) / frameCount);
           expandedBlocks.push({
@@ -28864,10 +28939,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 this.seekTo(possibleSyncPos + 1);
                 continue;
               }
-              const frameSize2 = AC3_FRAME_SIZES[3 * frmsizecod + fscod];
-              assert(frameSize2 !== void 0);
+              const frameSize = AC3_FRAME_SIZES[3 * frmsizecod + fscod];
+              assert(frameSize !== void 0);
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize2);
+              remaining2 = this.ensureBuffered(frameSize);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const duration2 = AC3_SAMPLES_PER_FRAME * MPEG_TS_TIMESCALE / elementaryStream.info.sampleRate;
@@ -28890,28 +28965,28 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 continue;
               }
               const frmsiz = (headerBytes[2] & 7) << 8 | headerBytes[3];
-              let frameSize2 = (frmsiz + 1) * 2;
+              let frameSize = (frmsiz + 1) * 2;
               const fscod = headerBytes[4] >> 6;
               const numblkscod = fscod === 3 ? 3 : headerBytes[4] >> 4 & 3;
               const numblks = EAC3_NUMBLKS_TABLE[numblkscod];
               while (true) {
                 this.seekTo(possibleSyncPos);
-                const neededBytes = frameSize2 + 4;
+                const neededBytes = frameSize + 4;
                 let remaining3 = this.ensureBuffered(neededBytes);
                 if (isThenable(remaining3))
                   remaining3 = await remaining3;
                 if (remaining3 < neededBytes) {
                   break;
                 }
-                this.seekTo(possibleSyncPos + frameSize2);
+                this.seekTo(possibleSyncPos + frameSize);
                 const nextHeaderBytes = this.readBytes(4);
                 if (nextHeaderBytes[0] !== 11 || nextHeaderBytes[1] !== 119 || nextHeaderBytes[2] >> 6 !== 1) {
                   break;
                 }
-                frameSize2 += 2 * (((nextHeaderBytes[2] & 7) << 8 | nextHeaderBytes[3]) + 1);
+                frameSize += 2 * (((nextHeaderBytes[2] & 7) << 8 | nextHeaderBytes[3]) + 1);
               }
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize2);
+              remaining2 = this.ensureBuffered(frameSize);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const samplesPerFrame = numblks * 256;
@@ -28944,7 +29019,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                   remaining3 = await remaining3;
                 leadingExss = parseDtsExssHeader(this.readBytes(remaining3)) ?? leadingExss;
               }
-              let frameSize2 = core ? core.frameSize : leadingExss.frameSize;
+              let frameSize = core ? core.frameSize : leadingExss.frameSize;
               if (core) {
                 let nextSubstreamPos = Math.ceil(core.frameSize / 4) * 4;
                 while (true) {
@@ -28962,7 +29037,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                     break;
                   }
                   nextSubstreamPos += exss.frameSize;
-                  frameSize2 = nextSubstreamPos;
+                  frameSize = nextSubstreamPos;
                 }
               }
               const sampleCount = core?.sampleCount ?? leadingExss.asset?.sampleCount;
@@ -28971,7 +29046,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 continue;
               }
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize2);
+              remaining2 = this.ensureBuffered(frameSize);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const duration2 = sampleCount * MPEG_TS_TIMESCALE / elementaryStream.info.sampleRate;
@@ -41980,8 +42055,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         let duration2 = packet.duration;
         if (trackData.info.requiresPcmTransformation) {
           const pcmInfo = parsePcmCodec(trackData.info.decoderConfig.codec);
-          const frameSize2 = pcmInfo.sampleSize * trackData.info.numberOfChannels;
-          duration2 = packetData.byteLength / frameSize2 / trackData.info.sampleRate;
+          const frameSize = pcmInfo.sampleSize * trackData.info.numberOfChannels;
+          duration2 = packetData.byteLength / frameSize / trackData.info.sampleRate;
           if (trackData.info.expectedNextPcmPacketTimestamp !== null) {
             const diff = timestamp - trackData.info.expectedNextPcmPacketTimestamp;
             if (diff < 0.01) {
@@ -42610,13 +42685,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           await this.finalizeCurrentChunk(trackData);
         }
         for (const trackData of this.trackDatas) {
-          const span = presentationSpan(trackData);
-          if (span > 0) {
+          const span2 = presentationSpan(trackData);
+          if (span2 > 0) {
             let totalBytes = 0;
             for (const sample of trackData.samples) {
               totalBytes += sample.size;
             }
-            trackData.avgBitrate = Math.round(8 * totalBytes / span);
+            trackData.avgBitrate = Math.round(8 * totalBytes / span2);
           } else {
             trackData.avgBitrate = 0;
           }
@@ -43529,6 +43604,154 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
   globalThis[MEDIABUNNY_LOADED_SYMBOL] = true;
 
+  // src/features/editor/compose/paint.js
+  var even = (n2) => Math.max(2, 2 * Math.round(n2 / 2));
+  var turned = (size2, c) => c.turn % 2 ? [size2.height, size2.width] : [size2.width, size2.height];
+  function outputSize(clips, sizeFor, format) {
+    const sizes = clips.map((c) => turned(sizeFor(c), c)), [w, h2] = sizes[0];
+    const long = Math.max(...sizes.flat()), aspect2 = format.ratio || w / h2;
+    return (aspect2 < 1 ? [long * aspect2, long] : [long, long / aspect2]).map(even);
+  }
+  function limitSize([w, h2], long) {
+    const k = Math.min(1, long / Math.max(w, h2));
+    return [even(w * k), even(h2 * k)];
+  }
+  function paint(g, image, c, format) {
+    const { width: W, height: H } = g.canvas, [w, h2] = turned(image, c), k = (format.fill ? Math.max : Math.min)(W / w, H / h2);
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, W, H);
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.scale(c.flip ? -k : k, k);
+    g.rotate((c.turn || 0) * Math.PI / 2);
+    g.drawImage(image, -image.width / 2, -image.height / 2);
+    g.restore();
+  }
+
+  // src/features/editor/preview/player.js
+  var nextPaint = () => new Promise(requestAnimationFrame);
+  function createPlayer(canvas2, sources) {
+    const g = canvas2.getContext("2d"), video = /* @__PURE__ */ new WeakMap(), audio = /* @__PURE__ */ new WeakMap();
+    const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
+    const pictures2 = (s) => sinkOf(video, s, () => new CanvasSink(s.video));
+    const sounds = (s) => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
+    let session = 0, ctx, nodes = /* @__PURE__ */ new Set(), wanted, busy = false;
+    function draw2(image, { clips, format }, c) {
+      const [w, h2] = outputSize(clips, (x) => sources.get(x.input), format);
+      if (canvas2.width !== w || canvas2.height !== h2) Object.assign(canvas2, { width: w, height: h2 });
+      paint(g, image, c, format);
+    }
+    async function seek2(t, state2, i) {
+      wanted = [t, state2, i];
+      if (busy) return;
+      busy = true;
+      try {
+        while (wanted) {
+          const [at2, project, k] = wanted;
+          wanted = null;
+          const clip = project.clips[k], source = sources.get(clip.input);
+          const shot = await pictures2(source).getCanvas(source.zero + at2);
+          if (shot) draw2(shot.canvas, project, clip);
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    function stop2() {
+      session++;
+      wanted = null;
+      for (const n2 of nodes) n2.stop();
+      nodes.clear();
+    }
+    async function play(state2, from, onTime, onEnd) {
+      stop2();
+      const me = session, { clips } = state2, total = startOf(clips, clips.length);
+      ctx ||= new AudioContext();
+      await ctx.resume();
+      const list = runs(clips).filter((r) => r.at + lengthOf(r) > from + 1e-3).map((r) => {
+        const skip = Math.max(0, from - r.at);
+        return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
+      });
+      const open2 = (r) => {
+        const source = sources.get(r.input), it = pictures2(source).canvases(source.zero + r.in, source.zero + r.out);
+        return { it, source, first: it.next() };
+      };
+      let now = open2(list[0]);
+      await now.first;
+      if (me !== session) return now.it.return();
+      const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
+      const listen = async () => {
+        for (const r of list) {
+          const source = sources.get(r.input);
+          if (!source.canHear || r.mute) continue;
+          for await (const { buffer, timestamp } of sounds(source).buffers(source.zero + r.in, source.zero + r.out)) {
+            const t = timestamp - source.zero, skip = Math.max(0, r.in - t), length = Math.min(buffer.duration, r.out - t) - skip;
+            const when = r.at + (t + skip - r.in) / r.speed;
+            while (me === session && when - clock() > 1) await new Promise((ok) => setTimeout(ok, 200));
+            if (me !== session) return;
+            if (length <= 0) continue;
+            const node = new AudioBufferSourceNode(ctx, { buffer, playbackRate: r.speed });
+            node.connect(ctx.destination);
+            node.onended = () => nodes.delete(node);
+            nodes.add(node);
+            node.start(Math.max(ctx.currentTime, base + when), skip, length);
+          }
+        }
+      };
+      listen().catch(console.error);
+      for (let k = 0; k < list.length; k++) {
+        const r = list[k], next = list[k + 1] && open2(list[k + 1]);
+        for (let s = await now.first; !s.done; s = await now.it.next()) {
+          const t = r.at + Math.max(0, s.value.timestamp - now.source.zero - r.in) / r.speed;
+          while (me === session && clock() < t) await nextPaint();
+          if (me !== session) {
+            now.it.return();
+            next?.it.return();
+            return;
+          }
+          if (clock() - t < 0.15) draw2(s.value.canvas, state2, clips[indexAt(clips, t + 1e-4)]);
+          onTime(Math.min(total, Math.max(from, clock())));
+        }
+        now = next;
+      }
+      while (me === session && clock() < total) await nextPaint();
+      if (me === session) {
+        onTime(total);
+        onEnd();
+      }
+    }
+    return { seek: seek2, play, stop: stop2, close() {
+      stop2();
+      ctx?.close();
+    } };
+  }
+
+  // src/features/editor/audio/mix.js
+  function toLayout(channels, count2) {
+    if (channels.length === count2) return channels;
+    if (channels.length >= 6) {
+      const [l, r, c, , sl, sr] = channels, k = Math.SQRT1_2;
+      const side = (a, b) => a.map((v, i) => (v + k * c[i] + k * b[i]) / (1 + 2 * k));
+      channels = [side(l, sl), side(r, sr)];
+      if (count2 === 2) return channels;
+    }
+    if (count2 === 1) return [channels.length > 1 ? channels[0].map((v, i) => (v + channels[1][i]) / 2) : channels[0]];
+    return Array.from({ length: count2 }, (_, i) => channels[Math.min(i, channels.length - 1)]);
+  }
+  function resample(data, start2, step, length) {
+    const out = new Float32Array(length), last2 = data.length - 1;
+    for (let j = 0; j < length; j++) {
+      const p = Math.min(last2, Math.max(0, start2 + j * step)), i = Math.floor(p), f = p - i;
+      out[j] = f ? data[i] * (1 - f) + data[i + 1] * f : data[i];
+    }
+    return out;
+  }
+  function span({ start: start2, end, written }, rel, duration2, speed, rate2) {
+    const at2 = (t) => start2 + Math.ceil(t / speed * rate2 - 1e-6);
+    const first2 = Math.max(written, at2(rel));
+    return [first2, Math.max(first2, Math.min(end, at2(rel + duration2)))];
+  }
+
   // src/features/visor/analysis/tracks.js
   var once = (read3) => {
     const memo4 = /* @__PURE__ */ new WeakMap();
@@ -43561,255 +43784,160 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   });
   var averageFps = (times2) => Math.round(100 * (times2.length - 1) / times2[times2.length - 1]) / 100;
 
-  // src/features/editor/timing/frames.js
-  function boundsOf(times2, duration2) {
-    const n2 = times2.length, last2 = times2[n2 - 1];
-    const end = duration2 > last2 ? duration2 : last2 + (last2 - times2[n2 - 2] || 1 / 30);
-    return [...times2, end];
-  }
-  function boundAt(bounds, t) {
-    let a = 0, b = bounds.length - 1;
-    while (a < b) {
-      const m = a + b >> 1;
-      if (bounds[m] < t) a = m + 1;
-      else b = m;
-    }
-    return a && t - bounds[a - 1] <= bounds[a] - t ? a - 1 : a;
-  }
-
-  // src/features/editor/project/clips.js
-  var newId = (clips) => 1 + clips.reduce((m, c) => Math.max(m, c.id), 0);
-  var fullClip = (input, bounds) => ({ id: 1, input, in: bounds[0], out: bounds.at(-1) });
-  var at = (clips, id) => clips.findIndex((c) => c.id === id);
-  function split(clips, id, t, bounds) {
-    const i = at(clips, id), c = clips[i];
-    if (!c) return clips;
-    const cut = bounds[boundAt(bounds, t)];
-    if (cut <= c.in || cut >= c.out) return clips;
-    return clips.toSpliced(i, 1, { ...c, out: cut }, { ...c, id: newId(clips), in: cut });
-  }
-  function nudge(clips, id, edge, n2, bounds) {
-    const i = at(clips, id), c = clips[i];
-    if (!c) return clips;
-    const lo = edge === "in" ? 0 : boundAt(bounds, c.in) + 1;
-    const hi = edge === "in" ? boundAt(bounds, c.out) - 1 : bounds.length - 1;
-    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
-    return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
-  }
-  var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
-  function move(clips, id, to) {
-    const i = at(clips, id);
-    const j = Math.min(clips.length - 1, Math.max(0, to));
-    return i < 0 || i === j ? clips : clips.toSpliced(i, 1).toSpliced(j, 0, clips[i]);
-  }
-
-  // src/features/editor/timing/timeline.js
-  var speedOf = (c) => c.speed || 1;
-  var lengthOf = (c) => (c.out - c.in) / speedOf(c);
-  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + lengthOf(c), 0);
-  function locate(clips, t, bounds) {
-    let i = 0, start2 = 0;
-    while (i < clips.length - 1 && t >= start2 + lengthOf(clips[i]) - 1e-6) start2 += lengthOf(clips[i++]);
-    const c = clips[i], src = c.in + Math.max(0, t - start2) * speedOf(c);
-    let f = boundAt(bounds, src);
-    if (bounds[f] > src + 1e-6) f--;
-    return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
-  }
-  var runs = (clips) => clips.reduce((list, c) => {
-    const p = list.at(-1);
-    if (p && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
-    else list.push({ in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
-    return list;
-  }, []);
-
-  // src/features/editor/project/history.js
-  var start = (state2) => ({ past: [], now: state2, future: [] });
-  var commit = (h2, next, limit = 200) => next === h2.now ? h2 : { past: [...h2.past, h2.now].slice(-limit), now: next, future: [] };
-  var undo = (h2) => h2.past.length ? { past: h2.past.slice(0, -1), now: h2.past.at(-1), future: [h2.now, ...h2.future] } : h2;
-  var redo = (h2) => h2.future.length ? { past: [...h2.past, h2.now], now: h2.future[0], future: h2.future.slice(1) } : h2;
-
-  // src/features/editor/compose/paint.js
-  var sizeOf = (image, c) => c.turn % 2 ? [image.height, image.width] : [image.width, image.height];
-  function frameSize(image, c) {
-    const [w, h2] = sizeOf(image, c), L = Math.max(w, h2);
-    const out = !c.ratio ? [w, h2] : c.ratio < 1 ? [L * c.ratio, L] : [L, L / c.ratio];
-    return out.map((n2) => 2 * Math.round(n2 / 2));
-  }
-  function paint(g, image, c) {
-    const { width: W, height: H } = g.canvas, [w, h2] = sizeOf(image, c), k = (c.fill ? Math.max : Math.min)(W / w, H / h2);
-    g.fillStyle = "#000";
-    g.fillRect(0, 0, W, H);
-    g.save();
-    g.translate(W / 2, H / 2);
-    g.scale(c.flip ? -k : k, k);
-    g.rotate((c.turn || 0) * Math.PI / 2);
-    g.drawImage(image, -image.width / 2, -image.height / 2);
-    g.restore();
-  }
-
-  // src/features/editor/preview/player.js
-  var nextPaint = () => new Promise(requestAnimationFrame);
-  async function createPlayer(file, canvas2) {
+  // src/features/editor/media/source.js
+  async function openSource(id, file) {
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-    const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-    if (!video || !await video.canDecode()) throw new Error("video no decodificable");
-    const zero = await video.getFirstTimestamp(), duration2 = await input.computeDuration() - zero;
-    const sink = new CanvasSink(video), sound = audio && await audio.canDecode() ? new AudioBufferSink(audio) : null;
-    const g = canvas2.getContext("2d");
-    let session = 0, ctx, nodes = /* @__PURE__ */ new Set(), wanted, busy = false;
-    function draw2(image, clips, c) {
-      const [w, h2] = frameSize(image, clips[0]);
-      if (canvas2.width !== w || canvas2.height !== h2) Object.assign(canvas2, { width: w, height: h2 });
-      paint(g, image, c);
-    }
-    async function seek2(t, clips, i) {
-      wanted = [t, clips, i];
-      if (busy) return;
-      busy = true;
-      try {
-        while (wanted) {
-          const [at2, list, k] = wanted;
-          wanted = null;
-          const shot = await sink.getCanvas(zero + at2);
-          if (shot) draw2(shot.canvas, list, list[k]);
-        }
-      } finally {
-        busy = false;
-      }
-    }
-    function stop2() {
-      session++;
-      wanted = null;
-      for (const n2 of nodes) n2.stop();
-      nodes.clear();
-    }
-    async function play(clips, from, onTime, onEnd) {
-      stop2();
-      const me = session, total = startOf(clips, clips.length);
-      ctx ||= new AudioContext();
-      await ctx.resume();
-      const list = runs(clips).filter((r) => r.at + lengthOf(r) > from + 1e-3).map((r) => {
-        const skip = Math.max(0, from - r.at);
-        return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
-      });
-      const open2 = (r) => {
-        const it = sink.canvases(zero + r.in, zero + r.out);
-        return { it, first: it.next() };
+    try {
+      const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+      const times2 = await frameTimes(file);
+      if (!video || !times2 || !await video.canDecode()) throw new Error("video no decodificable");
+      const zero = await video.getFirstTimestamp();
+      const bounds = boundsOf(times2, await input.computeDuration() - zero);
+      return {
+        id,
+        file,
+        video,
+        audio,
+        canHear: !!audio && await audio.canDecode(),
+        zero,
+        bounds,
+        end: bounds.at(-1),
+        width: await video.getDisplayWidth(),
+        height: await video.getDisplayHeight(),
+        thumbs: [],
+        step: Math.max(0.8, bounds.at(-1) / 120),
+        close: () => input.dispose()
       };
-      let now = open2(list[0]);
-      await now.first;
-      if (me !== session) return now.it.return();
-      const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
-      const listen = async () => {
-        for (const r of list) {
-          if (!sound || r.mute) continue;
-          for await (const { buffer, timestamp } of sound.buffers(zero + r.in, zero + r.out)) {
-            const t = timestamp - zero, skip = Math.max(0, r.in - t), length = Math.min(buffer.duration, r.out - t) - skip;
-            const when = r.at + (t + skip - r.in) / r.speed;
-            while (me === session && when - clock() > 1) await new Promise((ok) => setTimeout(ok, 200));
-            if (me !== session) return;
-            if (length <= 0) continue;
-            const node = new AudioBufferSourceNode(ctx, { buffer, playbackRate: r.speed });
-            node.connect(ctx.destination);
-            node.onended = () => nodes.delete(node);
-            nodes.add(node);
-            node.start(Math.max(ctx.currentTime, base + when), skip, length);
-          }
-        }
-      };
-      listen().catch(console.error);
-      for (let k = 0; k < list.length; k++) {
-        const r = list[k], next = list[k + 1] && open2(list[k + 1]);
-        for (let s = await now.first; !s.done; s = await now.it.next()) {
-          const t = r.at + Math.max(0, s.value.timestamp - zero - r.in) / r.speed;
-          while (me === session && clock() < t) await nextPaint();
-          if (me !== session) {
-            now.it.return();
-            next?.it.return();
-            return;
-          }
-          if (clock() - t < 0.15) draw2(s.value.canvas, clips, clips[locate(clips, t + 1e-4, [r.in, r.out]).i]);
-          onTime(Math.min(total, Math.max(from, clock())));
-        }
-        now = next;
-      }
-      while (me === session && clock() < total) await nextPaint();
-      if (me === session) {
-        onTime(total);
-        onEnd();
-      }
-    }
-    return { duration: duration2, seek: seek2, play, stop: stop2, close() {
-      stop2();
-      ctx?.close();
+    } catch (e) {
       input.dispose();
-    } };
+      throw e;
+    }
+  }
+  async function loadThumbs(source, alive, ready) {
+    const { thumbs, step, end, zero } = source, sink = new CanvasSink(source.video, { height: 112 });
+    for (let k = 0; k * step < end && alive(); k++) {
+      const shot = await sink.getCanvas(zero + Math.min(end - 0.05, (k + 0.5) * step));
+      if (!shot) continue;
+      thumbs[k] = shot.canvas.toDataURL("image/jpeg", 0.6);
+      if (k % 4 === 0 || (k + 1) * step >= end) ready();
+    }
   }
 
   // src/features/editor/export/render.js
-  async function renderClips(file, clips, progress) {
-    const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, MATROSKA, WEBM, MPEG_TS, OGG] });
+  async function videoFormat(full) {
+    for (const long of [Infinity, 1920, 1280]) {
+      const [width, height] = limitSize(full, long);
+      const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], { width, height });
+      if (codec) return { width, height, codec, reduced: width < full[0] };
+    }
+    throw new Error("Este dispositivo no puede codificar este video.");
+  }
+  async function audioFormat(tracks) {
+    if (!tracks.length) return null;
+    const numberOfChannels = Math.min(2, Math.max(...tracks.map((t) => t.numberOfChannels)));
+    for (const sampleRate of [Math.max(...tracks.map((t) => t.sampleRate)), 48e3]) {
+      const codec = await getFirstEncodableAudioCodec(["aac", "opus"], { numberOfChannels, sampleRate });
+      if (codec) return { numberOfChannels, sampleRate, codec };
+    }
+    throw new Error("Este dispositivo no puede codificar el audio.");
+  }
+  async function renderClips(files, { clips, format }, { progress, signal }) {
+    const sources = /* @__PURE__ */ new Map();
     let output;
     try {
-      const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-      const zero = await video.getFirstTimestamp();
-      const [width, height] = frameSize({ width: await video.getDisplayWidth(), height: await video.getDisplayHeight() }, clips[0]);
-      const size2 = { width, height }, canvas2 = new OffscreenCanvas(width, height), g = canvas2.getContext("2d");
-      const vcodec = await getFirstEncodableVideoCodec(["avc", "vp9"], size2);
-      if (!vcodec) throw new Error("Este dispositivo no puede codificar video a ese tamaño.");
-      const acodec = audio && await getFirstEncodableAudioCodec(
-        ["aac", "opus"],
-        { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate }
-      );
-      if (audio && (!acodec || !await audio.canDecode())) throw new Error("No se puede conservar el audio de este video.");
+      for (const id of new Set(clips.map((c) => c.input))) sources.set(id, await openSource(id, files.get(id)));
+      const deaf = clips.map((c) => !c.mute && sources.get(c.input)).find((s) => s && s.audio && !s.canHear);
+      if (deaf) throw new Error(`No se puede leer el audio de «${deaf.file.name}». Silencia ese segmento para exportar.`);
+      const v = await videoFormat(outputSize(clips, (c) => sources.get(c.input), format));
+      const a = await audioFormat([...sources.values()].filter((s) => s.canHear).map((s) => s.audio));
       output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-      const vsource = new CanvasSource(canvas2, { codec: vcodec, bitrate: QUALITY_VERY_HIGH });
+      const canvas2 = new OffscreenCanvas(v.width, v.height), g = canvas2.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      const vsource = new CanvasSource(canvas2, { codec: v.codec, bitrate: QUALITY_VERY_HIGH });
       output.addVideoTrack(vsource);
-      const asource = audio && new AudioBufferSource({ codec: acodec, bitrate: QUALITY_VERY_HIGH });
+      const asource = a && new AudioBufferSource({ codec: a.codec, bitrate: QUALITY_VERY_HIGH });
       if (asource) output.addAudioTrack(asource);
       await output.start();
-      const total = clips.reduce((s, c) => s + (c.out - c.in) / (c.speed || 1), 0);
+      const total = startOf(clips, clips.length);
       let offset = 0;
       for (const c of clips) {
-        const from = zero + c.in, to = zero + c.out, speed = c.speed || 1, length = (c.out - c.in) / speed;
+        const source = sources.get(c.input), from = source.zero + c.in, to = source.zero + c.out;
+        const speed = speedOf(c), length = lengthOf(c);
         const pictures2 = async () => {
-          for await (const f of new CanvasSink(video, { poolSize: 2 }).canvases(from, to)) {
+          for await (const f of new CanvasSink(source.video, { poolSize: 2 }).canvases(from, to)) {
+            signal.throwIfAborted();
             const at2 = (f.timestamp - from) / speed;
             if (at2 < -1e-4 || at2 >= length - 1e-4) continue;
-            paint(g, f.canvas, c);
+            paint(g, f.canvas, c, format);
             await vsource.add(offset + Math.max(0, at2), Math.min(f.duration / speed, length - Math.max(0, at2)));
             progress((offset + Math.max(0, at2)) / total);
           }
         };
         const sound = async () => {
           if (!asource) return;
-          const rate2 = audio.sampleRate, out = new AudioBuffer({
-            numberOfChannels: audio.numberOfChannels,
-            sampleRate: rate2,
-            length: Math.max(1, Math.round((offset + length) * rate2) - Math.round(offset * rate2))
-          });
-          for await (const { buffer, timestamp } of c.mute ? [] : new AudioBufferSink(audio).buffers(from, to)) {
-            const rel = timestamp - from, first2 = Math.max(0, Math.ceil(rel / speed * rate2));
-            const last2 = Math.min(out.length, Math.floor((rel + buffer.duration) / speed * rate2));
-            for (let ch = 0; ch < out.numberOfChannels; ch++) {
-              const data = buffer.getChannelData(ch), dest = out.getChannelData(ch);
-              for (let j = first2; j < last2; j++) dest[j] = data[Math.min(data.length - 1, Math.max(0, Math.round((j / rate2 * speed - rel) * rate2)))];
-            }
+          const rate2 = a.sampleRate, channels = a.numberOfChannels;
+          const range2 = { start: Math.round(offset * rate2), end: Math.round((offset + length) * rate2) };
+          range2.written = range2.start;
+          const add2 = async (size2, data) => {
+            if (size2 <= 0) return;
+            const out = new AudioBuffer({ numberOfChannels: channels, sampleRate: rate2, length: size2 });
+            data?.forEach((d, ch) => out.copyToChannel(d, ch));
+            await asource.add(out);
+            range2.written += size2;
+          };
+          const silence = async (until) => {
+            while (range2.written < until) await add2(Math.min(rate2, until - range2.written));
+          };
+          if (!c.mute && source.canHear) for await (const { buffer, timestamp } of new AudioBufferSink(source.audio).buffers(from, to)) {
+            signal.throwIfAborted();
+            const rel = timestamp - from, [first2, last2] = span(range2, rel, buffer.duration, speed, rate2);
+            if (last2 <= first2) continue;
+            await silence(first2);
+            const data = Array.from({ length: buffer.numberOfChannels }, (_, ch) => buffer.getChannelData(ch));
+            const position = ((first2 - range2.start) / rate2 * speed - rel) * buffer.sampleRate;
+            await add2(last2 - first2, toLayout(data, channels).map((d) => resample(d, position, speed * buffer.sampleRate / rate2, last2 - first2)));
           }
-          await asource.add(out);
+          await silence(range2.end);
         };
         await Promise.all([pictures2(), sound()]);
         offset += length;
       }
+      signal.throwIfAborted();
       await output.finalize();
-      return new Blob([output.target.buffer], { type: "video/mp4" });
+      return { blob: new Blob([output.target.buffer], { type: "video/mp4" }), width: v.width, height: v.height, reduced: v.reduced };
     } catch (e) {
       await output?.cancel().catch(() => {
       });
       throw e;
     } finally {
-      input.dispose();
+      sources.forEach((s) => s.close());
     }
+  }
+
+  // src/features/editor/project/project.js
+  var FORMAT = Object.freeze({ ratio: 0, fill: false });
+  var refOf = (id, f) => ({ id, name: f.name, size: f.size, mtime: f.lastModified });
+  var newSourceId = (ids) => "s" + (1 + [...ids].reduce((m, id) => Math.max(m, +id.slice(1) || 0), 0));
+  function findFile(ref, files) {
+    const same = files.filter((f) => f.size === ref.size);
+    return same.find((f) => f.name === ref.name && f.lastModified === ref.mtime) || same.find((f) => f.name === ref.name) || same.find((f) => f.lastModified === ref.mtime) || null;
+  }
+  function save(state2, refs) {
+    const used = new Set(state2.clips.map((c) => c.input));
+    return { v: 2, sources: refs.filter((r) => used.has(r.id)), format: state2.format, clips: state2.clips };
+  }
+  function load(raw, first2) {
+    const old = Array.isArray(raw);
+    if (!raw || !(old || raw.v === 2)) return null;
+    const clips = old ? raw.map(({ ratio, fill, ...c }) => ({ ...c, input: "s1" })) : raw.clips;
+    const sources = old ? [refOf("s1", first2)] : raw.sources;
+    const format = old ? { ratio: raw[0]?.ratio || 0, fill: !!raw[0]?.fill } : { ...FORMAT, ...raw.format };
+    const ok = Array.isArray(clips) && clips.length && Array.isArray(sources) && clips.every((c) => c.in >= 0 && c.out > c.in && sources.some((s) => s.id === c.input));
+    return ok ? { sources, format, clips } : null;
+  }
+  function without(saved, ids) {
+    const clips = saved.clips.filter((c) => !ids.includes(c.input));
+    return clips.length ? { ...saved, clips, sources: saved.sources.filter((s) => !ids.includes(s.id)) } : null;
   }
 
   // src/features/editor/ui/editor.js
@@ -43817,18 +43945,27 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6",
     turn: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
     flip: "M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z",
+    add: "M12 5v14M5 12h14",
     sound: "M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6",
     split: "M12 3v18M8 7H4v10h4M16 7h4v10h-4",
     trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
     left: "M20 12H5M11 6l-6 6 6 6",
     right: "M4 12h15M13 6l6 6-6 6"
   };
+  var pickVideos = () => new Promise((ok) => {
+    const input = h("input", { type: "file", accept: "video/*", multiple: true });
+    input.onchange = () => ok([...input.files]);
+    input.oncancel = () => ok([]);
+    input.click();
+  });
   async function run2(files) {
-    const file = files[0];
+    const first2 = files[0];
     const video = h("canvas", { class: "ed-view" });
+    const sources = /* @__PURE__ */ new Map(), ending = new AbortController();
     let player, playing2 = false;
     const time = h("span", { class: "ed-time" }, "Leyendo…");
     const track = h("div", { class: "ed-track" }), strip = h("div", { class: "ed-strip" }, track);
+    const result = h("div", { class: "ed-result" });
     const dialog2 = h("dialog", { class: "ed", "aria-label": "Editar video" });
     let close;
     const button = (text, fn, label) => h("button", { type: "button", onclick: fn, "aria-label": label || text }, text);
@@ -43840,7 +43977,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const open2 = () => {
       dialog2.showModal();
       close = window.Visor.router.openLayer(() => {
+        ending.abort();
         player?.close();
+        sources.forEach((s) => s.close());
         window.Visor.awake("editor", false);
         dialog2.close();
         dialog2.remove();
@@ -43848,43 +43987,87 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     };
     dialog2.addEventListener("cancel", (e) => {
       e.preventDefault();
-      close();
+      if (e.target === dialog2) close();
     });
     document.body.append(dialog2);
     const head = h("header", {}, button("‹", () => close(), "Volver"));
-    dialog2.append(head, video, time);
+    dialog2.append(head, video, time, result);
     open2();
-    let times2;
+    const addSource = async (file, id = newSourceId(sources.keys())) => {
+      const known = [...sources.values()].find((s) => findFile(refOf(s.id, s.file), [file]));
+      if (known) return known;
+      try {
+        const source = await openSource(id, file);
+        if (ending.signal.aborted) {
+          source.close();
+          return null;
+        }
+        sources.set(id, source);
+        return source;
+      } catch (e) {
+        console.error(e);
+        return null;
+      }
+    };
+    const fullClip2 = (s) => fullClip(s.id, s.bounds);
+    const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}`;
+    let saved;
     try {
-      [times2, player] = await Promise.all([frameTimes(file), createPlayer(file, video)]);
-    } catch (e) {
-      console.error(e);
+      saved = load(JSON.parse(localStorage.getItem(key)), first2);
+    } catch {
     }
-    if (!dialog2.isConnected) return player?.close();
-    if (!times2 || !player) {
+    let available = [...files, ...window.Visor.workspace.entries.map((e) => e.file)];
+    while (saved) {
+      const missing = [];
+      for (const ref of saved.sources) {
+        if (sources.has(ref.id)) continue;
+        const file = findFile(ref, available);
+        if (!file || (await addSource(file, ref.id))?.id !== ref.id) missing.push(ref);
+      }
+      if (!missing.length || ending.signal.aborted) break;
+      time.textContent = "Este montaje también usa: " + missing.map((r) => r.name).join(", ");
+      const more2 = await new Promise((ok) => mount(
+        result,
+        button("Elegir esos videos", () => pickVideos().then(ok)),
+        button("Quitarlos del montaje", () => ok(null))
+      ));
+      mount(result);
+      time.textContent = "Leyendo…";
+      if (more2) available = [...more2, ...available];
+      else {
+        saved = without(saved, missing.map((r) => r.id));
+      }
+    }
+    if (saved && !saved.clips.every((c) => c.out <= sources.get(c.input).end + 1e-3)) saved = null;
+    let list = saved?.clips || [];
+    const failed = [];
+    for (const file of saved && files.length === 1 ? [] : files) {
+      if (ending.signal.aborted) return;
+      const source = await addSource(file);
+      if (!source) failed.push(file.name);
+      else if (!list.some((c) => c.input === source.id)) list = add(list, fullClip2(source));
+    }
+    if (ending.signal.aborted) return;
+    if (!list.length) {
       time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
       return;
     }
-    const bounds = boundsOf(times2, player.duration), end = bounds.at(-1);
-    const key = `ed1|${file.name}|${file.size}|${file.lastModified}`;
-    let saved;
-    try {
-      saved = JSON.parse(localStorage.getItem(key));
-    } catch {
-    }
-    const valid = Array.isArray(saved) && saved.length && saved.every((c) => c.in >= 0 && c.out > c.in && c.out <= end + 1e-3);
-    let history = start(valid ? saved : [fullClip("v", bounds)]);
+    if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
+    player = createPlayer(video, sources);
+    let history = start({ format: saved?.format || FORMAT, clips: list });
     let pos = 0, selected = null, pps = 60, scrolled = 0, dragging = false;
-    const step = Math.max(0.8, end / 120), thumbs = [];
-    const clips = () => history.now;
+    const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
+    let strips = Promise.resolve();
+    const clips = () => history.now.clips;
+    const format = () => history.now.format;
     const total = () => startOf(clips(), clips().length);
-    const here = () => locate(clips(), pos, bounds);
+    const here = () => locate(clips(), pos, boundsFor);
     const current = () => clips().find((c) => c.id === selected) || clips()[here().i];
     const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
     function show2(seek2 = true) {
-      const { i, frame } = here();
-      time.textContent = `${fmt(pos)} / ${fmt(total())}  cuadro ${frame + 1}`;
-      if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, clips(), i);
+      const { i, frame } = here(), bounds = boundsFor(clips()[i]);
+      time.textContent = `${fmt(pos)} / ${fmt(total())}  cuadro ${frame + 1}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : "");
+      if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
       return i;
     }
     function place() {
@@ -43896,8 +44079,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       place();
       show2();
     }
-    function draw2(list = clips()) {
-      track.replaceChildren(...list.map((c) => {
+    function draw2(list2 = clips()) {
+      track.replaceChildren(...list2.map((c) => {
         const block = h("div", {
           class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
           onclick: () => {
@@ -43906,6 +44089,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           }
         });
         block.style.width = lengthOf(c) * pps + "px";
+        const { thumbs, step } = sourceOf(c);
         for (let k = Math.floor(c.in / step); k * step < c.out; k++) {
           if (!thumbs[k]) continue;
           const img = h("img", { src: thumbs[k], alt: "", draggable: false });
@@ -43918,36 +44102,40 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         return block;
       }));
     }
+    const keep = () => {
+      const refs = [...sources.values()].map((s) => refOf(s.id, s.file));
+      try {
+        localStorage.setItem(key, JSON.stringify(save(history.now, refs)));
+      } catch {
+      }
+    };
     function apply(next, focus) {
       pause2();
       const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
       history = next;
-      try {
-        localStorage.setItem(key, JSON.stringify(clips()));
-      } catch {
-      }
+      keep();
       const j = clips().findIndex((c) => c.id === focus);
       if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
       if (!clips().some((c) => c.id === selected)) selected = null;
       draw2();
       go(pos);
     }
-    const commit2 = (list, focus) => apply(commit(history, list), focus);
+    const commit2 = (list2, focus) => apply(commit(history, list2 === clips() ? history.now : { ...history.now, clips: list2 }), focus);
     function drag(e, id, edge) {
       e.preventDefault();
       e.stopPropagation();
       pause2();
-      const before = clips(), c = before.find((x) => x.id === id), x0 = e.clientX, first2 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
+      const before = clips(), c = before.find((x) => x.id === id), bounds = boundsFor(c), x0 = e.clientX, first3 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
       let next = before;
       dragging = true;
       const moving = (ev) => {
-        const n2 = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first2;
+        const n2 = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first3;
         next = nudge(before, id, edge, n2, bounds);
         const now = next.find((x) => x.id === id);
         draw2(next);
         if (edge === "in") track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + "px";
         const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
-        player.seek((bounds[f] + bounds[f + 1]) / 2, next, i0);
+        player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next }, i0);
         time.textContent = `Dura ${fmt(lengthOf(now))}  cuadro ${f + 1}`;
       };
       const stop2 = () => {
@@ -43984,7 +44172,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       playing2 = true;
       play.textContent = "❚❚";
       window.Visor.awake("editor", true);
-      player.play(clips(), pos, (t) => {
+      player.play(history.now, pos, (t) => {
         pos = t;
         place();
         show2(false);
@@ -43995,11 +44183,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     const play = button("▶", toggle, "Reproducir o pausar");
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && dialog2.isConnected) pause2();
-    });
+      if (document.hidden) pause2();
+    }, { signal: ending.signal });
     const frameStep = (n2) => {
       pause2();
-      const { i, frame } = here(), c = clips()[i], f = frame + n2;
+      const { i, frame } = here(), c = clips()[i], bounds = boundsFor(c), f = frame + n2;
       if (f < boundAt(bounds, c.in)) return go(startOf(clips(), i) - 1e-4);
       go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + (bounds[f] - c.in) / speedOf(c) + 1e-4);
     };
@@ -44020,20 +44208,51 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (on) b.classList.add("sel");
       return b;
     };
-    const format = (change) => {
-      commit2(clips().map((c) => ({ ...c, ...change })));
+    const setFormat = (change) => {
+      apply(commit(history, { ...history.now, format: { ...format(), ...change } }));
       menu("format");
     };
+    const split2 = () => {
+      pause2();
+      const { i, frame } = here(), c = clips()[i];
+      selected = null;
+      commit2(split(clips(), c.id, boundsFor(c)[frame], boundsFor(c)));
+    };
+    async function addVideos(b) {
+      pause2();
+      const after = current().id, chosen = await pickVideos();
+      if (!chosen.length || ending.signal.aborted) return;
+      b.disabled = true;
+      result.textContent = "Leyendo…";
+      let next = clips(), last2 = after, added = null;
+      const bad = [];
+      for (const file of chosen) {
+        const source = await addSource(file);
+        if (ending.signal.aborted) return;
+        if (!source) {
+          bad.push(file.name);
+          continue;
+        }
+        next = add(next, fullClip2(source), last2);
+        last2 = newId(next) - 1;
+        added ??= last2;
+        loadStrip(source);
+      }
+      b.disabled = false;
+      result.textContent = bad.length ? "No se pudo abrir: " + bad.join(", ") : "";
+      if (!added) return;
+      selected = added;
+      commit2(next, added);
+      go(startOf(clips(), clips().findIndex((c) => c.id === added)) + 1e-4);
+    }
     const nav = h("nav", { class: "ed-tools" });
     const menus = {
-      "": () => [tool("cut", "Cortar", () => menu("cut")), tool("right", "Velocidad", () => menu("speed")), tool("split", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))],
+      "": () => {
+        const plus = tool("add", "Añadir", () => addVideos(plus));
+        return [tool("cut", "Cortar", () => menu("cut")), plus, tool("right", "Velocidad", () => menu("speed")), tool("split", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
+      },
       cut: () => [
-        tool("split", "Dividir", () => {
-          pause2();
-          const { i, frame } = here();
-          selected = null;
-          commit2(split(clips(), clips()[i].id, bounds[frame], bounds));
-        }),
+        tool("split", "Dividir", split2),
         tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
         tool("left", "Mover antes", () => shift(-1)),
         tool("right", "Mover después", () => shift(1))
@@ -44042,43 +44261,65 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         set(() => ({ speed: v }));
         menu("speed");
       })),
-      format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, (clips()[0].ratio || 0) === r, () => format({ ratio: r }))).concat(choice("Rellenar", clips()[0].fill, () => format({ fill: !clips()[0].fill }))),
+      format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r }))).concat(choice("Rellenar", format().fill, () => setFormat({ fill: !format().fill }))),
       image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip })))],
       sound: () => [tool("sound", "Silenciar o activar", () => set((c) => ({ mute: !c.mute })))]
     };
-    const menu = (name) => nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
+    let shown = "";
+    const menu = (name) => {
+      shown = name;
+      nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
+    };
     menu("");
-    const result = h("div", { class: "ed-result" });
-    let link;
-    const save = button("Exportar", async () => {
+    let link, exporting;
+    const save2 = button("Exportar", async () => {
+      if (exporting) return exporting.abort();
       pause2();
-      save.disabled = true;
+      exporting = new AbortController();
+      const stopOnClose = () => exporting?.abort();
+      ending.signal.addEventListener("abort", stopOnClose);
+      save2.textContent = "Cancelar";
       result.textContent = "Exportando…";
+      window.Visor.awake("editor-export", true);
       try {
-        const blob = await renderClips(file, clips(), (p) => {
-          result.textContent = `Exportando… ${Math.round(p * 100)} %`;
-        });
+        const project = history.now, used = new Set(project.clips.map((c) => c.input));
+        const made = await renderClips(
+          new Map([...sources].map(([id, s]) => [id, s.file])),
+          project,
+          { signal: exporting.signal, progress: (p) => {
+            result.textContent = `Exportando… ${Math.round(p * 100)} %`;
+          } }
+        );
         if (link) URL.revokeObjectURL(link);
-        link = URL.createObjectURL(blob);
-        const name = file.name.replace(/\.[^.]+$/, "") + "-cortado.mp4";
-        result.replaceChildren(h("a", { href: link, download: name }, "Guardar " + name));
+        link = URL.createObjectURL(made.blob);
+        const name = first2.name.replace(/\.[^.]+$/, "") + (used.size > 1 ? "-unido.mp4" : "-cortado.mp4");
+        mount(
+          result,
+          h("a", { href: link, download: name }, "Guardar " + name),
+          made.reduced && h("p", {}, `Este teléfono no admite el tamaño completo: salió a ${made.width} × ${made.height}.`)
+        );
       } catch (e) {
-        console.error(e);
-        result.textContent = "No se pudo exportar: " + e.message;
+        if (!exporting.signal.aborted) console.error(e);
+        result.textContent = exporting.signal.aborted ? "Exportación cancelada." : "No se pudo exportar: " + e.message;
       }
-      save.disabled = false;
+      ending.signal.removeEventListener("abort", stopOnClose);
+      window.Visor.awake("editor-export", false);
+      exporting = null;
+      save2.textContent = "Exportar";
     });
+    save2.className = "ed-save";
     head.append(
       button("↶", () => {
         apply(undo(history));
+        menu(shown);
       }, "Deshacer"),
       button("↷", () => {
         apply(redo(history));
+        menu(shown);
       }, "Rehacer"),
-      save
+      save2
     );
     dialog2.append(
-      result,
       h(
         "div",
         { class: "ed-bar" },
@@ -44093,32 +44334,27 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     );
     draw2();
     go(0);
-    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-    try {
-      const v = await input.getPrimaryVideoTrack(), zero = await v.getFirstTimestamp();
-      const sink = new CanvasSink(v, { height: 112 });
-      for (let k = 0; k * step < end && dialog2.isConnected; k++) {
-        const shot = await sink.getCanvas(zero + Math.min(end - 0.05, (k + 0.5) * step));
-        if (!shot) continue;
-        thumbs[k] = shot.canvas.toDataURL("image/jpeg", 0.6);
-        if (!dragging && (k % 4 === 0 || (k + 1) * step >= end)) {
-          draw2();
-          if (!playing2) place();
+    function loadStrip(source) {
+      strips = strips.then(() => loadThumbs(
+        source,
+        () => !ending.signal.aborted,
+        () => {
+          if (!dragging) {
+            draw2();
+            if (!playing2) place();
+          }
         }
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      input.dispose();
+      )).catch((e) => console.error(e));
     }
+    new Set(clips().map(sourceOf)).forEach(loadStrip);
   }
   window.Visor.actions.register({
     id: "video-cortar",
     order: 24,
     auto: false,
     label: "Editar video",
-    desc: "Cortar, girar, voltear y silenciar por segmentos.",
-    accepts: (es) => es.length === 1 && window.Visor.is(es[0], "video"),
+    desc: "Cortar, unir, girar, cambiar velocidad y formato.",
+    accepts: (es) => window.Visor.all(es, "video"),
     run: run2
   });
 
@@ -44487,8 +44723,8 @@ ${names}${lost.length > 5 ? `
     if (seen2) return { ...seen2, mirrored: true };
     const quiet = still(a, b, rules);
     if (quiet) return quiet;
-    const turned = still(a, mirror(b), rules);
-    return turned && { ...turned, mirrored: true };
+    const turned2 = still(a, mirror(b), rules);
+    return turned2 && { ...turned2, mirrored: true };
   }
   function still(a, b, level2) {
     if (!a.video || Math.abs(a.duration - b.duration) > 0.5) return null;
@@ -44818,8 +45054,8 @@ ${names}${lost.length > 5 ? `
     return best2;
   }
   function findEither(a, b, step) {
-    const straight = findShared(a, b, step), turned = findShared(a, b.map(flip), step);
-    return turned && (!straight || turned.hits > straight.hits) ? { ...turned, mirrored: true } : straight;
+    const straight = findShared(a, b, step), turned2 = findShared(a, b.map(flip), step);
+    return turned2 && (!straight || turned2.hits > straight.hits) ? { ...turned2, mirrored: true } : straight;
   }
   async function read(item, step, stopped2, progress) {
     const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url2 = URL.createObjectURL(item.file);
@@ -44883,7 +45119,7 @@ ${names}${lost.length > 5 ? `
   // src/features/visor/analysis/moment.js
   var memo3 = /* @__PURE__ */ new WeakMap();
   var needsMoment = (a, b) => a.video && b.video && !a.unreadable && !b.unreadable && Math.abs(a.duration - b.duration) > 0.5;
-  async function sampler2(file, turned) {
+  async function sampler2(file, turned2) {
     const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url2 = URL.createObjectURL(file);
     const free2 = () => {
       v.removeAttribute("src");
@@ -44901,7 +45137,7 @@ ${names}${lost.length > 5 ? `
     return { free: free2, async at(t) {
       await seekTo(v, Math.max(0, Math.min(t, v.duration - 0.05)));
       const f = signatureOf(v);
-      return turned ? flip(f) : f;
+      return turned2 ? flip(f) : f;
     } };
   }
   async function search(a, b, progress) {
@@ -45243,7 +45479,7 @@ ${names}${lost.length > 5 ? `
       const checked = new Set(rec.files.map((k) => byFp.get(k)).filter(Boolean));
       if (!checked.size) continue;
       const groups = rec.groups.map((x) => {
-        const found = x.g.map(([k, twin, turned]) => [byFp.get(k), twin, turned]).filter((p) => p[0]);
+        const found = x.g.map(([k, twin, turned2]) => [byFp.get(k), twin, turned2]).filter((p) => p[0]);
         return { exact: x.exact, sim: x.sim, trimmed: x.trimmed, g: found.map((p) => p[0]), twins: new Map(found.map((p) => [p[0], p[1]])), mirrored: new Set(found.filter((p) => p[2]).map((p) => p[0])) };
       }).filter((x) => x.g.length > 1);
       results.set(value, { groups, checked, failed: rec.failed, version, serial: ++serial });
@@ -45338,11 +45574,11 @@ ${names}${lost.length > 5 ? `
     state.busy = todo.length ? "scan" : "";
     emit();
     if (todo.length) keepAwake(true);
-    const keep = persist(), add = (e, r) => cache.set(e.id, Object.assign(r, { file: e.file, id: e.id }));
+    const keep = persist(), add2 = (e, r) => cache.set(e.id, Object.assign(r, { file: e.file, id: e.id }));
     const pending = [];
     for (const e of todo) {
       const r = keep ? await idb("readonly", (s) => s.get(keyOf(e))).catch(() => null) : null;
-      r?.v === VERSION2 ? add(e, r) : pending.push(e);
+      r?.v === VERSION2 ? add2(e, r) : pending.push(e);
     }
     rebuild();
     const weight = (e) => isVideoFile(e.file) ? 12 : 1;
@@ -45376,10 +45612,10 @@ ${names}${lost.length > 5 ? `
             const record = { ...r };
             if (persist()) idb("readwrite", (s) => s.put(record, keyOf(e))).catch(() => {
             });
-            add(e, r);
+            add2(e, r);
           } catch (err) {
             if (err.message !== "stop") {
-              add(e, Object.assign(blank(e.file), { unreadable: true }));
+              add2(e, Object.assign(blank(e.file), { unreadable: true }));
             }
           }
           done += weight(e);
@@ -45533,12 +45769,12 @@ ${names}${lost.length > 5 ? `
   }
 
   // src/features/visor/duplicates/phone.js
-  function deletable(groups, marked, refOf) {
+  function deletable(groups, marked, refOf2) {
     const out = [];
     for (const { g } of groups) {
-      const kept = g.filter((i) => !marked(i)).map((i) => ({ item: i, ref: refOf(i.file) })).filter((k) => k.ref);
+      const kept = g.filter((i) => !marked(i)).map((i) => ({ item: i, ref: refOf2(i.file) })).filter((k) => k.ref);
       for (const item of g.filter(marked)) {
-        const ref = refOf(item.file);
+        const ref = refOf2(item.file);
         const keep = ref && kept.find((k) => k.ref.provider === ref.provider && k.ref.doc !== ref.doc);
         if (keep) out.push({ item, ref, keep });
       }
@@ -46744,8 +46980,8 @@ ${failed.join("\n")}` : ""));
     const out = /* @__PURE__ */ new Set();
     if (reports.length < 2 || cells.some((c) => !c?.better) || new Set(reports.map((r) => r.kind)).size > 1) return out;
     const values = cells.map((c) => c.v * c.better), top = Math.max(...values), bottom = Math.min(...values);
-    const span = top - bottom, scale = Math.max(...cells.map((c) => Math.abs(c.v)));
-    if (span <= scale * (key === "cut" ? 0.2 : 0.03) || (key === "lo" || key === "hi") && span < 0.5) return out;
+    const span2 = top - bottom, scale = Math.max(...cells.map((c) => Math.abs(c.v)));
+    if (span2 <= scale * (key === "cut" ? 0.2 : 0.03) || (key === "lo" || key === "hi") && span2 < 0.5) return out;
     values.forEach((v, i) => {
       if (v === top) out.add(i);
     });
@@ -47098,10 +47334,10 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/editor/export/combine.js
-  var even = (n2) => 2 * Math.round(n2 / 2);
-  var outputSize = (base, piece, at2) => ({
-    width: even(Math.max(base.width, piece.width / at2.w)),
-    height: even(Math.max(base.height, piece.height / at2.h))
+  var even2 = (n2) => 2 * Math.round(n2 / 2);
+  var outputSize2 = (base, piece, at2) => ({
+    width: even2(Math.max(base.width, piece.width / at2.w)),
+    height: even2(Math.max(base.height, piece.height / at2.h))
   });
   async function combine(baseFile, pieceFile, at2, shift, progress) {
     const inputs = [baseFile, pieceFile].map((f) => new Input({ source: new BlobSource(f), formats: ALL_FORMATS }));
@@ -47110,7 +47346,7 @@ ${failed.join("\n")}` : ""));
       const [base, piece] = await Promise.all(inputs.map((i) => i.getPrimaryVideoTrack()));
       const [z0, z1] = await Promise.all([base, piece].map((t) => t.getFirstTimestamp()));
       const measure3 = async (t) => ({ width: await t.getDisplayWidth(), height: await t.getDisplayHeight() });
-      const size2 = outputSize(await measure3(base), await measure3(piece), at2);
+      const size2 = outputSize2(await measure3(base), await measure3(piece), at2);
       const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], size2);
       if (!codec) throw new Error(`Este dispositivo no puede codificar ${size2.width} × ${size2.height}.`);
       const audio = await inputs[0].getPrimaryAudioTrack();
@@ -48006,14 +48242,14 @@ ${failed.join("\n")}` : ""));
         const small = x.w * x.h <= y.w * y.h ? x : y, k = Math.min(1, 1280 / Math.max(small.w, small.h));
         const w = Math.max(8, Math.round(small.w * k)), hh = Math.max(8, Math.round(small.h * k));
         const shift = player.offsets[b] - player.offsets[a], res = [];
-        const load = async (i) => {
+        const load2 = async (i) => {
           const el = h(L[i].video ? "video" : "img", { muted: true, preload: "auto" });
           const ready = waitFor(el, L[i].video ? "loadeddata" : "load");
           el.src = urls[i];
           await ready;
           return el;
         };
-        const ea = await load(a), eb = await load(b);
+        const ea = await load2(a), eb = await load2(b);
         const common = (el, i) => {
           if (at2?.base !== i) return el;
           const W = el.videoWidth || el.naturalWidth, H = el.videoHeight || el.naturalHeight;
