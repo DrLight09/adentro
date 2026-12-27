@@ -43,6 +43,8 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 
 **26 dic:** se sugiere conservar el más largo (`rank.js`) y hay aviso al quitar o borrar algo más largo que lo que se conserva (`lostContent`). Criterio del usuario: máximo contenido aunque sea peor calidad.
 
+**26 dic:** ±1 cuadro repite al mantener; desfase limitado a la duración; «Alinear solo» busca en todo el video si lo rápido falla (`moment.findAnywhere`). Por revisar: videos con franjas negras o recorte distinto.
+
 **Forma de probar para el usuario:** explicar los pasos del teléfono sin jerga.
 
 ---

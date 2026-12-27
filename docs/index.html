@@ -1381,6 +1381,8 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 
 /* volteado en su propio centro y ampliado en el mismo punto que los demás */
 .cmpv-layer [data-turned]{transform:scale(var(--zoom)) translateX(calc(100% - 2*var(--ox))) scaleX(-1)}
+
+.cmpv-hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .vzd-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .vzd-seg{display:flex;padding:3px;border:1px solid var(--line-strong);border-radius:12px}
 .vzd-seg button{min-height:36px;padding:0 14px;font:inherit;font-size:.875rem;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}
@@ -9960,6 +9962,98 @@ ${names}${lost.length > 5 ? `
     return { offset: best2.shift, quality: best2.q };
   }
 
+  // src/features/visor/analysis/overlap.js
+  var STEP = 2;
+  function findShared(a, b, step) {
+    const same = (x, y) => !!x && !!y && ncc(x, y) >= 0.85 && colorDistance(x, y) <= 30;
+    let best2 = null;
+    for (let d = 1 - b.length; d < a.length; d++) {
+      let first2 = -1, last2 = -1, hits = 0, varied = 0, prev = null, miss = 0;
+      const close = () => {
+        if (hits >= 5 && varied >= 3 && hits / (last2 - first2 + 1) >= 0.7 && (!best2 || hits > best2.hits)) best2 = { hits, a: first2 * step, b: (first2 - d) * step, length: (last2 - first2) * step };
+        first2 = -1;
+        hits = 0;
+        varied = 0;
+        prev = null;
+        miss = 0;
+      };
+      for (let i = Math.max(0, d); i < a.length && i - d < b.length; i++) {
+        if (same(a[i], b[i - d])) {
+          if (first2 < 0) first2 = i;
+          last2 = i;
+          hits++;
+          miss = 0;
+          if (prev && ncc(prev, a[i]) < 0.97) varied++;
+          prev = a[i];
+        } else if (first2 >= 0 && ++miss > 2) close();
+      }
+      close();
+    }
+    return best2;
+  }
+  function findEither(a, b, step) {
+    const straight = findShared(a, b, step), turned = findShared(a, b.map(flip), step);
+    return turned && (!straight || turned.hits > straight.hits) ? { ...turned, mirrored: true } : straight;
+  }
+  async function read(item, step, stopped2, progress) {
+    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url = URL.createObjectURL(item.file);
+    try {
+      const ready = waitFor(v, "loadeddata");
+      v.src = url;
+      await ready;
+      const out = [];
+      for (let t = 0; t < item.duration - 0.2; t += step) {
+        if (stopped2()) return null;
+        await seekTo(v, t).catch(() => {
+        });
+        out.push(signatureOf(v));
+        progress();
+      }
+      return out;
+    } finally {
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function timeline(item, stopped2, progress) {
+    const f = item.file, store2 = globalThis.Visor?.analysis, key = `timeline${VERSION}|${f.name}|${f.size}|${f.lastModified}`;
+    const saved = await store2?.get(key).catch(() => null);
+    if (saved) {
+      saved.forEach(progress);
+      return saved;
+    }
+    const out = await read(item, STEP, stopped2, progress);
+    if (out) await store2?.put(key, out).catch((e) => console.warn("[tramos]", e));
+    return out;
+  }
+  var count = (item) => Math.ceil(item.duration / STEP);
+  async function sharedPart(x, y, { stopped: stopped2 = () => false, progress = () => {
+  } } = {}) {
+    let done = 0;
+    const tick2 = () => progress(Math.min(1, ++done / (count(x) + count(y))));
+    const a = await timeline(x, stopped2, tick2), b = a && await timeline(y, stopped2, tick2);
+    return b ? findEither(a, b, STEP) : null;
+  }
+  async function sharedAmong(videos, { skip = () => false, stopped: stopped2 = () => false, progress = () => {
+  } } = {}) {
+    const total = videos.reduce((n, v) => n + count(v), 0), lines = [], found = [];
+    let done = 0, failed = 0;
+    for (const item of videos) {
+      const line = await timeline(item, stopped2, () => progress(Math.min(1, ++done / total))).catch(() => (failed++, []));
+      if (!line) return null;
+      lines.push(line);
+    }
+    for (let i = 0; i < videos.length; i++) for (let j = i + 1; j < videos.length; j++) {
+      if (stopped2()) return null;
+      if (skip(videos[i], videos[j])) continue;
+      await new Promise((ok) => setTimeout(ok));
+      const part = findEither(lines[i], lines[j], STEP);
+      if (part) found.push({ x: videos[i], y: videos[j], ...part });
+    }
+    return { found, failed };
+  }
+
   // src/features/visor/analysis/moment.js
   var memo2 = /* @__PURE__ */ new WeakMap();
   var needsMoment = (a, b) => a.video && b.video && !a.unreadable && !b.unreadable && Math.abs(a.duration - b.duration) > 0.5;
@@ -10026,6 +10120,34 @@ ${names}${lost.length > 5 ? `
     }
     job.listeners.add(progress);
     return job.result;
+  }
+  async function findAnywhere(a, b, { progress = () => {
+  }, stopped: stopped2 = () => false } = {}) {
+    const part = await sharedPart(a, b, { stopped: stopped2, progress: (p) => progress(p * 0.8) });
+    if (!part || stopped2()) return null;
+    const coarse = part.b - part.a, x = await sampler2(a.file);
+    let y, best2 = null;
+    try {
+      y = await sampler2(b.file, !!a.turned !== !!b.turned !== !!part.mirrored);
+      for (const at of [0.5, 0.25, 0.75]) {
+        const r = await findOffset({
+          sampleA: x.at,
+          sampleB: y.at,
+          at: part.a + part.length * at,
+          durationA: a.duration,
+          durationB: b.duration,
+          from: coarse - 3,
+          to: coarse + 3,
+          progress: (p) => progress(0.8 + p * 0.2)
+        });
+        if (!r.error && (!best2 || r.quality > best2.quality)) best2 = r;
+        if (best2?.quality >= 0.97) break;
+      }
+    } finally {
+      x.free();
+      y?.free();
+    }
+    return best2 && { offset: best2.offset, quality: best2.quality, mirrored: part.mirrored };
   }
   var round2 = 0;
   async function prepareMoments(pairs, busy) {
@@ -10189,7 +10311,7 @@ ${names}${lost.length > 5 ? `
   // src/features/visor/library.js
   var V = window.Visor;
   var KEEP = "ad-mm-keep";
-  var read = (k) => {
+  var read2 = (k) => {
     try {
       return localStorage.getItem(k);
     } catch {
@@ -10197,7 +10319,7 @@ ${names}${lost.length > 5 ? `
     }
   };
   var flag = (key, fallback = false) => {
-    const v = read(key);
+    const v = read2(key);
     return v == null ? fallback : v === "1";
   };
   var setFlag = (key, on) => {
@@ -10303,7 +10425,7 @@ ${names}${lost.length > 5 ? `
   };
   var stored = (k, fallback) => {
     try {
-      return JSON.parse(read(k)) ?? fallback;
+      return JSON.parse(read2(k)) ?? fallback;
     } catch {
       return fallback;
     }
@@ -10590,98 +10712,6 @@ ${names}${lost.length > 5 ? `
       }
     }
     return out;
-  }
-
-  // src/features/visor/analysis/overlap.js
-  var STEP = 2;
-  function findShared(a, b, step) {
-    const same = (x, y) => !!x && !!y && ncc(x, y) >= 0.85 && colorDistance(x, y) <= 30;
-    let best2 = null;
-    for (let d = 1 - b.length; d < a.length; d++) {
-      let first2 = -1, last2 = -1, hits = 0, varied = 0, prev = null, miss = 0;
-      const close = () => {
-        if (hits >= 5 && varied >= 3 && hits / (last2 - first2 + 1) >= 0.7 && (!best2 || hits > best2.hits)) best2 = { hits, a: first2 * step, b: (first2 - d) * step, length: (last2 - first2) * step };
-        first2 = -1;
-        hits = 0;
-        varied = 0;
-        prev = null;
-        miss = 0;
-      };
-      for (let i = Math.max(0, d); i < a.length && i - d < b.length; i++) {
-        if (same(a[i], b[i - d])) {
-          if (first2 < 0) first2 = i;
-          last2 = i;
-          hits++;
-          miss = 0;
-          if (prev && ncc(prev, a[i]) < 0.97) varied++;
-          prev = a[i];
-        } else if (first2 >= 0 && ++miss > 2) close();
-      }
-      close();
-    }
-    return best2;
-  }
-  function findEither(a, b, step) {
-    const straight = findShared(a, b, step), turned = findShared(a, b.map(flip), step);
-    return turned && (!straight || turned.hits > straight.hits) ? { ...turned, mirrored: true } : straight;
-  }
-  async function read2(item, step, stopped2, progress) {
-    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url = URL.createObjectURL(item.file);
-    try {
-      const ready = waitFor(v, "loadeddata");
-      v.src = url;
-      await ready;
-      const out = [];
-      for (let t = 0; t < item.duration - 0.2; t += step) {
-        if (stopped2()) return null;
-        await seekTo(v, t).catch(() => {
-        });
-        out.push(signatureOf(v));
-        progress();
-      }
-      return out;
-    } finally {
-      v.removeAttribute("src");
-      v.load();
-      URL.revokeObjectURL(url);
-    }
-  }
-  async function timeline(item, stopped2, progress) {
-    const f = item.file, store2 = globalThis.Visor?.analysis, key = `timeline${VERSION}|${f.name}|${f.size}|${f.lastModified}`;
-    const saved = await store2?.get(key).catch(() => null);
-    if (saved) {
-      saved.forEach(progress);
-      return saved;
-    }
-    const out = await read2(item, STEP, stopped2, progress);
-    if (out) await store2?.put(key, out).catch((e) => console.warn("[tramos]", e));
-    return out;
-  }
-  var count = (item) => Math.ceil(item.duration / STEP);
-  async function sharedPart(x, y, { stopped: stopped2 = () => false, progress = () => {
-  } } = {}) {
-    let done = 0;
-    const tick2 = () => progress(Math.min(1, ++done / (count(x) + count(y))));
-    const a = await timeline(x, stopped2, tick2), b = a && await timeline(y, stopped2, tick2);
-    return b ? findEither(a, b, STEP) : null;
-  }
-  async function sharedAmong(videos, { skip = () => false, stopped: stopped2 = () => false, progress = () => {
-  } } = {}) {
-    const total = videos.reduce((n, v) => n + count(v), 0), lines = [], found = [];
-    let done = 0, failed = 0;
-    for (const item of videos) {
-      const line = await timeline(item, stopped2, () => progress(Math.min(1, ++done / total))).catch(() => (failed++, []));
-      if (!line) return null;
-      lines.push(line);
-    }
-    for (let i = 0; i < videos.length; i++) for (let j = i + 1; j < videos.length; j++) {
-      if (stopped2()) return null;
-      if (skip(videos[i], videos[j])) continue;
-      await new Promise((ok) => setTimeout(ok));
-      const part = findEither(lines[i], lines[j], STEP);
-      if (part) found.push({ x: videos[i], y: videos[j], ...part });
-    }
-    return { found, failed };
   }
 
   // src/features/visor/duplicates/view.js
@@ -29747,11 +29777,17 @@ ${failed.join("\n")}` : ""));
       const offsetRows = L.flatMap((it, k) => {
         if (!k || !it.video) return [];
         const input = offsetInputs[k] = h("input", { type: "number", step: 0.05, value: 0, class: "cmpv-num", "aria-label": "Desfase de " + letter(k) + " en segundos", onchange: () => {
+          const typed = +input.value || 0, low = Math.ceil(1 - L[0].duration), high = Math.floor(it.duration - 1);
+          const value = Math.min(high, Math.max(low, typed));
+          if (value !== typed) {
+            input.value = value;
+            say(`El desfase va en segundos y aquí solo puede ir de ${low} a ${high}.`);
+          }
           touched.add(k);
-          player.setOffset(k, +input.value || 0);
-          remember2(k, +input.value || 0, true);
+          player.setOffset(k, value);
+          remember2(k, value, true);
         } });
-        const nudge = (dir) => btn((dir > 0 ? "+" : "−") + "1 cuadro", () => {
+        const nudge = (dir) => hold((dir > 0 ? "+" : "−") + "1 cuadro", () => {
           touched.add(k);
           input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1e3) / 1e3;
           player.setOffset(k, +input.value);
@@ -29765,6 +29801,30 @@ ${failed.join("\n")}` : ""));
         offsetBtn.setAttribute("aria-pressed", String(!offsets.hidden));
       }) : null;
       const touched = /* @__PURE__ */ new Set(), weak = /* @__PURE__ */ new Set();
+      function hold(label, step2) {
+        let timer;
+        const stop2 = () => clearTimeout(timer);
+        const run2 = (wait2) => {
+          step2();
+          timer = setTimeout(() => s.alive && run2(Math.max(30, wait2 * 0.85)), wait2);
+        };
+        const b = btn(label, () => {
+        });
+        b.onclick = (e) => {
+          if (!e.detail) step2();
+        };
+        b.onpointerdown = (e) => {
+          if (e.button) return;
+          b.setPointerCapture(e.pointerId);
+          step2();
+          timer = setTimeout(() => run2(200), 400);
+        };
+        b.onpointerup = b.onpointercancel = b.onlostpointercapture = stop2;
+        b.oncontextmenu = (e) => e.preventDefault();
+        b.classList.add("cmpv-hold");
+        return b;
+      }
+      ;
       const store2 = () => window.Visor.analysis;
       const key = (k) => "moment|" + [L[0], L[k]].map((i) => `${i.file.name}|${i.file.size}|${i.file.lastModified}${i.turned ? "|espejo" : ""}`).join("|");
       const turn = (k, on) => {
@@ -29808,6 +29868,13 @@ ${failed.join("\n")}` : ""));
             if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`);
           } });
           if (!s.alive || !force && touched.has(k)) return;
+          if (force && (!r || r.quality < GOOD)) {
+            const far = await findAnywhere(L[0], L[k], { stopped: () => !s.alive, progress: (p) => {
+              if (s.alive) say(`No estaba donde suele: buscando en todo ${name}… ${Math.round(p * 100)} %`);
+            } });
+            if (!s.alive) return;
+            if (far && far.quality >= GOOD) r = far;
+          }
           weak.delete(k);
           if (!r || r.quality < GOOD) weak.add(k);
           else if (!saved?.manual || force) remember2(k, r.offset, false);

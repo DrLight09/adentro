@@ -4,7 +4,7 @@ import * as fmt from '../../../shared/format.js';
 import { matchPair, LEVELS } from '../analysis/match.js';
 import { sharedPart } from '../analysis/overlap.js';
 import { measureFps, waitFor } from '../analysis/probe.js';
-import { sameMoment, needsMoment } from '../analysis/moment.js';
+import { sameMoment, findAnywhere, needsMoment } from '../analysis/moment.js';
 import { removeItems } from '../library.js';
 import { measure, qualityTable } from '../quality-view.js';
 import { similarity } from '../analysis/quality/image.js';
@@ -91,14 +91,33 @@ export function createCompare({ onClose }) {
     const offsetInputs = [];
     const offsetRows = L.flatMap((it, k) => {
       if (!k || !it.video) return [];
-      const input = offsetInputs[k] = h('input', { type: 'number', step: .05, value: 0, class: 'cmpv-num', 'aria-label': 'Desfase de ' + letter(k) + ' en segundos', onchange: () => { touched.add(k); player.setOffset(k, +input.value || 0); remember(k, +input.value || 0, true); } });
-      const nudge = dir => btn((dir > 0 ? '+' : '−') + '1 cuadro', () => { touched.add(k); input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1000) / 1000; player.setOffset(k, +input.value); remember(k, +input.value, true); });
+      const input = offsetInputs[k] = h('input', { type: 'number', step: .05, value: 0, class: 'cmpv-num', 'aria-label': 'Desfase de ' + letter(k) + ' en segundos', onchange: () => {
+        /* en segundos; más allá de la duración no queda nada que comparar y parecía que «no hacía nada» */
+        const typed = +input.value || 0, low = Math.ceil(1 - L[0].duration), high = Math.floor(it.duration - 1);
+        const value = Math.min(high, Math.max(low, typed));
+        if (value !== typed) { input.value = value; say(`El desfase va en segundos y aquí solo puede ir de ${low} a ${high}.`); }
+        touched.add(k); player.setOffset(k, value); remember(k, value, true);
+      } });
+      const nudge = dir => hold((dir > 0 ? '+' : '−') + '1 cuadro', () => { touched.add(k); input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1000) / 1000; player.setOffset(k, +input.value); remember(k, +input.value, true); });
       return [h('div', { class: 'cmpv-offset' }, h('span', { text: `Desfase ${letter(k)} (s)` }), nudge(-1), input, nudge(1), btn('Alinear solo', () => autoAlign(k, true)), btn('Buscar parte repetida', () => findPart(k)))];
     });
     const offsets = h('div', { class: 'cmpv-offsets', hidden: true }, offsetRows);
     const offsetBtn = alignable ? btn('Desfase', () => { offsets.hidden = !offsets.hidden; offsetBtn.setAttribute('aria-pressed', String(!offsets.hidden)); }) : null;
 
     const touched = new Set(), weak = new Set();
+    /* mantener pulsado repite, cada vez más rápido */
+    function hold(label, step) {
+      let timer;
+      const stop = () => clearTimeout(timer);
+      const run = wait => { step(); timer = setTimeout(() => s.alive && run(Math.max(30, wait * .85)), wait); };
+      const b = btn(label, () => {});
+      b.onclick = e => { if (!e.detail) step(); };   // teclado
+      b.onpointerdown = e => { if (e.button) return; b.setPointerCapture(e.pointerId); step(); timer = setTimeout(() => run(200), 400); };
+      b.onpointerup = b.onpointercancel = b.onlostpointercapture = stop;
+      b.oncontextmenu = e => e.preventDefault();
+      b.classList.add('cmpv-hold');
+      return b;
+    };
     /* el desfase se guarda: al volver a abrir la pareja no se busca de nuevo */
     const store = () => window.Visor.analysis;
     const key = k => 'moment|' + [L[0], L[k]].map(i => `${i.file.name}|${i.file.size}|${i.file.lastModified}${i.turned ? '|espejo' : ''}`).join('|');
@@ -125,6 +144,12 @@ export function createCompare({ onClose }) {
         if (!r) say(`Buscando el mismo momento de ${name}…`);
         r ||= await sameMoment(L[0], L[k], { force: force && weak.has(k), progress: p => { if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`); } });
         if (!s.alive || (!force && touched.has(k))) return;
+        /* a pedido del usuario se busca en todo el video, no solo donde suele estar */
+        if (force && (!r || r.quality < GOOD)) {
+          const far = await findAnywhere(L[0], L[k], { stopped: () => !s.alive, progress: p => { if (s.alive) say(`No estaba donde suele: buscando en todo ${name}… ${Math.round(p * 100)} %`); } });
+          if (!s.alive) return;
+          if (far && far.quality >= GOOD) r = far;
+        }
         weak.delete(k);
         if (!r || r.quality < GOOD) weak.add(k);
         else if (!saved?.manual || force) remember(k, r.offset, false);

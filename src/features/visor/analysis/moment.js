@@ -1,6 +1,7 @@
 /* «Mismo momento» entre dos videos. El resultado se recuerda mientras la app siga abierta. */
 import { findOffset } from './offset.js';
 import { signatureOf, flip } from './signature.js';
+import { sharedPart } from './overlap.js';
 import { waitFor, seekTo } from './probe.js';
 
 const memo = new WeakMap();   // archivo A -> archivo B -> promesa
@@ -46,6 +47,24 @@ export function sameMoment(a, b, { progress = () => {}, force = false } = {}) {
   }
   job.listeners.add(progress);
   return job.result;
+}
+
+/* Cuando lo rápido no basta: busca en todo el video (también si solo comparten un trozo) y luego afina. */
+export async function findAnywhere(a, b, { progress = () => {}, stopped = () => false } = {}) {
+  const part = await sharedPart(a, b, { stopped, progress: p => progress(p * .8) });
+  if (!part || stopped()) return null;
+  const coarse = part.b - part.a, x = await sampler(a.file);
+  let y, best = null;
+  try {
+    y = await sampler(b.file, !!a.turned !== !!b.turned !== !!part.mirrored);
+    for (const at of [.5, .25, .75]) {
+      const r = await findOffset({ sampleA: x.at, sampleB: y.at, at: part.a + part.length * at, durationA: a.duration, durationB: b.duration,
+        from: coarse - 3, to: coarse + 3, progress: p => progress(.8 + p * .2) });
+      if (!r.error && (!best || r.quality > best.quality)) best = r;
+      if (best?.quality >= .97) break;
+    }
+  } finally { x.free(); y?.free(); }
+  return best && { offset: best.offset, quality: best.quality, mirrored: part.mirrored };
 }
 
 /* adelanta el trabajo de cada grupo de duplicados, de uno en uno y sin competir con otro análisis */
