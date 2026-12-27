@@ -1,6 +1,7 @@
 /* Reproductor sobre lienzo (WebCodecs): sin <video>. El siguiente tramo se decodifica antes de llegar a él,
    venga del mismo archivo o de otro. */
-import { CanvasSink, AudioBufferSink } from 'mediabunny';
+import { CanvasSink, AudioBufferSink, EncodedPacketSink } from 'mediabunny';
+import { createScrubber } from './scrub.js';
 import { paint, outputSize, limitSize } from '../compose/paint.js';
 import { runs, indexAt, startOf, lengthOf } from '../timing/timeline.js';
 
@@ -13,31 +14,29 @@ export function createPlayer(canvas, sources) {
   const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
   const pictures = s => sinkOf(video, s, () => new CanvasSink(s.video, small(s)));
   const sounds = s => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
-  let session = 0, ctx, nodes = new Set(), wanted, busy = false;
+  let session = 0, ctx, nodes = new Set();
 
   function draw(image, { clips, format }, c) {
     const [w, h] = limitSize(outputSize(clips, x => sources.get(x.input), format), PREVIEW);
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
     paint(g, image, c, format);
   }
-  /* mientras se arrastra solo importa la última posición pedida; t es un instante del archivo del segmento i */
-  async function seek(t, state, i) {
-    wanted = [t, state, i];
-    if (busy) return;
-    busy = true;
-    try {
-      while (wanted) {
-        const [at, project, k] = wanted; wanted = null;
-        const clip = project.clips[k], source = sources.get(clip.input);
-        const shot = await pictures(source).getCanvas(source.zero + at);
-        if (shot) draw(shot.canvas, project, clip);
-      }
-    } finally { busy = false; }
+  const scrub = createScrubber(source => {
+    const packets = new EncodedPacketSink(source.video), sink = new CanvasSink(source.video, small(source));   // sin poolSize: los cuadros se guardan
+    return {
+      keyBefore: async t => (await packets.getKeyPacket(t, { verifyKeyPackets: true }) || await packets.getFirstPacket()).timestamp,
+      frames: from => sink.canvases(from),
+    };
+  }, (image, { project, clip }) => draw(image, project, clip));
+  /* t es un instante del archivo del segmento i */
+  function seek(t, project, i) {
+    const clip = project.clips[i], source = sources.get(clip.input);
+    scrub.seek(source, source.zero + t, { project, clip });
   }
-  function stop() { session++; wanted = null; for (const n of nodes) n.stop(); nodes.clear(); }
+  function stop() { session++; for (const n of nodes) n.stop(); nodes.clear(); }
 
   async function play(state, from, onTime, onEnd) {
-    stop();
+    stop(); scrub.stop();
     const me = session, { clips } = state, total = startOf(clips, clips.length);
     ctx ||= new AudioContext(); await ctx.resume();
     const list = runs(clips).filter(r => r.at + lengthOf(r) > from + 1e-3).map(r => {
@@ -85,5 +84,5 @@ export function createPlayer(canvas, sources) {
     while (me === session && clock() < total) await nextPaint();
     if (me === session) { onTime(total); onEnd(); }
   }
-  return { seek, play, stop, close() { stop(); ctx?.close(); } };
+  return { seek, play, stop, busy: scrub.busy, close() { stop(); scrub.stop(); ctx?.close(); } };
 }

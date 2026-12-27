@@ -5,13 +5,15 @@ import * as fmt from '../../../shared/format.js';
 import { background } from '../../../shared/background.js';
 import { SIDES, LEVELS } from '../export/quality.js';
 
-export function exportScreen(host, { name, plan, run, again }) {
+export function exportScreen(host, { name, blocks, plan, run, again }) {
   const stop = new AbortController(), body = h('div', { class: 'ed-out-body' });
   const screen = h('section', { class: 'ed-out', 'aria-label': 'Exportar video' }, body);
   let url, task;
+  const links = [];
   host.append(screen);
   const close = window.Visor.router.openLayer(() => {
     stop.abort(); task?.done(); screen.remove();
+    links.forEach(u => URL.revokeObjectURL(u));
     if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
   });
   const button = (text, onclick, kind = '') => h('button', { type: 'button', class: kind, onclick }, text);
@@ -20,6 +22,7 @@ export function exportScreen(host, { name, plan, run, again }) {
   function choose() {
     let quality = { side: 0, level: 1 };
     try { quality = { ...quality, ...JSON.parse(localStorage.getItem('adentro.calidad')) }; } catch {}
+    quality.apart = false;
     const summary = h('p', { role: 'status' });
     const chips = (title, key, list) => {
       const row = h('div', { class: 'ed-chips', role: 'group', 'aria-label': title });
@@ -28,8 +31,10 @@ export function exportScreen(host, { name, plan, run, again }) {
       draw();
       return [h('h3', {}, title), row];
     };
-    const estimate = () => { const p = plan(quality); summary.textContent = `${p.width} × ${p.height} · unos ${fmt.size(p.bytes)}`; };
-    mount(body, h('h2', {}, 'Exportar video'), chips('Resolución', 'side', SIDES), chips('Calidad', 'level', LEVELS), summary,
+    const estimate = () => { const p = plan(quality); summary.textContent = quality.apart
+      ? `${blocks} videos, cada uno con su proporción y sin bordes negros · unos ${fmt.size(p.bytes)} en total`
+      : `${p.width} × ${p.height} · unos ${fmt.size(p.bytes)}`; };
+    mount(body, h('h2', {}, 'Exportar video'), blocks > 1 && chips('Salida', 'apart', [['Un solo video', false], [`Cada bloque por separado (${blocks})`, true]]), chips('Resolución', 'side', SIDES), chips('Calidad', 'level', LEVELS), summary,
       button('Exportar', () => { try { localStorage.setItem('adentro.calidad', JSON.stringify(quality)); } catch {} start(quality); }, 'main'),
       button('Volver', () => close()));
     estimate();
@@ -51,7 +56,7 @@ export function exportScreen(host, { name, plan, run, again }) {
       if (stop.signal.aborted) return;
       /* en el APK se guarda solo, antes de soltar el servicio: si la persona no está, el video ya quedó */
       let where = made.where || '', failed = '';
-      if (!where && window.AdentroSave) {
+      if (!where && !made.list && window.AdentroSave) {
         task.update('Guardando…');
         try { where = await window.AdentroSave.store(made.blob, name); }
         catch (e) { console.error(e); failed = e.message || String(e); }
@@ -67,7 +72,20 @@ export function exportScreen(host, { name, plan, run, again }) {
     } finally { window.Visor.awake('editor-export', false); }
   }
 
+  function several(made, where) {
+    const urls = (made.list || []).map(m => URL.createObjectURL(m.blob));
+    links.push(...urls);
+    const anchors = urls.map((href, i) => h('a', { href, download: made.list[i].name },
+      `Guardar video ${i + 1} · ${made.list[i].width} × ${made.list[i].height} · ${fmt.size(made.list[i].blob.size)}`));
+    mount(body, h('h2', {}, `¡Listo! ${made.list?.length || made.count} videos`),
+      where && where.split('\n').map(place => h('p', { class: 'ed-saved' }, '✓ Guardado en ' + place)),
+      anchors,
+      h('div', { class: 'ed-out-row' }, button('Seguir editando', () => close()), button('Editar otro video', again)),
+      anchors.length > 0 && h('small', {}, 'Guárdalos antes de cerrar esta pantalla.'));
+  }
+
   function done(made, where, failed) {
+    if (made.list || made.count) return several(made, where);
     url = made.url || URL.createObjectURL(made.blob);
     mount(body, h('h2', {}, '¡Listo!'),
       h('video', { src: url, controls: true, playsInline: true, preload: 'auto' }),

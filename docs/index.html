@@ -43702,6 +43702,108 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
   globalThis[MEDIABUNNY_LOADED_SYMBOL] = true;
 
+  // src/features/editor/preview/scrub.js
+  var AHEAD = 1.5;
+  var MEMORY = 128 << 20;
+  var covers = (f, t) => f.timestamp + f.duration > t + 1e-4;
+  function createScrubber(open2, draw2, memory = MEMORY) {
+    const cache2 = [], readers = /* @__PURE__ */ new Map();
+    let bytes2 = 0, wanted = null, current = null, running3 = false, turn = 0, used = 0;
+    const size2 = (f) => f.canvas.width * f.canvas.height * 4;
+    const find = (source, t) => cache2.find((f) => f.source === source && f.timestamp <= t + 1e-4 && covers(f, t));
+    function keep(source, f) {
+      if (cache2.some((c) => c.source === source && c.timestamp === f.timestamp)) return;
+      cache2.push({ source, canvas: f.canvas, timestamp: f.timestamp, duration: f.duration });
+      bytes2 += size2(f);
+      while (bytes2 > memory && cache2.length > 1) bytes2 -= size2(cache2.shift());
+    }
+    const near = (source, t) => current?.source === source && t >= current.at - 1e-4 && t - current.at < AHEAD;
+    function release() {
+      current?.it.return();
+      current = null;
+    }
+    async function run3() {
+      const me = turn;
+      let shown = null, drawn = 0;
+      const show2 = (frame, meta) => {
+        draw2(frame.canvas, meta);
+        shown = frame.timestamp;
+        drawn = performance.now();
+      };
+      running3 = true;
+      try {
+        while (wanted && me === turn) {
+          const job = wanted, hit = find(job.source, job.t);
+          if (hit) {
+            show2(hit, job.meta);
+            if (wanted === job) wanted = null;
+            continue;
+          }
+          let fresh2 = false;
+          if (!near(job.source, job.t)) {
+            release();
+            const reader = readers.get(job.source) || readers.set(job.source, open2(job.source)).get(job.source);
+            const key = await reader.keyBefore(job.t);
+            if (me !== turn) return;
+            current = { source: job.source, it: reader.frames(key), at: key };
+            fresh2 = true;
+          }
+          for (let target = job; ; ) {
+            const { value, done } = await current.it.next();
+            if (me !== turn) return;
+            if (done) {
+              current = null;
+              const last3 = cache2.reduce((a, f) => f.source === target.source && !(a?.timestamp > f.timestamp) ? f : a, null);
+              if (last3) show2(last3, target.meta);
+              if (wanted === target) wanted = null;
+              break;
+            }
+            keep(target.source, value);
+            current.at = value.timestamp + value.duration;
+            const latest = wanted;
+            if (latest !== target) {
+              if (latest.source === target.source && (near(latest.source, latest.t) && latest.t >= value.timestamp)) target = latest;
+              else {
+                if (fresh2) show2(value, target.meta);
+                break;
+              }
+            }
+            if (covers(value, target.t)) {
+              show2(value, target.meta);
+              if (wanted === target) wanted = null;
+              break;
+            }
+            if ((shown === null || Math.abs(target.t - shown) > 0.5) && (fresh2 || performance.now() - drawn > 60)) show2(value, target.meta);
+            fresh2 = false;
+          }
+        }
+      } catch (e) {
+        console.error(e);
+        release();
+        wanted = null;
+      } finally {
+        if (me === turn) running3 = false;
+      }
+    }
+    return {
+      seek(source, t, meta) {
+        used = performance.now();
+        wanted = { source, t, meta };
+        if (!running3) run3();
+      },
+      busy: () => running3 || performance.now() - used < 400,
+      /* antes de reproducir: suelta el decodificador y la memoria */
+      stop() {
+        turn++;
+        running3 = false;
+        wanted = null;
+        release();
+        cache2.length = 0;
+        bytes2 = 0;
+      }
+    };
+  }
+
   // src/features/editor/compose/paint.js
   var even = (n2) => Math.max(2, 2 * Math.round(n2 / 2));
   var turned = (size2, c) => c.turn % 2 ? [size2.height, size2.width] : [size2.width, size2.height];
@@ -43745,36 +43847,31 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
     const pictures2 = (s) => sinkOf(video, s, () => new CanvasSink(s.video, small(s)));
     const sounds = (s) => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
-    let session = 0, ctx, nodes = /* @__PURE__ */ new Set(), wanted, busy = false;
+    let session = 0, ctx, nodes = /* @__PURE__ */ new Set();
     function draw2(image, { clips, format }, c) {
       const [w, h2] = limitSize(outputSize(clips, (x) => sources.get(x.input), format), PREVIEW);
       if (canvas2.width !== w || canvas2.height !== h2) Object.assign(canvas2, { width: w, height: h2 });
       paint(g, image, c, format);
     }
-    async function seek2(t, state2, i) {
-      wanted = [t, state2, i];
-      if (busy) return;
-      busy = true;
-      try {
-        while (wanted) {
-          const [at2, project, k] = wanted;
-          wanted = null;
-          const clip = project.clips[k], source = sources.get(clip.input);
-          const shot = await pictures2(source).getCanvas(source.zero + at2);
-          if (shot) draw2(shot.canvas, project, clip);
-        }
-      } finally {
-        busy = false;
-      }
+    const scrub = createScrubber((source) => {
+      const packets = new EncodedPacketSink(source.video), sink = new CanvasSink(source.video, small(source));
+      return {
+        keyBefore: async (t) => (await packets.getKeyPacket(t, { verifyKeyPackets: true }) || await packets.getFirstPacket()).timestamp,
+        frames: (from) => sink.canvases(from)
+      };
+    }, (image, { project, clip }) => draw2(image, project, clip));
+    function seek2(t, project, i) {
+      const clip = project.clips[i], source = sources.get(clip.input);
+      scrub.seek(source, source.zero + t, { project, clip });
     }
     function stop2() {
       session++;
-      wanted = null;
       for (const n2 of nodes) n2.stop();
       nodes.clear();
     }
     async function play(state2, from, onTime, onEnd) {
       stop2();
+      scrub.stop();
       const me = session, { clips } = state2, total = startOf(clips, clips.length);
       ctx ||= new AudioContext();
       await ctx.resume();
@@ -43834,8 +43931,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         onEnd();
       }
     }
-    return { seek: seek2, play, stop: stop2, close() {
+    return { seek: seek2, play, stop: stop2, busy: scrub.busy, close() {
       stop2();
+      scrub.stop();
       ctx?.close();
     } };
   }
@@ -44044,6 +44142,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const same = files.filter((f) => f.size === ref.size);
     return same.find((f) => f.name === ref.name && f.lastModified === ref.mtime) || same.find((f) => f.name === ref.name) || same.find((f) => f.lastModified === ref.mtime) || null;
   }
+  var apart = (clips, name) => clips.map((clip, i) => ({
+    name: name.replace(/\.[^.]+$/, "") + `-bloque-${i + 1}.mp4`,
+    clips: [clip],
+    format: { ratio: 0, fill: true }
+  }));
   function save(state2, refs) {
     const used = new Set(state2.clips.map((c) => c.input));
     return { v: 2, sources: refs.filter((r) => used.has(r.id)), format: state2.format, clips: state2.clips };
@@ -44446,15 +44549,17 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
 
   // src/features/editor/ui/export-screen.js
-  function exportScreen(host, { name, plan, run: run3, again: again2 }) {
+  function exportScreen(host, { name, blocks, plan, run: run3, again: again2 }) {
     const stop2 = new AbortController(), body = h("div", { class: "ed-out-body" });
     const screen = h("section", { class: "ed-out", "aria-label": "Exportar video" }, body);
     let url2, task;
+    const links = [];
     host.append(screen);
     const close = window.Visor.router.openLayer(() => {
       stop2.abort();
       task?.done();
       screen.remove();
+      links.forEach((u) => URL.revokeObjectURL(u));
       if (url2?.startsWith("blob:")) URL.revokeObjectURL(url2);
     });
     const button = (text, onclick, kind = "") => h("button", { type: "button", class: kind, onclick }, text);
@@ -44464,6 +44569,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         quality2 = { ...quality2, ...JSON.parse(localStorage.getItem("adentro.calidad")) };
       } catch {
       }
+      quality2.apart = false;
       const summary = h("p", { role: "status" });
       const chips = (title, key, list) => {
         const row2 = h("div", { class: "ed-chips", role: "group", "aria-label": title });
@@ -44481,11 +44587,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       };
       const estimate = () => {
         const p = plan(quality2);
-        summary.textContent = `${p.width} × ${p.height} · unos ${size(p.bytes)}`;
+        summary.textContent = quality2.apart ? `${blocks} videos, cada uno con su proporción y sin bordes negros · unos ${size(p.bytes)} en total` : `${p.width} × ${p.height} · unos ${size(p.bytes)}`;
       };
       mount(
         body,
         h("h2", {}, "Exportar video"),
+        blocks > 1 && chips("Salida", "apart", [["Un solo video", false], [`Cada bloque por separado (${blocks})`, true]]),
         chips("Resolución", "side", SIDES),
         chips("Calidad", "level", LEVELS),
         summary,
@@ -44524,7 +44631,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         });
         if (stop2.signal.aborted) return;
         let where = made.where || "", failed = "";
-        if (!where && window.AdentroSave) {
+        if (!where && !made.list && window.AdentroSave) {
           task.update("Guardando…");
           try {
             where = await window.AdentroSave.store(made.blob, name);
@@ -44545,7 +44652,25 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         window.Visor.awake("editor-export", false);
       }
     }
+    function several(made, where) {
+      const urls = (made.list || []).map((m) => URL.createObjectURL(m.blob));
+      links.push(...urls);
+      const anchors = urls.map((href, i) => h(
+        "a",
+        { href, download: made.list[i].name },
+        `Guardar video ${i + 1} · ${made.list[i].width} × ${made.list[i].height} · ${size(made.list[i].blob.size)}`
+      ));
+      mount(
+        body,
+        h("h2", {}, `¡Listo! ${made.list?.length || made.count} videos`),
+        where && where.split("\n").map((place) => h("p", { class: "ed-saved" }, "✓ Guardado en " + place)),
+        anchors,
+        h("div", { class: "ed-out-row" }, button("Seguir editando", () => close()), button("Editar otro video", again2)),
+        anchors.length > 0 && h("small", {}, "Guárdalos antes de cerrar esta pantalla.")
+      );
+    }
     function done(made, where, failed) {
+      if (made.list || made.count) return several(made, where);
       url2 = made.url || URL.createObjectURL(made.blob);
       mount(
         body,
@@ -44614,7 +44739,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       signal.removeEventListener("abort", cancel);
     }
   }
-  async function renderNative(sources, { clips, format }, name, options) {
+  async function renderNative(sources, { clips, format }, name, { parts, ...options }) {
     await prepare();
     const uris = /* @__PURE__ */ new Map(), used = [...new Set(clips.map((c) => c.input))];
     const total = used.reduce((sum, id) => sum + sources.get(id).file.size, 0);
@@ -44625,15 +44750,20 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         options.phase("Preparando los videos");
         options.progress(done / total);
       }));
-    const { width, height, videoBitrate } = exportPlan(sources, { clips, format }, options.quality);
-    return follow({
-      name,
-      width,
-      height,
-      videoBitrate,
-      fill: !!format.fill,
-      clips: clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null }))
-    }, options);
+    const job = (part) => {
+      const { width, height, videoBitrate } = exportPlan(sources, part, options.quality);
+      return {
+        name: part.name,
+        width,
+        height,
+        videoBitrate,
+        fill: !!part.format.fill,
+        clips: part.clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null }))
+      };
+    };
+    if (!parts) return follow(job({ name, clips, format }), options);
+    const made = await follow({ parts: parts.map(job) }, options);
+    return { ...made, url: "", count: parts.length };
   }
   async function transcode(file, { name, width = 0, height = 0, videoBitrate = 0, mute = false }, options) {
     await prepare();
@@ -44848,7 +44978,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           source,
           () => !ending.signal.aborted,
           () => tape.view(),
-          () => playing2
+          () => playing2 || player.busy()
         )).catch((e) => console.error(e));
       };
       open2();
@@ -45081,10 +45211,22 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         const project = history.now, used = new Set(project.clips.map((c) => c.input));
         const files2 = new Map([...sources].map(([id, s]) => [id, s.file]));
         const name = first2.name.replace(/\.[^.]+$/, "") + (used.size > 1 ? "-unido.mp4" : "-cortado.mp4");
+        const parts = apart(project.clips, first2.name);
+        const web = (p, options) => renderClips(files2, p, { ...options, plan: exportPlan(sources, p, options.quality) });
+        const webApart = async (options) => {
+          const list2 = [];
+          for (const [i, part] of parts.entries()) {
+            options.phase(`Exportando video ${i + 1} de ${parts.length}`);
+            const made = await web(part, { ...options, progress: (p) => options.progress((i + p) / parts.length) });
+            list2.push({ ...made, name: part.name });
+          }
+          return { list: list2 };
+        };
         exportScreen(dialog2, {
           name,
-          plan: (quality2) => exportPlan(sources, project, quality2),
-          run: (options) => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files2, project, { ...options, plan: exportPlan(sources, project, options.quality) }),
+          blocks: parts.length,
+          plan: (quality2) => quality2.apart ? { bytes: parts.reduce((t, p) => t + exportPlan(sources, p, quality2).bytes, 0) } : exportPlan(sources, project, quality2),
+          run: (options) => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, { ...options, parts: options.quality.apart ? parts : null }) : options.quality.apart ? webApart(options) : web(project, options),
           again: async () => {
             const chosen = await pickVideos();
             if (!chosen.length || ending.signal.aborted) return;
@@ -48237,7 +48379,7 @@ ${failed.join("\n")}` : ""));
   // src/features/visor/compare/sync-math.js
   var timelineEnd = (items, offsets) => Math.max(0, ...items.map((it, k) => it.timed ? it.duration - offsets[k] : 0));
   var localTime = (it, offset, t) => Math.max(0, Math.min(t + offset, it.duration - 0.05));
-  var covers = (it, offset, t) => it.timed && t + offset >= 0 && t + offset < it.duration - 0.05;
+  var covers2 = (it, offset, t) => it.timed && t + offset >= 0 && t + offset < it.duration - 0.05;
   function correction(drift) {
     if (Math.abs(drift) > 0.3) return { seek: true, rate: 1 };
     if (Math.abs(drift) > 0.04) return { seek: false, rate: drift > 0 ? 0.94 : 1.06 };
@@ -48581,7 +48723,7 @@ ${failed.join("\n")}` : ""));
     }
     function loop(now) {
       if (!playing2) return;
-      const active = videos().filter(([it, v, k]) => !v.error && covers(it, offsets[k], t));
+      const active = videos().filter(([it, v, k]) => !v.error && covers2(it, offsets[k], t));
       const busy = ([, v]) => v.seeking || v.readyState < 3;
       waited = active.some(busy) ? waited || now : 0;
       if (waited && now - waited < 5e3) {
@@ -48590,12 +48732,12 @@ ${failed.join("\n")}` : ""));
         frame = requestAnimationFrame(loop);
         return;
       }
-      const lead2 = audible >= 0 && covers(items[audible], offsets[audible], t) ? audible : items.findIndex((it, k) => covers(it, offsets[k], t));
+      const lead2 = audible >= 0 && covers2(items[audible], offsets[audible], t) ? audible : items.findIndex((it, k) => covers2(it, offsets[k], t));
       const master = lead2 >= 0 && !media[lead2].paused && !media[lead2].seeking ? lead2 : -1;
       t = master >= 0 ? media[master].currentTime - offsets[master] : t + (now - previous) / 1e3;
       previous = now;
       for (const [it, v, k] of videos()) {
-        if (!covers(it, offsets[k], t)) {
+        if (!covers2(it, offsets[k], t)) {
           if (!v.paused) v.pause();
           continue;
         }
@@ -48642,7 +48784,7 @@ ${failed.join("\n")}` : ""));
       playing2 = true;
       previous = performance.now();
       for (const [it, v, k] of videos()) v.currentTime = localTime(it, offsets[k], t);
-      for (const [it, v, k] of videos()) if (covers(it, offsets[k], t)) v.play().catch(() => {
+      for (const [it, v, k] of videos()) if (covers2(it, offsets[k], t)) v.play().catch(() => {
       });
       frame = requestAnimationFrame(loop);
       onTick();

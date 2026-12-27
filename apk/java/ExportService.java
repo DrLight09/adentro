@@ -38,6 +38,10 @@ public class ExportService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Transformer transformer;
     private JSONObject job;
+    /* un video por bloque: cola de trabajos que se hacen uno tras otro, sin depender de la página */
+    private JSONArray parts;
+    private int part;
+    private final List<String> saved = new ArrayList<>();
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -53,7 +57,16 @@ public class ExportService extends Service {
         Notification first = note("Exportando tu video", "0 %", 0);
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else startForeground(ID, first);
-        try { start(new JSONObject(intent.getStringExtra("job"))); }
+        try {
+            JSONObject all = new JSONObject(intent.getStringExtra("job"));
+            parts = all.optJSONArray("parts");
+            if (parts == null) parts = new JSONArray().put(all);
+            else for (int i = 0; i < parts.length(); i++)
+                parts.getJSONObject(i).put("tree", all.optString("tree")).put("folder", all.optString("folder"));
+            part = 0;
+            saved.clear();
+            start(parts.getJSONObject(0));
+        }
         catch (Exception e) { fail(e); }
         return START_NOT_STICKY;
     }
@@ -111,6 +124,7 @@ public class ExportService extends Service {
                 @Override public void onError(Composition c, ExportResult r, ExportException e) { fail(e); }
             }).build();
         transformer.start(composition, output);
+        main.removeCallbacksAndMessages(null);
         tick();
     }
 
@@ -119,7 +133,7 @@ public class ExportService extends Service {
             if (!"running".equals(state)) return;
             ProgressHolder holder = new ProgressHolder();
             if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                progress = holder.progress;
+                progress = (part * 100 + holder.progress) / parts.length();
                 getSystemService(NotificationManager.class).notify(ID, note("Exportando tu video", progress + " %", progress));
             }
             tick();
@@ -150,9 +164,22 @@ public class ExportService extends Service {
                 byte[] buffer = new byte[1 << 20];
                 for (int n; (n = in.read(buffer)) > 0; ) target.write(buffer, 0, n);
             }
-            where = place;
-            main.post(() -> { tell("Tu video está listo", "Guardado en " + where); finish("done"); });
+            main.post(() -> next(place));
         } catch (Exception e) { main.post(() -> fail(e)); }
+    }
+
+    private void next(String place) {
+        if (!"running".equals(state)) return;   // cancelado mientras se guardaba
+        saved.add(place);
+        if (++part < parts.length()) {
+            try { start(parts.getJSONObject(part)); }
+            catch (Exception e) { fail(e); }
+            return;
+        }
+        where = String.join("\n", saved);
+        tell(saved.size() > 1 ? "Tus " + saved.size() + " videos están listos" : "Tu video está listo",
+            saved.size() > 1 ? "Ya están guardados." : "Guardado en " + where);
+        finish("done");
     }
 
     private void fail(Exception e) {
@@ -160,6 +187,8 @@ public class ExportService extends Service {
         Throwable root = e;
         while (root.getCause() != null) root = root.getCause();
         error = e.getMessage() + (root == e ? "" : " · " + root.getMessage());
+        if (parts != null && parts.length() > 1)
+            error = "Video " + (part + 1) + " de " + parts.length() + ": " + error + (saved.isEmpty() ? "" : " · Ya quedaron guardados " + saved.size() + ".");
         tell("No se pudo exportar", "Abre la app para ver qué pasó.");
         finish("error");
     }

@@ -3,6 +3,16 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: fluidez al mover la barra (27 dic, lo más nuevo)
+- `preview/scrub.js`: el decodificador queda abierto y los cuadros ya vistos se guardan (128 MB). Antes cada movimiento decodificaba desde el fotograma clave.
+- Límite: retroceder más allá de lo guardado (unos 2 s) vuelve a decodificar desde el fotograma clave. Si aún pesa en el teléfono: copia ligera de vista previa o decodificación nativa.
+- **Sin probar en el APK.**
+
+## LEER PRIMERO: exportar cada bloque por separado (27 dic, lo más nuevo)
+- En «Exportar», con 2 o más bloques: «Cada bloque por separado». Un MP4 por bloque (`-bloque-N`), con su proporción tras giro y recorte, sin bordes negros; ignora el «Formato» del montaje (`apart` en `project/project.js`).
+- APK: `ExportService` hace la cola solo y guarda cada uno; en este modo no hay vista previa ni «Compartir». Web: enlaces para guardar cada uno.
+- **Java sin compilar y sin probar en el teléfono.**
+
 ## LEER PRIMERO: estado al 27 dic (manda sobre lo de abajo)
 **Criterio del usuario:** siempre la mejor solución de raíz. Orden para lo nativo: selector, análisis de duplicados, comprimir/convertir/combinar, compartir.
 

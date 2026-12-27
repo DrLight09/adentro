@@ -12,6 +12,12 @@ export function findFile(ref, files) {
     || same.find(f => f.name === ref.name) || same.find(f => f.lastModified === ref.mtime) || null;
 }
 
+/* Un video por bloque: cada uno conserva su propia proporción (ya girado y recortado), sin bordes negros.
+   fill cubre el píxel que puede sobrar al redondear a medidas pares. */
+export const apart = (clips, name) => clips.map((clip, i) => ({
+  name: name.replace(/\.[^.]+$/, '') + `-bloque-${i + 1}.mp4`, clips: [clip], format: { ratio: 0, fill: true },
+}));
+
 /* solo se guardan las fuentes que algún segmento usa */
 export function save(state, refs) {
   const used = new Set(state.clips.map(c => c.input));

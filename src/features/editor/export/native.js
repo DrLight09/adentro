@@ -49,7 +49,7 @@ async function follow(job, { signal, progress, phase }) {
   } finally { signal.removeEventListener('abort', cancel); }
 }
 
-export async function renderNative(sources, { clips, format }, name, options) {
+export async function renderNative(sources, { clips, format }, name, { parts, ...options }) {
   await prepare();
   const uris = new Map(), used = [...new Set(clips.map(c => c.input))];
   const total = used.reduce((sum, id) => sum + sources.get(id).file.size, 0);
@@ -58,9 +58,14 @@ export async function renderNative(sources, { clips, format }, name, options) {
     uris.set(id, await sourceUri(sources.get(id).file, n, options.signal, bytes => {
       done += bytes; options.phase('Preparando los videos'); options.progress(done / total);
     }));
-  const { width, height, videoBitrate } = exportPlan(sources, { clips, format }, options.quality);
-  return follow({ name, width, height, videoBitrate, fill: !!format.fill,
-    clips: clips.map(c => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null })) }, options);
+  const job = part => {
+    const { width, height, videoBitrate } = exportPlan(sources, part, options.quality);
+    return { name: part.name, width, height, videoBitrate, fill: !!part.format.fill,
+      clips: part.clips.map(c => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null })) };
+  };
+  if (!parts) return follow(job({ name, clips, format }), options);
+  const made = await follow({ parts: parts.map(job) }, options);
+  return { ...made, url: '', count: parts.length };
 }
 
 /* Comprimir y convertir: un archivo entero con el codificador del teléfono. Los módulos clásicos lo llaman

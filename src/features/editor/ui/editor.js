@@ -15,6 +15,7 @@ import { cropScreen } from './crop.js';
 import { turned } from '../compose/paint.js';
 import { contentBox, union } from '../project/crop.js';
 import { exportPlan } from '../export/quality.js';
+import { apart } from '../project/project.js';
 import { exportScreen } from './export-screen.js';
 import { renderNative } from '../export/native.js';
 
@@ -334,10 +335,27 @@ async function run(files, montage) {
     const project = history.now, used = new Set(project.clips.map(c => c.input));
     const files = new Map([...sources].map(([id, s]) => [id, s.file]));
     const name = first.name.replace(/\.[^.]+$/, '') + (used.size > 1 ? '-unido.mp4' : '-cortado.mp4');
+    const parts = apart(project.clips, first.name);
+    const web = (p, options) => renderClips(files, p, { ...options, plan: exportPlan(sources, p, options.quality) });
+    /* en la web se codifican uno tras otro; en el APK la cola la lleva el servicio */
+    const webApart = async options => {
+      const list = [];
+      for (const [i, part] of parts.entries()) {
+        options.phase(`Exportando video ${i + 1} de ${parts.length}`);
+        const made = await web(part, { ...options, progress: p => options.progress((i + p) / parts.length) });
+        list.push({ ...made, name: part.name });
+      }
+      return { list };
+    };
     exportScreen(dialog, {
       name,
-      plan: quality => exportPlan(sources, project, quality),
-      run: options => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files, project, { ...options, plan: exportPlan(sources, project, options.quality) }),
+      blocks: parts.length,
+      plan: quality => quality.apart
+        ? { bytes: parts.reduce((t, p) => t + exportPlan(sources, p, quality).bytes, 0) }
+        : exportPlan(sources, project, quality),
+      run: options => window.Capacitor?.isNativePlatform?.()
+        ? renderNative(sources, project, name, { ...options, parts: options.quality.apart ? parts : null })
+        : options.quality.apart ? webApart(options) : web(project, options),
       again: async () => {
         const chosen = await pickVideos();
         if (!chosen.length || ending.signal.aborted) return;
@@ -365,7 +383,7 @@ async function run(files, montage) {
   /* de una en una, para no abrir varios decodificadores a la vez */
   function loadStrip(source) {
     strips = strips.then(() => loadThumbs(source, () => !ending.signal.aborted,
-      () => tape.view(), () => playing)).catch(e => console.error(e));
+      () => tape.view(), () => playing || player.busy())).catch(e => console.error(e));
   }
     new Set(clips().map(sourceOf)).forEach(loadStrip);
   } catch (e) {
