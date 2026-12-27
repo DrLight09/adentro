@@ -3,6 +3,7 @@ import { lostContent, lengthWarning } from './analysis/rank.js';
 /* Biblioteca del visor: analiza las imágenes y videos de «Mis archivos» y recuerda el resultado. */
 import { setRoot } from '../../shared/format.js';
 import { deepMatch } from './analysis/deep.js';
+import { fineMatch } from './analysis/fine.js';
 import { timeLeft } from './analysis/eta.js';
 import { best } from './analysis/rank.js';
 import { needsMoment, prepareMoments } from './analysis/moment.js';
@@ -58,7 +59,7 @@ export const stopWork = () => { stop = true; state.halted = true; };   // lo det
 const stopped = () => stop;
 const mediaEntries = () => V.workspace.entries.filter(e => isMediaFile(e.file));
 /* sin la ruta: un proyecto recuperado la pierde y el análisis guardado debe seguir sirviendo */
-const RESULTS = `${VERSION}.3`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
+const RESULTS = `${VERSION}.4`;   // formato de los grupos guardados: súbelo si cambia cómo se comparan
 const keyOf = e => `${e.name}|${e.file.size}|${e.file.lastModified}`;
 const persist = () => flag(KEEP) || V.prefs?.get('autoDraft') !== false;   // si se guarda la copia automática, también su análisis
 /* identidad de cada archivo entre sesiones; #n distingue a los que coinciden en todo */
@@ -246,6 +247,7 @@ async function compute(used, snapshot) {
   running = used;
   const groups = await findDuplicates(snapshot, {
     level: LEVELS[used], dismissed, stopped, verify: (a, b, l, s) => deepMatch(a, b, l, s, { pause, store }),
+    confirm: (a, b, l, mirrored) => fineMatch(a, b, l, { mirrored, pause }),
     /* solo se anuncia lo que la persona está esperando y si tarda: un aviso de una fracción de segundo es un parpadeo */
     progress: (exact, i, total) => {
       if (Date.now() - since <= 600) return;

@@ -3,6 +3,33 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: informe de duplicados (27 dic)
+- Cada grupo (no idéntico) tiene «Copiar informe» (`analysis/report.js`). Sin probar en APK.
+- Cuando el usuario pegue un informe de un falso positivo, ajustar `fine-math.js` / `match.js` y añadir esas medidas como caso en `tests/`. Pedirle también informes de pares correctos para no perderlos.
+- Los pares que NO se detectan no tienen informe todavía.
+
+## LEER PRIMERO: duplicados (27 dic, último)
+- Fallo: dos videos 752×848 de 5:58 (113 y 71 MB, SSIM 0,9898, 100 % en Comparar) no salían en ninguna exigencia. Causa en el código: imagen casi quieta → «sin evidencia» salvo peso ±2 %.
+- Arreglo: `match.js` los marca `still` y `fine.js`/`fine-math.js` compara zonas a 128 px y volumen del audio. `RESULTS` .4 recalcula los grupos guardados.
+- **Sin probar en APK ni con sus archivos.** Umbrales (zonas 7/10/14, audio .15) sin calibrar con videos reales.
+- Falta: videos casi quietos recortados (distinta duración, `deep.js` exige cambios de imagen); juego de pruebas con pares reales (iguales y parecidos pero distintos).
+
+## LEER PRIMERO: estado del editor (27 dic, último)
+Manda sobre las secciones antiguas sobre el editor. Pedir el ZIP más reciente.
+
+**Pedido del usuario:** editor de video general (no solo cortes), cambios de raíz y sin parches, diseño de app, .md al día.
+
+**Hecho, nada probado en navegador ni en el APK** (solo `npm test` y compilación)
+- «Editar video»: Cortar, Velocidad (0.5 a 2×, cambia el tono), Formato (original, 9:16, 1:1, 16:9, rellenar), Imagen (girar, voltear), Sonido (silenciar).
+- Vista previa propia en lienzo (`preview/player.js`), sin `<video>`; composición común con la exportación (`compose/paint.js`).
+- Corregido (por confirmar): portada gris, iconos sin imagen en la tira, tirón al pasar un corte, «Mover» cambiaba de bloque.
+
+**Falta, en orden**
+1. Que el usuario pruebe en el APK (fluidez, sonido, exportar).
+2. Unir varios videos (`clips[].input` ya existe; reproductor y exportación leen un solo archivo).
+3. Ajustar posición del encuadre, texto, música.
+4. Escritura por partes al exportar (hoy en memoria); combinado: parche y bordes.
+
 ## LEER ANTES QUE TODO: traspaso del 25 de diciembre de 2026 (último)
 
 **Cómo compilar:** reemplazar el proyecto con el ZIP, `npm install`, `bash subir.sh` (regenera `docs/`, que es lo que empaqueta el APK; el ZIP trae `docs/` sin regenerar).
@@ -289,3 +316,8 @@ El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, lo
 - Zoom con dos dedos; reordenar manteniendo presionado; varios videos en la tira.
 - Copia sin recomprimir y escritura por partes. Vista previa exacta (hoy `<video>`).
 - Después: parche y bordes (etapas 2 y 3).
+
+## 27 dic: editor general (sin probar en APK)
+- «Editar video»: menú por categorías (Cortar, Imagen, Sonido). Girar, voltear y silenciar por segmento.
+- Vista previa propia en lienzo (`editor/preview/player.js`), sin `<video>`; composición común con la exportación (`editor/compose/paint.js`).
+- Falta: velocidad, recorte de encuadre, texto, música, unir varios videos.

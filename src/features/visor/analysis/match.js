@@ -34,14 +34,14 @@ export function align(a, b) {
   return out;
 }
 
-function judge({ pairs, kind, shared, shift }, a, level, twin) {
+function judge({ pairs, kind, shared, shift }, a, level) {
   const need = a.video ? (a.duration <= 20 ? 3 : 4) : 1, threshold = a.video ? level.video : level.image;
   if (pairs.length < need) return null;
   const maxFail = Math.floor(pairs.length * .15);
   if (pairs.reduce((t, [x, y]) => t + colorDistance(x, y), 0) / pairs.length > level.color) return null;
   let fail = 0, sum = 0;
   for (const [x, y] of pairs) { const q = ncc(x, y); sum += q; if (q < threshold && ++fail > maxFail) return null; }
-  if (pairs.length > 2 && !twin) {   // si todos los fotogramas son casi iguales entre sí, no hay evidencia
+  if (pairs.length > 2) {   // si todos los fotogramas son casi iguales entre sí, no hay evidencia
     let diff = 0;
     for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < .97) diff++;
     if (diff < 2) return null;
@@ -56,19 +56,26 @@ export function matchPair(a, b, level = LEVELS.normal) {
   const hit = compare(a, b, rules);
   if (hit) return hit;
   const seen = compare(a, mirror(b), rules);   // en espejo solo si del derecho no coincide
-  return seen && { ...seen, mirrored: true };
+  if (seen) return { ...seen, mirrored: true };
+  const quiet = still(a, b, rules);
+  if (quiet) return quiet;
+  const turned = still(a, mirror(b), rules);
+  return turned && { ...turned, mirrored: true };
 }
 
-const sameFile = (a, b) => Math.abs(a.duration - b.duration) < .2
-  && Math.abs(a.file?.size - b.file?.size) <= .02 * a.file?.size;
+/* Misma duración y todo lo legible coincide, pero la imagen cambia tan poco (o es tan oscura) que la firma no
+   lo demuestra. No se acepta ni se descarta aquí: queda marcado para la prueba fina (fine.js). */
+function still(a, b, level) {
+  if (!a.video || Math.abs(a.duration - b.duration) > .5) return null;
+  const { pairs } = align(a, b)[0];
+  const ok = pairs.every(([x, y]) => ncc(x, y) >= level.video && colorDistance(x, y) <= level.color);
+  return ok ? { still: true, sim: pairs.length ? pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / pairs.length : 1, n: pairs.length } : null;
+}
 
 function compare(a, b, level) {
   let best = null;
   for (const c of align(a, b)) {
-    /* videos quietos (todos los cuadros parecidos): valen si además coinciden duración, peso y cada cuadro casi exacto */
-    const twin = a.video && c.kind === 'mismos instantes' && sameFile(a, b)
-      && c.pairs.every(([x, y]) => ncc(x, y) > .998 && colorDistance(x, y) <= 3);
-    const r = judge(c, a, level, twin);
+    const r = judge(c, a, level);
     if (r && (!best || r.n > best.n || (r.n === best.n && r.sim > best.sim))) best = r;
   }
   return best;

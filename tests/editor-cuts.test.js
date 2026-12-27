@@ -47,3 +47,13 @@ test('posición en la tira', () => {
   assert.deepEqual(locate(two, 99, b), { i: 1, frame: 5 });
   assert.deepEqual(locate(C.move(two, 2, 0), 0, b), { i: 0, frame: 3 });
 });
+
+import { runs, lengthOf } from '../src/features/editor/timing/timeline.js';
+test('velocidad y tramos seguidos', () => {
+  const two = C.split(one, 1, 0.2, b);
+  assert.equal(runs(two).length, 1);
+  const fast = [two[0], { ...two[1], speed: 2 }];
+  assert.equal(runs(fast).length, 2);
+  assert.equal(lengthOf(fast[1]), (0.34 - 0.2) / 2);
+  assert.deepEqual(locate(fast, 0.2 + 0.051, b), { i: 1, frame: 5 });
+});

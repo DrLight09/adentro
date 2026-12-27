@@ -6,10 +6,26 @@ import { best, why, lostContent, lengthWarning } from '../analysis/rank.js';
 import { liveGroups, dupView, groupCount, removeItems, dupLevel, setDupLevel, dismissGroup, dismissedCount, restoreDismissed, computeDuplicates, ORDER, state } from '../library.js';
 
 import { deletable } from './phone.js';
+import { groupReport } from '../analysis/report.js';
 import { sharedAmong } from '../analysis/overlap.js';
 
 const LEVEL_NAMES = [['strict', 'Estricto'], ['normal', 'Normal'], ['loose', 'Flexible']];
 const pathOf = it => it.file.webkitRelativePath || it.file.name;
+
+async function copyReport(group, button) {
+  button.disabled = true; button.textContent = 'Midiendo…';
+  let text;
+  try {
+    text = await groupReport(group, dupView().from);
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Informe copiado';
+  } catch (e) {
+    console.error(e); button.textContent = 'Copiar informe';
+    /* si no deja copiar, se muestra para copiarlo a mano */
+    if (text) await window.Visor.ui.alert(text);
+  }
+  button.disabled = false;
+}
 
 export function createDuplicates({ onOpen, onCompare, onChange }) {
   /* lo marcado se guarda por exigencia: los grupos de una no son los de otra */
@@ -174,7 +190,8 @@ export function createDuplicates({ onOpen, onCompare, onChange }) {
             h('div', { class: 'vz-grouphead' },
               h('h3', { text: group.exact ? 'Idénticos (mismo archivo)' : group.trimmed ? 'Parecidos, distinta duración: revísalos' : `Parecidos ${Math.floor(group.sim * 100)} %: revísalos` }),
               btn('Comparar', () => onCompare(ordered(group), review(groups, at)), 'primary'),
-              group.exact ? null : btn('No son duplicados', () => dismissGroup(group.g))),
+              group.exact ? null : btn('No son duplicados', () => dismissGroup(group.g)),
+              group.exact ? null : btn('Copiar informe', e => copyReport(group, e.currentTarget))),
             h('div', { class: 'vz-cards' }, [...group.g].sort((a, b) => (b === pick) - (a === pick) || order(a, b)).map(i => card(group, i, pick))));
         })];
     },

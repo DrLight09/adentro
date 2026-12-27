@@ -1280,7 +1280,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed button:disabled{opacity:.4}
 .ed header{display:flex;gap:8px;margin:0;padding:8px}
 .ed header button:first-child{margin-right:auto}
-.ed video{flex:1;min-height:0;width:100%}
+.ed-view{flex:1;min-height:0;width:100%;object-fit:contain}
 .ed-time{text-align:center;font-variant-numeric:tabular-nums}
 .ed-bar{display:flex;justify-content:center;gap:8px;padding:0 8px;flex-wrap:wrap}
 .ed-line{position:relative}
@@ -1288,7 +1288,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed-strip{overflow-x:auto;padding:8px 0;scrollbar-width:none;overscroll-behavior-x:contain}
 .ed-track{display:flex;width:max-content;padding:0 50vw}
 .ed-block{position:relative;height:56px;flex:none}
-.ed-block img{position:absolute;top:0;height:100%;object-fit:cover;background:#333;clip-path:inset(0)}
+.ed-block img{position:absolute;top:0;height:100%;object-fit:cover;clip-path:inset(0)}
 .ed-block{overflow:hidden}
 .ed-block::after{content:"";position:absolute;inset:0;border:solid #000;border-width:0 2px;pointer-events:none}
 .ed-block.on::after{border:3px solid #fff;border-width:3px 3px}
@@ -1307,6 +1307,10 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed .ed-tools button:active{background:#2a2a30}
 .ed-tools svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ed-grip{border-radius:4px}
+.ed-block{background:#26262b}
+.ed-block.mute img{opacity:.45}
+.ed .ed-tools button.sel{background:var(--accent);color:var(--on-accent)}
+.ed .ed-tools{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -9598,35 +9602,35 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     encode(input = "") {
       const bytes2 = new Uint8Array(3 * input.length);
-      let n = 0;
+      let n2 = 0;
       for (let i = 0; i < input.length; i++) {
         let c = input.charCodeAt(i);
         if (c < 128) {
-          bytes2[n++] = c;
+          bytes2[n2++] = c;
         } else if (c < 2048) {
-          bytes2[n++] = 192 | c >> 6;
-          bytes2[n++] = 128 | c & 63;
+          bytes2[n2++] = 192 | c >> 6;
+          bytes2[n2++] = 128 | c & 63;
         } else if (c < 55296 || c > 57343) {
-          bytes2[n++] = 224 | c >> 12;
-          bytes2[n++] = 128 | c >> 6 & 63;
-          bytes2[n++] = 128 | c & 63;
+          bytes2[n2++] = 224 | c >> 12;
+          bytes2[n2++] = 128 | c >> 6 & 63;
+          bytes2[n2++] = 128 | c & 63;
         } else {
           const next = i + 1 < input.length ? input.charCodeAt(i + 1) : 0;
           if (c < 56320 && next >= 56320 && next <= 57343) {
             c = 65536 + (c - 55296 << 10) + (next - 56320);
             i++;
-            bytes2[n++] = 240 | c >> 18;
-            bytes2[n++] = 128 | c >> 12 & 63;
-            bytes2[n++] = 128 | c >> 6 & 63;
-            bytes2[n++] = 128 | c & 63;
+            bytes2[n2++] = 240 | c >> 18;
+            bytes2[n2++] = 128 | c >> 12 & 63;
+            bytes2[n2++] = 128 | c >> 6 & 63;
+            bytes2[n2++] = 128 | c & 63;
           } else {
-            bytes2[n++] = 239;
-            bytes2[n++] = 191;
-            bytes2[n++] = 189;
+            bytes2[n2++] = 239;
+            bytes2[n2++] = 191;
+            bytes2[n2++] = 189;
           }
         }
       }
-      return bytes2.slice(0, n);
+      return bytes2.slice(0, n2);
     }
   })();
   var TextDecoder = /* @__PURE__ */ (() => typeof globalThis.TextDecoder !== "undefined" ? globalThis.TextDecoder : class TextDecoder {
@@ -10620,18 +10624,18 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       this.pos++;
       return bit;
     }
-    readBits(n) {
-      if (n === 1) {
+    readBits(n2) {
+      if (n2 === 1) {
         return this.readBit();
       }
       let result = 0;
-      for (let i = 0; i < n; i++) {
+      for (let i = 0; i < n2; i++) {
         result = 2 * result + this.readBit();
       }
       return result;
     }
-    writeBits(n, value) {
-      const end = this.pos + n;
+    writeBits(n2, value) {
+      const end = this.pos + n2;
       for (let i = this.pos; i < end; i++) {
         const byteIndex = Math.floor(i / 8);
         let byte = this.bytes[byteIndex];
@@ -10643,12 +10647,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       }
       this.pos = end;
     }
-    copyBits(n, other) {
+    copyBits(n2, other) {
       let i = 0;
-      for (i; i < n - 7; i += 8) {
+      for (i; i < n2 - 7; i += 8) {
         this.writeBits(8, other.readBits(8));
       }
-      const leftover = n - i;
+      const leftover = n2 - i;
       if (leftover > 0) {
         this.writeBits(leftover, other.readBits(leftover));
       }
@@ -10662,8 +10666,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       this.pos += 8;
       return byte;
     }
-    skipBits(n) {
-      this.pos += n;
+    skipBits(n2) {
+      this.pos += n2;
     }
     getBitsLeft() {
       return this.bytes.length * 8 - this.pos;
@@ -12732,9 +12736,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           if (decoderModelInfoPresentFlag) {
             const decoderModelPresentForThisOp = bitstream.readBits(1);
             if (decoderModelPresentForThisOp) {
-              const n = bufferDelayLengthMinus1 + 1;
-              bitstream.skipBits(n);
-              bitstream.skipBits(n);
+              const n3 = bufferDelayLengthMinus1 + 1;
+              bitstream.skipBits(n3);
+              bitstream.skipBits(n3);
               bitstream.skipBits(1);
             }
           }
@@ -13194,14 +13198,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           let shownFrameCount = 0;
           let frameStart = 0;
           for (let i = 0; i < frameCount; i++) {
-            let frameSize = 0;
+            let frameSize2 = 0;
             for (let j = 0; j < frameSizeLength; j++) {
-              frameSize += packetData[indexStart + 1 + i * frameSizeLength + j] * 2 ** (8 * j);
+              frameSize2 += packetData[indexStart + 1 + i * frameSizeLength + j] * 2 ** (8 * j);
             }
-            if (isShown(packetData.subarray(frameStart, frameStart + frameSize))) {
+            if (isShown(packetData.subarray(frameStart, frameStart + frameSize2))) {
               shownFrameCount++;
             }
-            frameStart += frameSize;
+            frameStart += frameSize2;
           }
           return shownFrameCount;
         }
@@ -13920,8 +13924,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (npcmblocks % DTS_SUBBAND_SAMPLES !== 0) {
       return null;
     }
-    const frameSize = bitstream.readBits(14) + 1;
-    if (frameSize < 96) {
+    const frameSize2 = bitstream.readBits(14) + 1;
+    if (frameSize2 < 96) {
       return null;
     }
     const amode = bitstream.readBits(6);
@@ -13955,7 +13959,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     const lfePresent = lff !== 0;
     return {
-      frameSize,
+      frameSize: frameSize2,
       sampleRate,
       numberOfChannels: DTS_AMODE_CHANNEL_COUNTS[amode] + (lfePresent ? 1 : 0),
       sampleCount: npcmblocks * DTS_PCM_BLOCK_SAMPLES,
@@ -13982,8 +13986,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const headerSizeBits = 8 + 4 * wideHeader;
     const frameSizeBits = 16 + 4 * wideHeader;
     bitstream.skipBits(headerSizeBits);
-    const frameSize = bitstream.readBits(frameSizeBits) + 1;
-    const incomplete = { frameSize, asset: null };
+    const frameSize2 = bitstream.readBits(frameSizeBits) + 1;
+    const incomplete = { frameSize: frameSize2, asset: null };
     if (!bitstream.readBits(1)) {
       return incomplete;
     }
@@ -14041,7 +14045,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       return incomplete;
     }
     return {
-      frameSize,
+      frameSize: frameSize2,
       asset: {
         sampleRate,
         numberOfChannels,
@@ -21904,13 +21908,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
             {
               let totalUsedSize = 0;
               for (let i = 0; i < frameCount - 1; i++) {
-                let frameSize = 0;
+                let frameSize2 = 0;
                 while (slice.bufferPos < slice.length) {
                   const value = readU8(slice);
-                  frameSize += value;
+                  frameSize2 += value;
                   if (value < 255) {
-                    frameSizes.push(frameSize);
-                    totalUsedSize += frameSize;
+                    frameSizes.push(frameSize2);
+                    totalUsedSize += frameSize2;
                     break;
                   }
                 }
@@ -21922,9 +21926,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           case BlockLacing.FixedSize:
             {
               const totalDataSize = slice.length - 1;
-              const frameSize = Math.floor(totalDataSize / frameCount);
+              const frameSize2 = Math.floor(totalDataSize / frameCount);
               for (let i = 0; i < frameCount; i++) {
-                frameSizes.push(frameSize);
+                frameSizes.push(frameSize2);
               }
             }
             ;
@@ -21968,8 +21972,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         }
         const blockDuration = originalBlock.duration || Math.round(frameCount * (track.defaultDuration ?? 0));
         for (let i = 0; i < frameCount; i++) {
-          const frameSize = frameSizes[i];
-          const frameData = readBytes(slice, frameSize);
+          const frameSize2 = frameSizes[i];
+          const frameData = readBytes(slice, frameSize2);
           const frameStart = Math.floor(blockDuration * i / frameCount);
           const frameEnd = Math.floor(blockDuration * (i + 1) / frameCount);
           expandedBlocks.push({
@@ -25024,12 +25028,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   var OGGS = 1399285583;
   var OGG_CRC_POLYNOMIAL = 79764919;
   var OGG_CRC_TABLE = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let crc = n << 24;
+  for (let n2 = 0; n2 < 256; n2++) {
+    let crc = n2 << 24;
     for (let k = 0; k < 8; k++) {
       crc = crc & 2147483648 ? crc << 1 ^ OGG_CRC_POLYNOMIAL : crc << 1;
     }
-    OGG_CRC_TABLE[n] = crc >>> 0 & 4294967295;
+    OGG_CRC_TABLE[n2] = crc >>> 0 & 4294967295;
   }
   var extractSampleMetadata = (data, codecInfo, vorbisLastBlocksize) => {
     let durationInSamples = 0;
@@ -28650,8 +28654,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       assert(pos >= this.scratchStartPos);
       this.currentPos = pos;
     }
-    skip(n) {
-      this.seekTo(this.currentPos + n);
+    skip(n2) {
+      this.seekTo(this.currentPos + n2);
     }
     async markNextPacket() {
       assert(!this.suppliedPacket);
@@ -28860,10 +28864,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 this.seekTo(possibleSyncPos + 1);
                 continue;
               }
-              const frameSize = AC3_FRAME_SIZES[3 * frmsizecod + fscod];
-              assert(frameSize !== void 0);
+              const frameSize2 = AC3_FRAME_SIZES[3 * frmsizecod + fscod];
+              assert(frameSize2 !== void 0);
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize);
+              remaining2 = this.ensureBuffered(frameSize2);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const duration2 = AC3_SAMPLES_PER_FRAME * MPEG_TS_TIMESCALE / elementaryStream.info.sampleRate;
@@ -28886,28 +28890,28 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 continue;
               }
               const frmsiz = (headerBytes[2] & 7) << 8 | headerBytes[3];
-              let frameSize = (frmsiz + 1) * 2;
+              let frameSize2 = (frmsiz + 1) * 2;
               const fscod = headerBytes[4] >> 6;
               const numblkscod = fscod === 3 ? 3 : headerBytes[4] >> 4 & 3;
               const numblks = EAC3_NUMBLKS_TABLE[numblkscod];
               while (true) {
                 this.seekTo(possibleSyncPos);
-                const neededBytes = frameSize + 4;
+                const neededBytes = frameSize2 + 4;
                 let remaining3 = this.ensureBuffered(neededBytes);
                 if (isThenable(remaining3))
                   remaining3 = await remaining3;
                 if (remaining3 < neededBytes) {
                   break;
                 }
-                this.seekTo(possibleSyncPos + frameSize);
+                this.seekTo(possibleSyncPos + frameSize2);
                 const nextHeaderBytes = this.readBytes(4);
                 if (nextHeaderBytes[0] !== 11 || nextHeaderBytes[1] !== 119 || nextHeaderBytes[2] >> 6 !== 1) {
                   break;
                 }
-                frameSize += 2 * (((nextHeaderBytes[2] & 7) << 8 | nextHeaderBytes[3]) + 1);
+                frameSize2 += 2 * (((nextHeaderBytes[2] & 7) << 8 | nextHeaderBytes[3]) + 1);
               }
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize);
+              remaining2 = this.ensureBuffered(frameSize2);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const samplesPerFrame = numblks * 256;
@@ -28940,7 +28944,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                   remaining3 = await remaining3;
                 leadingExss = parseDtsExssHeader(this.readBytes(remaining3)) ?? leadingExss;
               }
-              let frameSize = core ? core.frameSize : leadingExss.frameSize;
+              let frameSize2 = core ? core.frameSize : leadingExss.frameSize;
               if (core) {
                 let nextSubstreamPos = Math.ceil(core.frameSize / 4) * 4;
                 while (true) {
@@ -28958,7 +28962,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                     break;
                   }
                   nextSubstreamPos += exss.frameSize;
-                  frameSize = nextSubstreamPos;
+                  frameSize2 = nextSubstreamPos;
                 }
               }
               const sampleCount = core?.sampleCount ?? leadingExss.asset?.sampleCount;
@@ -28967,7 +28971,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
                 continue;
               }
               this.seekTo(possibleSyncPos);
-              remaining2 = this.ensureBuffered(frameSize);
+              remaining2 = this.ensureBuffered(frameSize2);
               if (isThenable(remaining2))
                 remaining2 = await remaining2;
               const duration2 = sampleCount * MPEG_TS_TIMESCALE / elementaryStream.info.sampleRate;
@@ -35289,13 +35293,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         ticks[i] = Math.round(timestamps[i] * timeResolution);
       }
       ticks.sort();
-      let n = 1;
+      let n2 = 1;
       for (let i = 1; i < ticks.length; i++) {
-        if (ticks[i] !== ticks[n - 1]) {
-          ticks[n++] = ticks[i];
+        if (ticks[i] !== ticks[n2 - 1]) {
+          ticks[n2++] = ticks[i];
         }
       }
-      if (n < 2) {
+      if (n2 < 2) {
         return {
           underlyingFrameRate: null,
           bestGuessFrameRate: timeResolution,
@@ -35307,7 +35311,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           probedPacketCount
         };
       }
-      const activeTicks = ticks.subarray(0, n);
+      const activeTicks = ticks.subarray(0, n2);
       const underlyingFrameRate = findUnderlyingFrameRate(activeTicks, timeResolution);
       const unitRate = underlyingFrameRate ?? timeResolution;
       const ticksPerFrame = underlyingFrameRate !== null ? timeResolution / underlyingFrameRate : null;
@@ -35315,7 +35319,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       let minDifference = Infinity;
       let maxDifference = -Infinity;
       let totalDifference = 0;
-      for (let i = 1; i < n; i++) {
+      for (let i = 1; i < n2; i++) {
         const tickDifference = activeTicks[i] - activeTicks[i - 1];
         const difference = ticksPerFrame !== null ? Math.max(1, Math.round(tickDifference / ticksPerFrame)) : tickDifference;
         histogram.set(difference, (histogram.get(difference) ?? 0) + 1);
@@ -35323,7 +35327,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         maxDifference = Math.max(maxDifference, difference);
         totalDifference += difference;
       }
-      const differenceCount = n - 1;
+      const differenceCount = n2 - 1;
       const sortedDifferences = [...histogram.keys()].sort((a, b) => a - b);
       const middleA = differenceCount - 1 >> 1;
       const middleB = differenceCount >> 1;
@@ -37505,34 +37509,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const alphaFrame = new VideoFrame(alphaBuffer, alphaInit);
       return { colorFrame, alphaFrame };
     };
-  };
-  var VideoSampleSource = class extends VideoSource {
-    /**
-     * Creates a new {@link VideoSampleSource} whose samples are encoded according to the specified
-     * {@link VideoEncodingConfig}.
-     */
-    constructor(encodingConfig) {
-      validateVideoEncodingConfig(encodingConfig);
-      super(encodingConfig.codec);
-      this._encoder = new VideoEncoderWrapper(this, encodingConfig);
-    }
-    /**
-     * Encodes a video sample (frame) and then adds it to the output.
-     *
-     * @returns A Promise that resolves once the output is ready to receive more samples. You should await this Promise
-     * to respect writer and encoder backpressure.
-     */
-    add(videoSample, encodeOptions) {
-      if (!(videoSample instanceof VideoSample)) {
-        throw new TypeError("videoSample must be a VideoSample.");
-      }
-      this._ensureValidAdd();
-      return this._encoder.add(videoSample, false, encodeOptions);
-    }
-    /** @internal */
-    _flushAndClose(forceClose) {
-      return this._encoder.flushAndClose(forceClose);
-    }
   };
   var CanvasSource = class extends VideoSource {
     /**
@@ -42004,8 +41980,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         let duration2 = packet.duration;
         if (trackData.info.requiresPcmTransformation) {
           const pcmInfo = parsePcmCodec(trackData.info.decoderConfig.codec);
-          const frameSize = pcmInfo.sampleSize * trackData.info.numberOfChannels;
-          duration2 = packetData.byteLength / frameSize / trackData.info.sampleRate;
+          const frameSize2 = pcmInfo.sampleSize * trackData.info.numberOfChannels;
+          duration2 = packetData.byteLength / frameSize2 / trackData.info.sampleRate;
           if (trackData.info.expectedNextPcmPacketTimestamp !== null) {
             const diff = timestamp - trackData.info.expectedNextPcmPacketTimestamp;
             if (diff < 0.01) {
@@ -42524,17 +42500,17 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       assert(this.fastStart === "reserve");
       let upperBound = 0;
       for (const trackData of this.trackDatas) {
-        const n = trackData.track.metadata.maximumPacketCount;
-        assert(n !== void 0);
-        upperBound += (4 + 4) * Math.ceil(2 / 3 * n);
-        upperBound += 4 * n;
-        upperBound += (4 + 4) * Math.ceil(2 / 3 * n);
-        upperBound += (4 + 4 + 4) * Math.ceil(2 / 3 * n);
-        upperBound += 4 * n;
-        upperBound += 8 * n;
+        const n2 = trackData.track.metadata.maximumPacketCount;
+        assert(n2 !== void 0);
+        upperBound += (4 + 4) * Math.ceil(2 / 3 * n2);
+        upperBound += 4 * n2;
+        upperBound += (4 + 4) * Math.ceil(2 / 3 * n2);
+        upperBound += (4 + 4 + 4) * Math.ceil(2 / 3 * n2);
+        upperBound += 4 * n2;
+        upperBound += 8 * n2;
         if (trackData.type === "audio") {
-          upperBound += 2 * n;
-          upperBound += (4 + 4) * n;
+          upperBound += 2 * n2;
+          upperBound += (4 + 4) * n2;
         }
       }
       return upperBound;
@@ -43555,13 +43531,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 
   // src/features/visor/analysis/tracks.js
   var once = (read3) => {
-    const memo3 = /* @__PURE__ */ new WeakMap();
+    const memo4 = /* @__PURE__ */ new WeakMap();
     return (file) => {
-      if (!memo3.has(file)) memo3.set(file, run(file, read3).catch(() => {
-        memo3.delete(file);
+      if (!memo4.has(file)) memo4.set(file, run(file, read3).catch(() => {
+        memo4.delete(file);
         return null;
       }));
-      return memo3.get(file);
+      return memo4.get(file);
     };
   };
   async function run(file, read3) {
@@ -43587,8 +43563,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 
   // src/features/editor/timing/frames.js
   function boundsOf(times2, duration2) {
-    const n = times2.length, last2 = times2[n - 1];
-    const end = duration2 > last2 ? duration2 : last2 + (last2 - times2[n - 2] || 1 / 30);
+    const n2 = times2.length, last2 = times2[n2 - 1];
+    const end = duration2 > last2 ? duration2 : last2 + (last2 - times2[n2 - 2] || 1 / 30);
     return [...times2, end];
   }
   function boundAt(bounds, t) {
@@ -43612,12 +43588,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (cut <= c.in || cut >= c.out) return clips;
     return clips.toSpliced(i, 1, { ...c, out: cut }, { ...c, id: newId(clips), in: cut });
   }
-  function nudge(clips, id, edge, n, bounds) {
+  function nudge(clips, id, edge, n2, bounds) {
     const i = at(clips, id), c = clips[i];
     if (!c) return clips;
     const lo = edge === "in" ? 0 : boundAt(bounds, c.in) + 1;
     const hi = edge === "in" ? boundAt(bounds, c.out) - 1 : bounds.length - 1;
-    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n))];
+    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
     return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
   }
   var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
@@ -43628,21 +43604,147 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
 
   // src/features/editor/timing/timeline.js
-  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + c.out - c.in, 0);
+  var speedOf = (c) => c.speed || 1;
+  var lengthOf = (c) => (c.out - c.in) / speedOf(c);
+  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + lengthOf(c), 0);
   function locate(clips, t, bounds) {
     let i = 0, start2 = 0;
-    while (i < clips.length - 1 && t >= start2 + clips[i].out - clips[i].in - 1e-6) start2 += clips[i].out - clips[i++].in;
-    const c = clips[i], src = c.in + Math.max(0, t - start2);
+    while (i < clips.length - 1 && t >= start2 + lengthOf(clips[i]) - 1e-6) start2 += lengthOf(clips[i++]);
+    const c = clips[i], src = c.in + Math.max(0, t - start2) * speedOf(c);
     let f = boundAt(bounds, src);
     if (bounds[f] > src + 1e-6) f--;
     return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
   }
+  var runs = (clips) => clips.reduce((list, c) => {
+    const p = list.at(-1);
+    if (p && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
+    else list.push({ in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
+    return list;
+  }, []);
 
   // src/features/editor/project/history.js
   var start = (state2) => ({ past: [], now: state2, future: [] });
   var commit = (h2, next, limit = 200) => next === h2.now ? h2 : { past: [...h2.past, h2.now].slice(-limit), now: next, future: [] };
   var undo = (h2) => h2.past.length ? { past: h2.past.slice(0, -1), now: h2.past.at(-1), future: [h2.now, ...h2.future] } : h2;
   var redo = (h2) => h2.future.length ? { past: [...h2.past, h2.now], now: h2.future[0], future: h2.future.slice(1) } : h2;
+
+  // src/features/editor/compose/paint.js
+  var sizeOf = (image, c) => c.turn % 2 ? [image.height, image.width] : [image.width, image.height];
+  function frameSize(image, c) {
+    const [w, h2] = sizeOf(image, c), L = Math.max(w, h2);
+    const out = !c.ratio ? [w, h2] : c.ratio < 1 ? [L * c.ratio, L] : [L, L / c.ratio];
+    return out.map((n2) => 2 * Math.round(n2 / 2));
+  }
+  function paint(g, image, c) {
+    const { width: W, height: H } = g.canvas, [w, h2] = sizeOf(image, c), k = (c.fill ? Math.max : Math.min)(W / w, H / h2);
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, W, H);
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.scale(c.flip ? -k : k, k);
+    g.rotate((c.turn || 0) * Math.PI / 2);
+    g.drawImage(image, -image.width / 2, -image.height / 2);
+    g.restore();
+  }
+
+  // src/features/editor/preview/player.js
+  var nextPaint = () => new Promise(requestAnimationFrame);
+  async function createPlayer(file, canvas2) {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+    if (!video || !await video.canDecode()) throw new Error("video no decodificable");
+    const zero = await video.getFirstTimestamp(), duration2 = await input.computeDuration() - zero;
+    const sink = new CanvasSink(video), sound = audio && await audio.canDecode() ? new AudioBufferSink(audio) : null;
+    const g = canvas2.getContext("2d");
+    let session = 0, ctx, nodes = /* @__PURE__ */ new Set(), wanted, busy = false;
+    function draw2(image, clips, c) {
+      const [w, h2] = frameSize(image, clips[0]);
+      if (canvas2.width !== w || canvas2.height !== h2) Object.assign(canvas2, { width: w, height: h2 });
+      paint(g, image, c);
+    }
+    async function seek2(t, clips, i) {
+      wanted = [t, clips, i];
+      if (busy) return;
+      busy = true;
+      try {
+        while (wanted) {
+          const [at2, list, k] = wanted;
+          wanted = null;
+          const shot = await sink.getCanvas(zero + at2);
+          if (shot) draw2(shot.canvas, list, list[k]);
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    function stop2() {
+      session++;
+      wanted = null;
+      for (const n2 of nodes) n2.stop();
+      nodes.clear();
+    }
+    async function play(clips, from, onTime, onEnd) {
+      stop2();
+      const me = session, total = startOf(clips, clips.length);
+      ctx ||= new AudioContext();
+      await ctx.resume();
+      const list = runs(clips).filter((r) => r.at + lengthOf(r) > from + 1e-3).map((r) => {
+        const skip = Math.max(0, from - r.at);
+        return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
+      });
+      const open2 = (r) => {
+        const it = sink.canvases(zero + r.in, zero + r.out);
+        return { it, first: it.next() };
+      };
+      let now = open2(list[0]);
+      await now.first;
+      if (me !== session) return now.it.return();
+      const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
+      const listen = async () => {
+        for (const r of list) {
+          if (!sound || r.mute) continue;
+          for await (const { buffer, timestamp } of sound.buffers(zero + r.in, zero + r.out)) {
+            const t = timestamp - zero, skip = Math.max(0, r.in - t), length = Math.min(buffer.duration, r.out - t) - skip;
+            const when = r.at + (t + skip - r.in) / r.speed;
+            while (me === session && when - clock() > 1) await new Promise((ok) => setTimeout(ok, 200));
+            if (me !== session) return;
+            if (length <= 0) continue;
+            const node = new AudioBufferSourceNode(ctx, { buffer, playbackRate: r.speed });
+            node.connect(ctx.destination);
+            node.onended = () => nodes.delete(node);
+            nodes.add(node);
+            node.start(Math.max(ctx.currentTime, base + when), skip, length);
+          }
+        }
+      };
+      listen().catch(console.error);
+      for (let k = 0; k < list.length; k++) {
+        const r = list[k], next = list[k + 1] && open2(list[k + 1]);
+        for (let s = await now.first; !s.done; s = await now.it.next()) {
+          const t = r.at + Math.max(0, s.value.timestamp - zero - r.in) / r.speed;
+          while (me === session && clock() < t) await nextPaint();
+          if (me !== session) {
+            now.it.return();
+            next?.it.return();
+            return;
+          }
+          if (clock() - t < 0.15) draw2(s.value.canvas, clips, clips[locate(clips, t + 1e-4, [r.in, r.out]).i]);
+          onTime(Math.min(total, Math.max(from, clock())));
+        }
+        now = next;
+      }
+      while (me === session && clock() < total) await nextPaint();
+      if (me === session) {
+        onTime(total);
+        onEnd();
+      }
+    }
+    return { duration: duration2, seek: seek2, play, stop: stop2, close() {
+      stop2();
+      ctx?.close();
+      input.dispose();
+    } };
+  }
 
   // src/features/editor/export/render.js
   async function renderClips(file, clips, progress) {
@@ -43651,7 +43753,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     try {
       const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
       const zero = await video.getFirstTimestamp();
-      const vcodec = await getFirstEncodableVideoCodec(["avc", "vp9"], { width: video.codedWidth, height: video.codedHeight });
+      const [width, height] = frameSize({ width: await video.getDisplayWidth(), height: await video.getDisplayHeight() }, clips[0]);
+      const size2 = { width, height }, canvas2 = new OffscreenCanvas(width, height), g = canvas2.getContext("2d");
+      const vcodec = await getFirstEncodableVideoCodec(["avc", "vp9"], size2);
       if (!vcodec) throw new Error("Este dispositivo no puede codificar video a ese tamaño.");
       const acodec = audio && await getFirstEncodableAudioCodec(
         ["aac", "opus"],
@@ -43659,28 +43763,22 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       );
       if (audio && (!acodec || !await audio.canDecode())) throw new Error("No se puede conservar el audio de este video.");
       output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-      const vsource = new VideoSampleSource({ codec: vcodec, bitrate: QUALITY_VERY_HIGH });
-      output.addVideoTrack(vsource, { rotation: await video.getRotation() });
+      const vsource = new CanvasSource(canvas2, { codec: vcodec, bitrate: QUALITY_VERY_HIGH });
+      output.addVideoTrack(vsource);
       const asource = audio && new AudioBufferSource({ codec: acodec, bitrate: QUALITY_VERY_HIGH });
       if (asource) output.addAudioTrack(asource);
       await output.start();
-      const total = clips.reduce((s, c) => s + c.out - c.in, 0);
+      const total = clips.reduce((s, c) => s + (c.out - c.in) / (c.speed || 1), 0);
       let offset = 0;
       for (const c of clips) {
-        const from = zero + c.in, to = zero + c.out, length = c.out - c.in;
-        const pictures = async () => {
-          for await (const s of new VideoSampleSink(video).samples(from, to)) {
-            try {
-              const at2 = s.timestamp - from;
-              if (at2 < -1e-4 || at2 >= length - 1e-4) continue;
-              const end = Math.min(length, at2 + s.duration);
-              s.setTimestamp(offset + Math.max(0, at2));
-              if (end > at2) s.setDuration(end - at2);
-              await vsource.add(s);
-              progress((offset + Math.max(0, at2)) / total);
-            } finally {
-              s.close();
-            }
+        const from = zero + c.in, to = zero + c.out, speed = c.speed || 1, length = (c.out - c.in) / speed;
+        const pictures2 = async () => {
+          for await (const f of new CanvasSink(video, { poolSize: 2 }).canvases(from, to)) {
+            const at2 = (f.timestamp - from) / speed;
+            if (at2 < -1e-4 || at2 >= length - 1e-4) continue;
+            paint(g, f.canvas, c);
+            await vsource.add(offset + Math.max(0, at2), Math.min(f.duration / speed, length - Math.max(0, at2)));
+            progress((offset + Math.max(0, at2)) / total);
           }
         };
         const sound = async () => {
@@ -43690,16 +43788,17 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
             sampleRate: rate2,
             length: Math.max(1, Math.round((offset + length) * rate2) - Math.round(offset * rate2))
           });
-          for await (const { buffer, timestamp } of new AudioBufferSink(audio).buffers(from, to)) {
-            const at2 = Math.round((timestamp - from) * rate2);
+          for await (const { buffer, timestamp } of c.mute ? [] : new AudioBufferSink(audio).buffers(from, to)) {
+            const rel = timestamp - from, first2 = Math.max(0, Math.ceil(rel / speed * rate2));
+            const last2 = Math.min(out.length, Math.floor((rel + buffer.duration) / speed * rate2));
             for (let ch = 0; ch < out.numberOfChannels; ch++) {
-              const data = buffer.getChannelData(ch).subarray(Math.max(0, -at2), Math.max(0, out.length - at2));
-              if (data.length) out.copyToChannel(data, ch, Math.max(0, at2));
+              const data = buffer.getChannelData(ch), dest = out.getChannelData(ch);
+              for (let j = first2; j < last2; j++) dest[j] = data[Math.min(data.length - 1, Math.max(0, Math.round((j / rate2 * speed - rel) * rate2)))];
             }
           }
           await asource.add(out);
         };
-        await Promise.all([pictures(), sound()]);
+        await Promise.all([pictures2(), sound()]);
         offset += length;
       }
       await output.finalize();
@@ -43715,20 +43814,22 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 
   // src/features/editor/ui/editor.js
   var ICONS = {
+    cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6",
+    turn: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
+    flip: "M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z",
+    sound: "M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6",
     split: "M12 3v18M8 7H4v10h4M16 7h4v10h-4",
     trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
     left: "M20 12H5M11 6l-6 6 6 6",
     right: "M4 12h15M13 6l6 6-6 6"
   };
-  var url2;
   async function run2(files) {
     const file = files[0];
-    if (url2) URL.revokeObjectURL(url2);
-    url2 = URL.createObjectURL(file);
-    const video = h("video", { src: url2, playsInline: true, preload: "auto" });
+    const video = h("canvas", { class: "ed-view" });
+    let player, playing2 = false;
     const time = h("span", { class: "ed-time" }, "Leyendo…");
     const track = h("div", { class: "ed-track" }), strip = h("div", { class: "ed-strip" }, track);
-    const dialog2 = h("dialog", { class: "ed", "aria-label": "Cortar video" });
+    const dialog2 = h("dialog", { class: "ed", "aria-label": "Editar video" });
     let close;
     const button = (text, fn, label) => h("button", { type: "button", onclick: fn, "aria-label": label || text }, text);
     const tool = (name, text, fn) => {
@@ -43739,7 +43840,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const open2 = () => {
       dialog2.showModal();
       close = window.Visor.router.openLayer(() => {
-        video.pause();
+        player?.close();
+        window.Visor.awake("editor", false);
         dialog2.close();
         dialog2.remove();
       });
@@ -43752,17 +43854,18 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const head = h("header", {}, button("‹", () => close(), "Volver"));
     dialog2.append(head, video, time);
     open2();
-    const [times2] = await Promise.all([
-      frameTimes(file),
-      new Promise((ok) => {
-        video.onloadedmetadata = video.onerror = ok;
-      })
-    ]);
-    if (!times2 || video.error) {
+    let times2;
+    try {
+      [times2, player] = await Promise.all([frameTimes(file), createPlayer(file, video)]);
+    } catch (e) {
+      console.error(e);
+    }
+    if (!dialog2.isConnected) return player?.close();
+    if (!times2 || !player) {
       time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
       return;
     }
-    const bounds = boundsOf(times2, video.duration), end = bounds.at(-1);
+    const bounds = boundsOf(times2, player.duration), end = bounds.at(-1);
     const key = `ed1|${file.name}|${file.size}|${file.lastModified}`;
     let saved;
     try {
@@ -43771,7 +43874,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     const valid = Array.isArray(saved) && saved.length && saved.every((c) => c.in >= 0 && c.out > c.in && c.out <= end + 1e-3);
     let history = start(valid ? saved : [fullClip("v", bounds)]);
-    let pos = 0, selected = null, pps = 60, scrolled = 0, playing2 = -1, dragging = false;
+    let pos = 0, selected = null, pps = 60, scrolled = 0, dragging = false;
     const step = Math.max(0.8, end / 120), thumbs = [];
     const clips = () => history.now;
     const total = () => startOf(clips(), clips().length);
@@ -43781,7 +43884,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     function show2(seek2 = true) {
       const { i, frame } = here();
       time.textContent = `${fmt(pos)} / ${fmt(total())}  cuadro ${frame + 1}`;
-      if (seek2) video.currentTime = (bounds[frame] + bounds[frame + 1]) / 2;
+      if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, clips(), i);
       return i;
     }
     function place() {
@@ -43796,17 +43899,18 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     function draw2(list = clips()) {
       track.replaceChildren(...list.map((c) => {
         const block = h("div", {
-          class: "ed-block" + (c.id === selected ? " on" : ""),
+          class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
           onclick: () => {
             selected = selected === c.id ? null : c.id;
             draw2();
           }
         });
-        block.style.width = (c.out - c.in) * pps + "px";
+        block.style.width = lengthOf(c) * pps + "px";
         for (let k = Math.floor(c.in / step); k * step < c.out; k++) {
-          const img = h("img", { src: thumbs[k] || "data:,", alt: "", draggable: false });
-          img.style.left = (k * step - c.in) * pps + "px";
-          img.style.width = step * pps + "px";
+          if (!thumbs[k]) continue;
+          const img = h("img", { src: thumbs[k], alt: "", draggable: false });
+          img.style.left = (k * step - c.in) / speedOf(c) * pps + "px";
+          img.style.width = step / speedOf(c) * pps + "px";
           block.append(img);
         }
         if (c.id === selected) for (const edge of ["in", "out"])
@@ -43814,32 +43918,37 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         return block;
       }));
     }
-    function commit2(next) {
-      history = commit(history, next);
+    function apply(next, focus) {
+      pause2();
+      const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
+      history = next;
       try {
         localStorage.setItem(key, JSON.stringify(clips()));
       } catch {
       }
+      const j = clips().findIndex((c) => c.id === focus);
+      if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
       if (!clips().some((c) => c.id === selected)) selected = null;
       draw2();
       go(pos);
     }
+    const commit2 = (list, focus) => apply(commit(history, list), focus);
     function drag(e, id, edge) {
       e.preventDefault();
       e.stopPropagation();
-      video.pause();
-      const before = clips(), c = before.find((x) => x.id === id), x0 = e.clientX, first2 = boundAt(bounds, c[edge]);
+      pause2();
+      const before = clips(), c = before.find((x) => x.id === id), x0 = e.clientX, first2 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
       let next = before;
       dragging = true;
       const moving = (ev) => {
-        const n = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps) - first2;
-        next = nudge(before, id, edge, n, bounds);
+        const n2 = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first2;
+        next = nudge(before, id, edge, n2, bounds);
         const now = next.find((x) => x.id === id);
         draw2(next);
-        if (edge === "in") track.style.marginLeft = (now.in - c.in) * pps + "px";
+        if (edge === "in") track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + "px";
         const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
-        video.currentTime = (bounds[f] + bounds[f + 1]) / 2;
-        time.textContent = `Dura ${fmt(now.out - now.in)}  cuadro ${f + 1}`;
+        player.seek((bounds[f] + bounds[f + 1]) / 2, next, i0);
+        time.textContent = `Dura ${fmt(lengthOf(now))}  cuadro ${f + 1}`;
       };
       const stop2 = () => {
         removeEventListener("pointermove", moving);
@@ -43848,7 +43957,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         dragging = false;
         track.style.marginLeft = "";
         const i = next.findIndex((x) => x.id === id), now = next[i];
-        const t = startOf(next, i) + (edge === "out" ? now.out - now.in - (now.out - bounds[boundAt(bounds, now.out) - 1]) : 0);
+        const t = startOf(next, i) + (edge === "out" ? (bounds[boundAt(bounds, now.out) - 1] - now.in) / speedOf(now) : 0);
         pos = t;
         commit2(next);
       };
@@ -43857,61 +43966,92 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       addEventListener("pointercancel", stop2);
     }
     strip.addEventListener("scroll", () => {
-      if (dragging || playing2 >= 0 || Math.abs(strip.scrollLeft - scrolled) < 1) return;
+      if (dragging || playing2 || Math.abs(strip.scrollLeft - scrolled) < 1) return;
       scrolled = strip.scrollLeft;
       pos = Math.min(total(), scrolled / pps);
       show2();
     });
-    strip.addEventListener("pointerdown", () => video.pause());
-    function tick2() {
-      if (playing2 < 0 || video.paused || !dialog2.open) return;
-      let c = clips()[playing2];
-      if (video.currentTime >= c.out - 5e-3 || video.ended) {
-        c = clips()[++playing2];
-        if (!c) return video.pause();
-        video.currentTime = c.in;
-        video.play();
-      }
-      pos = startOf(clips(), playing2) + Math.max(0, video.currentTime - c.in);
-      place();
-      show2(false);
-      requestAnimationFrame(tick2);
+    strip.addEventListener("pointerdown", () => pause2());
+    function pause2() {
+      player?.stop();
+      playing2 = false;
+      play.textContent = "▶";
+      window.Visor.awake("editor", false);
     }
-    async function toggle() {
-      if (!video.paused) return video.pause();
+    function toggle() {
+      if (playing2) return pause2();
       if (pos >= total() - 0.05) go(0);
-      playing2 = here().i;
-      await video.play();
-      tick2();
+      playing2 = true;
+      play.textContent = "❚❚";
+      window.Visor.awake("editor", true);
+      player.play(clips(), pos, (t) => {
+        pos = t;
+        place();
+        show2(false);
+      }, pause2).catch((e) => {
+        console.error(e);
+        pause2();
+      });
     }
     const play = button("▶", toggle, "Reproducir o pausar");
-    video.onplay = () => {
-      play.textContent = "❚❚";
-    };
-    video.onpause = () => {
-      if (video.ended && clips()[playing2 + 1]) return;
-      play.textContent = "▶";
-      playing2 = -1;
-    };
-    const frameStep = (n) => {
-      video.pause();
-      const { i, frame } = here(), c = clips()[i], f = frame + n;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && dialog2.isConnected) pause2();
+    });
+    const frameStep = (n2) => {
+      pause2();
+      const { i, frame } = here(), c = clips()[i], f = frame + n2;
       if (f < boundAt(bounds, c.in)) return go(startOf(clips(), i) - 1e-4);
-      go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + bounds[f] - c.in + 1e-4);
+      go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + (bounds[f] - c.in) / speedOf(c) + 1e-4);
     };
     const zoom = (k) => {
       pps = Math.min(600, Math.max(15, pps * k));
       draw2();
       place();
     };
-    const shift = (n) => {
+    const edit = (change) => {
       const c = current();
-      commit2(move(clips(), c.id, clips().indexOf(c) + n));
+      selected = c.id;
+      commit2(change(c), c.id);
     };
+    const shift = (n2) => edit((c) => move(clips(), c.id, clips().indexOf(c) + n2));
+    const set = (change) => edit((c) => clips().map((o) => o === c ? { ...c, ...change(c) } : o));
+    const choice = (text, on, fn) => {
+      const b = button(text, fn);
+      if (on) b.classList.add("sel");
+      return b;
+    };
+    const format = (change) => {
+      commit2(clips().map((c) => ({ ...c, ...change })));
+      menu("format");
+    };
+    const nav = h("nav", { class: "ed-tools" });
+    const menus = {
+      "": () => [tool("cut", "Cortar", () => menu("cut")), tool("right", "Velocidad", () => menu("speed")), tool("split", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))],
+      cut: () => [
+        tool("split", "Dividir", () => {
+          pause2();
+          const { i, frame } = here();
+          selected = null;
+          commit2(split(clips(), clips()[i].id, bounds[frame], bounds));
+        }),
+        tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
+        tool("left", "Mover antes", () => shift(-1)),
+        tool("right", "Mover después", () => shift(1))
+      ],
+      speed: () => [0.5, 1, 1.5, 2].map((v) => choice(v + "×", speedOf(current()) === v, () => {
+        set(() => ({ speed: v }));
+        menu("speed");
+      })),
+      format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, (clips()[0].ratio || 0) === r, () => format({ ratio: r }))).concat(choice("Rellenar", clips()[0].fill, () => format({ fill: !clips()[0].fill }))),
+      image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip })))],
+      sound: () => [tool("sound", "Silenciar o activar", () => set((c) => ({ mute: !c.mute })))]
+    };
+    const menu = (name) => nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
+    menu("");
     const result = h("div", { class: "ed-result" });
     let link;
     const save = button("Exportar", async () => {
-      video.pause();
+      pause2();
       save.disabled = true;
       result.textContent = "Exportando…";
       try {
@@ -43930,12 +44070,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     });
     head.append(
       button("↶", () => {
-        history = undo(history);
-        commit2(clips());
+        apply(undo(history));
       }, "Deshacer"),
       button("↷", () => {
-        history = redo(history);
-        commit2(clips());
+        apply(redo(history));
       }, "Rehacer"),
       save
     );
@@ -43951,19 +44089,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         button("+", () => zoom(2), "Acercar la tira")
       ),
       h("div", { class: "ed-line" }, strip),
-      h(
-        "nav",
-        { class: "ed-tools" },
-        tool("split", "Dividir", () => {
-          video.pause();
-          const { i, frame } = here();
-          selected = null;
-          commit2(split(clips(), clips()[i].id, bounds[frame], bounds));
-        }),
-        tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
-        tool("left", "Mover antes", () => shift(-1)),
-        tool("right", "Mover después", () => shift(1))
-      )
+      nav
     );
     draw2();
     go(0);
@@ -43975,7 +44101,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         const shot = await sink.getCanvas(zero + Math.min(end - 0.05, (k + 0.5) * step));
         if (!shot) continue;
         thumbs[k] = shot.canvas.toDataURL("image/jpeg", 0.6);
-        if (!dragging && (k % 8 === 7 || (k + 1) * step >= end)) draw2();
+        if (!dragging && (k % 4 === 0 || (k + 1) * step >= end)) {
+          draw2();
+          if (!playing2) place();
+        }
       }
     } catch (e) {
       console.error(e);
@@ -43987,8 +44116,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     id: "video-cortar",
     order: 24,
     auto: false,
-    label: "Cortar video",
-    desc: "Divide en segmentos y ajusta cada borde cuadro por cuadro.",
+    label: "Editar video",
+    desc: "Cortar, girar, voltear y silenciar por segmentos.",
     accepts: (es) => es.length === 1 && window.Visor.is(es[0], "video"),
     run: run2
   });
@@ -44007,8 +44136,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     } catch {
     }
   }
-  var num = (n, max) => n.toLocaleString("es-CO", { maximumFractionDigits: max });
-  var p2 = (n) => String(n).padStart(2, "0");
+  var num = (n2, max) => n2.toLocaleString("es-CO", { maximumFractionDigits: max });
+  var p2 = (n2) => String(n2).padStart(2, "0");
   var MB = 1048576;
   var GB = 1073741824;
   function size(bytes2, unit = prefs.size) {
@@ -44071,12 +44200,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     if (Math.sqrt(sq / 256) < 8) return null;
     const v = new Int8Array(256), k = 127 / max;
-    let n = 0;
+    let n2 = 0;
     for (let i = 0; i < 256; i++) {
       v[i] = Math.round(g[i] * k);
-      n += v[i] * v[i];
+      n2 += v[i] * v[i];
     }
-    return { v, n: Math.sqrt(n), c: colorOf(rgba) };
+    return { v, n: Math.sqrt(n2), c: colorOf(rgba) };
   }
   var layers = [];
   function draw(i, source, width, height) {
@@ -44096,7 +44225,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       h2 = Math.ceil(h2 / 2);
       last2 = draw(i++, last2, w, h2);
     }
-    for (const n of [256, 128, 64, 32, 16]) last2 = draw(i++, last2, n, n);
+    for (const n2 of [256, 128, 64, 32, 16]) last2 = draw(i++, last2, n2, n2);
     return signatureOfPixels(last2.getContext("2d").getImageData(0, 0, 16, 16).data);
   }
   var flips = /* @__PURE__ */ new WeakMap();
@@ -44180,14 +44309,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
   async function probe(file, stopped2, progress = () => {
   }) {
-    const url3 = URL.createObjectURL(file), it = blank(file), { video, audio } = it;
+    const url2 = URL.createObjectURL(file), it = blank(file), { video, audio } = it;
     let media;
     try {
       if (audio) {
         const el2 = Object.assign(document.createElement("audio"), { preload: "metadata" });
         media = el2;
         const ready2 = waitFor(el2, "loadedmetadata");
-        el2.src = url3;
+        el2.src = url2;
         await ready2;
         it.duration = Number.isFinite(el2.duration) ? el2.duration : 0;
         return it;
@@ -44204,7 +44333,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const el = video ? Object.assign(document.createElement("video"), { muted: true, preload: "auto" }) : new Image();
       if (video) media = el;
       const ready = waitFor(el, video ? "loadeddata" : "load");
-      el.src = url3;
+      el.src = url2;
       await ready;
       it.w = video ? el.videoWidth : el.naturalWidth;
       it.h = video ? el.videoHeight : el.naturalHeight;
@@ -44222,15 +44351,15 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         media.removeAttribute("src");
         media.load();
       }
-      URL.revokeObjectURL(url3);
+      URL.revokeObjectURL(url2);
     }
   }
   async function measureFps(file) {
     const v = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto" });
     if (!v.requestVideoFrameCallback) return 0;
-    const url3 = URL.createObjectURL(file);
+    const url2 = URL.createObjectURL(file);
     try {
-      v.src = url3;
+      v.src = url2;
       await waitFor(v, "loadeddata");
       const times2 = [];
       await new Promise((done) => {
@@ -44253,7 +44382,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     } finally {
       v.removeAttribute("src");
       v.load();
-      URL.revokeObjectURL(url3);
+      URL.revokeObjectURL(url2);
     }
   }
 
@@ -44330,7 +44459,7 @@ ${names}${lost.length > 5 ? `
     }
     return out;
   }
-  function judge({ pairs, kind, shared, shift }, a, level2, twin) {
+  function judge({ pairs, kind, shared, shift }, a, level2) {
     const need = a.video ? a.duration <= 20 ? 3 : 4 : 1, threshold = a.video ? level2.video : level2.image;
     if (pairs.length < need) return null;
     const maxFail = Math.floor(pairs.length * 0.15);
@@ -44341,7 +44470,7 @@ ${names}${lost.length > 5 ? `
       sum += q;
       if (q < threshold && ++fail > maxFail) return null;
     }
-    if (pairs.length > 2 && !twin) {
+    if (pairs.length > 2) {
       let diff = 0;
       for (let i = 1; i < pairs.length; i++) if (ncc(pairs[i][0], pairs[i - 1][0]) < 0.97) diff++;
       if (diff < 2) return null;
@@ -44355,14 +44484,22 @@ ${names}${lost.length > 5 ? `
     const hit = compare(a, b, rules);
     if (hit) return hit;
     const seen2 = compare(a, mirror(b), rules);
-    return seen2 && { ...seen2, mirrored: true };
+    if (seen2) return { ...seen2, mirrored: true };
+    const quiet = still(a, b, rules);
+    if (quiet) return quiet;
+    const turned = still(a, mirror(b), rules);
+    return turned && { ...turned, mirrored: true };
   }
-  var sameFile = (a, b) => Math.abs(a.duration - b.duration) < 0.2 && Math.abs(a.file?.size - b.file?.size) <= 0.02 * a.file?.size;
+  function still(a, b, level2) {
+    if (!a.video || Math.abs(a.duration - b.duration) > 0.5) return null;
+    const { pairs } = align(a, b)[0];
+    const ok = pairs.every(([x, y]) => ncc(x, y) >= level2.video && colorDistance(x, y) <= level2.color);
+    return ok ? { still: true, sim: pairs.length ? pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / pairs.length : 1, n: pairs.length } : null;
+  }
   function compare(a, b, level2) {
     let best2 = null;
     for (const c of align(a, b)) {
-      const twin = a.video && c.kind === "mismos instantes" && sameFile(a, b) && c.pairs.every(([x, y]) => ncc(x, y) > 0.998 && colorDistance(x, y) <= 3);
-      const r = judge(c, a, level2, twin);
+      const r = judge(c, a, level2);
       if (r && (!best2 || r.n > best2.n || r.n === best2.n && r.sim > best2.sim)) best2 = r;
     }
     return best2;
@@ -44374,15 +44511,15 @@ ${names}${lost.length > 5 ? `
   var memo = /* @__PURE__ */ new WeakMap();
   var get = (map, key, make) => map.get(key) || map.set(key, make()).get(key);
   var similar = (a, b, level2) => !!a && !!b && colorDistance(a, b) <= level2.color && ncc(a, b) >= level2.video;
-  var first = (it, n) => it.s.filter((x) => x.f).slice(0, n);
+  var first = (it, n2) => it.s.filter((x) => x.f).slice(0, n2);
   function sampler(file, pause2) {
     const known = get(frames, file, () => /* @__PURE__ */ new Map());
-    let video, url3;
+    let video, url2;
     async function open2() {
       video = Object.assign(document.createElement("video"), { muted: true, preload: "auto" });
-      url3 = URL.createObjectURL(file);
+      url2 = URL.createObjectURL(file);
       const ready = waitFor(video, "loadeddata");
-      video.src = url3;
+      video.src = url2;
       await ready;
     }
     return {
@@ -44400,7 +44537,7 @@ ${names}${lost.length > 5 ? `
         if (!video) return;
         video.removeAttribute("src");
         video.load();
-        URL.revokeObjectURL(url3);
+        URL.revokeObjectURL(url2);
         video = null;
       }
     };
@@ -44475,6 +44612,116 @@ ${names}${lost.length > 5 ? `
     return false;
   }
 
+  // src/features/visor/analysis/fine-math.js
+  function worstBlock(a, b, mirrored = false) {
+    const at2 = (i) => mirrored ? i - i % 128 + 127 - i % 128 : i;
+    let shift = 0;
+    for (let i = 0; i < a.length; i++) shift += a[i] - b[i];
+    shift /= a.length;
+    const sums = new Float64Array(256);
+    for (let i = 0; i < a.length; i++) sums[(i >> 10) * 16 + (i % 128 >> 3)] += Math.abs(a[i] - b[at2(i)] - shift);
+    return Math.max(...sums) / 64;
+  }
+  function envelopeGap(a, b) {
+    if (a === void 0 || b === void 0) return 0;
+    if (!a || !b) return a === b ? 0 : 1;
+    let diff = 0, total = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff += Math.abs(a[i] - b[i]);
+      total += a[i] + b[i];
+    }
+    return total > 0.01 ? diff / total : 0;
+  }
+  var LIMITS = [[0.95, 7], [0.9, 10], [0, 14]];
+  function judgeFine({ blocks, sound, detail }, level2) {
+    if (!detail && !sound) return detail;
+    const limit = LIMITS.find(([min]) => level2.video >= min)[1];
+    return sound < 0.15 && blocks.filter((x) => x > limit).length <= 1;
+  }
+
+  // src/features/visor/analysis/fine.js
+  async function pictures(file, times2, pause2) {
+    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url2 = URL.createObjectURL(file);
+    const make = (n2) => Object.assign(document.createElement("canvas"), { width: n2, height: n2 }).getContext("2d", { willReadFrequently: n2 === 128 });
+    const steps = [512, 256, 128].map(make);
+    try {
+      const ready = waitFor(v, "loadeddata");
+      v.src = url2;
+      await ready;
+      const out = [];
+      for (const t of times2) {
+        await pause2();
+        await seekTo(v, t);
+        steps.reduce((from, g) => {
+          g.drawImage(from, 0, 0, g.canvas.width, g.canvas.height);
+          return g.canvas;
+        }, v);
+        const rgba = steps[2].getImageData(0, 0, 128, 128).data;
+        out.push(Float32Array.from({ length: 16384 }, (_, i) => rgba[i * 4] * 0.3 + rgba[i * 4 + 1] * 0.59 + rgba[i * 4 + 2] * 0.11));
+      }
+      return out;
+    } finally {
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url2);
+    }
+  }
+  async function loudness(file, times2) {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryAudioTrack();
+      if (!track) return null;
+      if (!await track.canDecode()) return void 0;
+      const zero = await input.getFirstTimestamp(), sink = new AudioBufferSink(track), out = [];
+      for (const t of times2) {
+        const sum = new Float64Array(20), count2 = new Float64Array(20);
+        for await (const { buffer, timestamp } of sink.buffers(zero + t, zero + t + 2)) {
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < data.length; i++) {
+            const k = Math.floor((timestamp - zero - t + i / buffer.sampleRate) * 10);
+            if (k >= 0 && k < 20) {
+              sum[k] += data[i] * data[i];
+              count2[k]++;
+            }
+          }
+        }
+        out.push(...sum.map((s, k) => Math.sqrt(s / (count2[k] || 1))));
+      }
+      return out;
+    } catch {
+      return void 0;
+    } finally {
+      input.dispose();
+    }
+  }
+  var memo2 = /* @__PURE__ */ new WeakMap();
+  async function fineMatch(a, b, level2, options) {
+    const found = await measure(a, b, options);
+    return found && judgeFine(found, level2);
+  }
+  async function measure(a, b, { mirrored = false, pause: pause2 = async () => {
+  } } = {}) {
+    const byFile = memo2.get(a.file) || memo2.set(a.file, /* @__PURE__ */ new WeakMap()).get(a.file);
+    const sides = byFile.get(b.file) || byFile.set(b.file, []).get(b.file);
+    let found = sides[+mirrored];
+    if (!found) {
+      try {
+        const D = Math.min(a.duration, b.duration), times2 = [0.03, 0.2, 0.4, 0.6, 0.8, 0.95].map((k) => k * D);
+        const x = await pictures(a.file, times2, pause2), y = await pictures(b.file, times2, pause2);
+        const sounds = [await loudness(a.file, [times2[1], times2[2], times2[4]]), await loudness(b.file, [times2[1], times2[2], times2[4]])];
+        found = { blocks: x.map((f, i) => worstBlock(f, y[i], mirrored)), sound: envelopeGap(...sounds), detail: x.some(hasDetail) };
+        sides[+mirrored] = found;
+      } catch {
+        return null;
+      }
+    }
+    return found;
+  }
+  var hasDetail = (f) => {
+    const m = f.reduce((s, v) => s + v, 0) / f.length;
+    return f.reduce((s, v) => s + (v - m) ** 2, 0) / f.length > 9;
+  };
+
   // src/features/visor/analysis/eta.js
   function timeLeft(ms, done, total) {
     if (ms < 8e3 || done <= 0 || done < 2 && done / total < 0.2) return "";
@@ -44502,24 +44749,24 @@ ${names}${lost.length > 5 ? `
       return seen2.get(key);
     };
     const score2 = async (shift) => {
-      let sum = 0, n = 0;
+      let sum = 0, n2 = 0;
       for (const r of refs) {
         const t = r.t + shift;
         if (t < 0 || t > durationB - 0.05) continue;
         const f = await frameB(t);
         sum += f ? ncc(r.f, f) : 0;
-        n++;
+        n2++;
       }
-      return n >= Math.min(2, refs.length) ? sum / n : -1;
+      return n2 >= Math.min(2, refs.length) ? sum / n2 : -1;
     };
     const tried = [];
     const scan = async (from2, to2, step, done, share) => {
-      const n = Math.round((to2 - from2) / step);
-      for (let i = 0; i <= n; i++) {
+      const n2 = Math.round((to2 - from2) / step);
+      for (let i = 0; i <= n2; i++) {
         if (cancelled()) return false;
         const shift = round(from2 + i * step);
         tried.push({ shift, q: await score2(shift) });
-        progress(done + share * i / n);
+        progress(done + share * i / n2);
       }
       return true;
     };
@@ -44575,10 +44822,10 @@ ${names}${lost.length > 5 ? `
     return turned && (!straight || turned.hits > straight.hits) ? { ...turned, mirrored: true } : straight;
   }
   async function read(item, step, stopped2, progress) {
-    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url3 = URL.createObjectURL(item.file);
+    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url2 = URL.createObjectURL(item.file);
     try {
       const ready = waitFor(v, "loadeddata");
-      v.src = url3;
+      v.src = url2;
       await ready;
       const out = [];
       for (let t = 0; t < item.duration - 0.2; t += step) {
@@ -44592,7 +44839,7 @@ ${names}${lost.length > 5 ? `
     } finally {
       v.removeAttribute("src");
       v.load();
-      URL.revokeObjectURL(url3);
+      URL.revokeObjectURL(url2);
     }
   }
   async function timeline(item, stopped2, progress) {
@@ -44616,7 +44863,7 @@ ${names}${lost.length > 5 ? `
   }
   async function sharedAmong(videos, { skip = () => false, stopped: stopped2 = () => false, progress = () => {
   } } = {}) {
-    const total = videos.reduce((n, v) => n + count(v), 0), lines = [], found = [];
+    const total = videos.reduce((n2, v) => n2 + count(v), 0), lines = [], found = [];
     let done = 0, failed = 0;
     for (const item of videos) {
       const line = await timeline(item, stopped2, () => progress(Math.min(1, ++done / total))).catch(() => (failed++, []));
@@ -44634,18 +44881,18 @@ ${names}${lost.length > 5 ? `
   }
 
   // src/features/visor/analysis/moment.js
-  var memo2 = /* @__PURE__ */ new WeakMap();
+  var memo3 = /* @__PURE__ */ new WeakMap();
   var needsMoment = (a, b) => a.video && b.video && !a.unreadable && !b.unreadable && Math.abs(a.duration - b.duration) > 0.5;
   async function sampler2(file, turned) {
-    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url3 = URL.createObjectURL(file);
+    const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }), url2 = URL.createObjectURL(file);
     const free2 = () => {
       v.removeAttribute("src");
       v.load();
-      URL.revokeObjectURL(url3);
+      URL.revokeObjectURL(url2);
     };
     try {
       const ready = waitFor(v, "loadeddata");
-      v.src = url3;
+      v.src = url2;
       await ready;
     } catch (e) {
       free2();
@@ -44688,7 +44935,7 @@ ${names}${lost.length > 5 ? `
   }
   function sameMoment(a, b, { progress = () => {
   }, force = false } = {}) {
-    const byTurn = memo2.get(a.file) || memo2.set(a.file, [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()]).get(a.file);
+    const byTurn = memo3.get(a.file) || memo3.set(a.file, [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()]).get(a.file);
     const map = byTurn[+(!!a.turned !== !!b.turned)];
     let job = !force && map.get(b.file);
     if (!job) {
@@ -44763,7 +45010,7 @@ ${names}${lost.length > 5 ? `
   }
   var pairKey = (a, b) => [a, b].map((i) => `${i.file.name}|${i.file.size}`).sort().join("~");
   async function findDuplicates(items, { level: level2, dismissed: dismissed2 = /* @__PURE__ */ new Set(), stopped: stopped2 = () => false, progress = () => {
-  }, verify = async () => false } = {}) {
+  }, verify = async () => false, confirm = async () => false } = {}) {
     const clusters = [];
     for (const [i, item] of [...items].sort(byPath).entries()) {
       if (stopped2()) return null;
@@ -44796,7 +45043,12 @@ ${names}${lost.length > 5 ? `
         }
         if (stopped2()) return null;
         if (used.has(other) || dismissed2.has(pairKey(c[0], other[0]))) continue;
-        const hit = matchPair(c[0], other[0], level2);
+        let hit = matchPair(c[0], other[0], level2);
+        if (hit?.still) {
+          const proven = await confirm(c[0], other[0], level2, !!hit.mirrored);
+          if (proven === null) failed++;
+          if (!proven) hit = null;
+        }
         const deep = hit ? false : await verify(c[0], other[0], level2, stopped2);
         if (deep === null) failed++;
         if (!hit && !deep) continue;
@@ -44824,7 +45076,7 @@ ${names}${lost.length > 5 ? `
     v.poster = c.toDataURL("image/jpeg", 0.85);
   }
   function drop(it) {
-    const { el, url: url3 } = pool.get(it);
+    const { el, url: url2 } = pool.get(it);
     pool.delete(it);
     if (el.currentTime) it.at = el.currentTime;
     if (el.pause) {
@@ -44833,14 +45085,14 @@ ${names}${lost.length > 5 ? `
       el.load();
     }
     el.remove();
-    URL.revokeObjectURL(url3);
+    URL.revokeObjectURL(url2);
   }
   function acquire(it) {
     if (pool.get(it)?.el.error) drop(it);
     let entry = pool.get(it);
     if (entry) pool.delete(it);
     else {
-      const url3 = URL.createObjectURL(it.file);
+      const url2 = URL.createObjectURL(it.file);
       const el = h(!it.timed && !it.video ? "img" : it.audio ? "audio" : "video", { preload: "auto", playsInline: true });
       if (el.tagName === "VIDEO") {
         el.poster = it.thumb || BLANK;
@@ -44852,11 +45104,11 @@ ${names}${lost.length > 5 ? `
         el.draggable = false;
       }
       if (el.play) watch(el);
-      el.src = url3;
+      el.src = url2;
       if (el.play && it.at) el.addEventListener("loadedmetadata", () => {
         el.currentTime = it.at;
       }, { once: true });
-      entry = { el, url: url3 };
+      entry = { el, url: url2 };
     }
     pool.set(it, entry);
     while (pool.size > LIMIT) drop(pool.keys().next().value);
@@ -44962,15 +45214,15 @@ ${names}${lost.length > 5 ? `
   };
   var stopped = () => stop;
   var mediaEntries = () => V.workspace.entries.filter((e) => isMediaFile(e.file));
-  var RESULTS = `${VERSION2}.3`;
+  var RESULTS = `${VERSION2}.4`;
   var keyOf = (e) => `${e.name}|${e.file.size}|${e.file.lastModified}`;
   var persist = () => flag(KEEP) || V.prefs?.get("autoDraft") !== false;
   function prints() {
     const count2 = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map(), byId = new Map(mediaEntries().map((e) => [e.id, e]));
     for (const i of state.items) {
-      const k = keyOf(byId.get(i.id)), n = count2.get(k) || 0;
-      count2.set(k, n + 1);
-      out.set(i, `${k}#${n}`);
+      const k = keyOf(byId.get(i.id)), n2 = count2.get(k) || 0;
+      count2.set(k, n2 + 1);
+      out.set(i, `${k}#${n2}`);
     }
     return out;
   }
@@ -45101,16 +45353,16 @@ ${names}${lost.length > 5 ? `
       let next = 0;
       const work = async () => {
         while (next < list.length && !stop) {
-          const n = next++, e = list[n];
+          const n2 = next++, e = list[n2];
           const gone = () => !V.workspace.entries.some((x) => x.id === e.id);
           if (gone()) {
             done += weight(e);
             continue;
           }
           const say = (part) => {
-            const left = timeLeft(Date.now() - since, n + part, list.length);
+            const left = timeLeft(Date.now() - since, n2 + part, list.length);
             state.ratio = (done + part * weight(e)) / total;
-            state.progress = `${Math.floor(state.ratio * 100)} % · Analizando ${label}: ${n + 1} de ${list.length}${left ? ", " + left : ""}`;
+            state.progress = `${Math.floor(state.ratio * 100)} % · Analizando ${label}: ${n2 + 1} de ${list.length}${left ? ", " + left : ""}`;
             emit();
           };
           say(0);
@@ -45199,6 +45451,7 @@ ${names}${lost.length > 5 ? `
       dismissed,
       stopped,
       verify: (a, b, l, s) => deepMatch(a, b, l, s, { pause, store }),
+      confirm: (a, b, l, mirrored) => fineMatch(a, b, l, { mirrored, pause }),
       /* solo se anuncia lo que la persona está esperando y si tarda: un aviso de una fracción de segundo es un parpadeo */
       progress: (exact, i, total) => {
         if (Date.now() - since <= 600) return;
@@ -45293,9 +45546,48 @@ ${names}${lost.length > 5 ? `
     return out;
   }
 
+  // src/features/visor/analysis/report.js
+  var n = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : "—";
+  var about = (it, tag) => `${tag}: ${it.file.name} | ${it.w}×${it.h} | ${n(it.duration, 2)} s | ${size(it.file.size)}`;
+  async function groupReport(group, level2, pause2) {
+    const [a, ...rest] = group.g, out = [`Informe de duplicados | exigencia: ${level2} | ${group.trimmed ? "con distinta duración" : "misma duración"}`, about(a, "A")];
+    for (const [k, b] of rest.entries()) {
+      const hit = matchPair(a, b, LEVELS[level2]), mirrored = !!hit?.mirrored || group.mirrored.has(b);
+      const pairs = align(a, b)[0].pairs.map(([x, y]) => {
+        const z = mirrored ? flip(y) : y;
+        return [ncc(x, z), colorDistance(x, z)];
+      });
+      out.push(
+        "",
+        about(b, `B${k + 1}`),
+        `Decidió: ${!hit ? "segunda revisión o copia idéntica" : hit.still ? "prueba fina" : "firma, " + hit.kind}${mirrored ? " (volteado)" : ""}`,
+        `Firma: ${pairs.length} cuadros | mínimo ${n(Math.min(...pairs.map((p) => p[0])))} | media ${n(pairs.reduce((s, p) => s + p[0], 0) / pairs.length)} | color máx ${n(Math.max(...pairs.map((p) => p[1])), 1)}`
+      );
+      if (!a.video || !b.video) continue;
+      const m = await measure(a, b, { mirrored, pause: pause2 });
+      out.push(m ? `Imagen por zonas: ${m.blocks.map((x) => n(x, 1)).join(" / ")} | Sonido: ${n(m.sound)} | Con detalle: ${m.detail ? "sí" : "no"}` : "Prueba fina: no se pudo leer");
+    }
+    return out.join("\n");
+  }
+
   // src/features/visor/duplicates/view.js
   var LEVEL_NAMES = [["strict", "Estricto"], ["normal", "Normal"], ["loose", "Flexible"]];
   var pathOf = (it) => it.file.webkitRelativePath || it.file.name;
+  async function copyReport(group, button) {
+    button.disabled = true;
+    button.textContent = "Midiendo…";
+    let text;
+    try {
+      text = await groupReport(group, dupView().from);
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Informe copiado";
+    } catch (e) {
+      console.error(e);
+      button.textContent = "Copiar informe";
+      if (text) await window.Visor.ui.alert(text);
+    }
+    button.disabled = false;
+  }
   function createDuplicates({ onOpen, onCompare, onChange }) {
     const byLevel = /* @__PURE__ */ new Map();
     let marks = /* @__PURE__ */ new Map(), edits = 0;
@@ -45338,8 +45630,8 @@ ${names}${lost.length > 5 ? `
           skip: (a, b) => together.has(a.id + "|" + b.id),
           stopped: () => cancel,
           progress: (p) => {
-            const n = Math.floor(p * 100);
-            if (n !== shown) paintParts(`Leyendo videos: ${shown = n} %. Puede tardar; deja la app abierta.`);
+            const n2 = Math.floor(p * 100);
+            if (n2 !== shown) paintParts(`Leyendo videos: ${shown = n2} %. Puede tardar; deja la app abierta.`);
           }
         });
         searching = false;
@@ -45542,7 +45834,8 @@ ${failed.join("\n")}` : ""));
                 { class: "vz-grouphead" },
                 h("h3", { text: group.exact ? "Idénticos (mismo archivo)" : group.trimmed ? "Parecidos, distinta duración: revísalos" : `Parecidos ${Math.floor(group.sim * 100)} %: revísalos` }),
                 btn("Comparar", () => onCompare(ordered(group), review(groups, at2)), "primary"),
-                group.exact ? null : btn("No son duplicados", () => dismissGroup(group.g))
+                group.exact ? null : btn("No son duplicados", () => dismissGroup(group.g)),
+                group.exact ? null : btn("Copiar informe", (e) => copyReport(group, e.currentTarget))
               ),
               h("div", { class: "vz-cards" }, [...group.g].sort((a, b) => (b === pick) - (a === pick) || order(a, b)).map((i) => card(group, i, pick)))
             );
@@ -45985,7 +46278,7 @@ ${failed.join("\n")}` : ""));
     const mute = btn("vz-mute", "Silenciar", () => {
       quiet = !quiet;
       sound();
-      paint();
+      paint2();
     });
     const speed = btn("vz-speed", "Velocidad", () => {
       if (media) media.playbackRate = SPEEDS[(SPEEDS.indexOf(media.playbackRate) + 1) % SPEEDS.length];
@@ -45996,7 +46289,7 @@ ${failed.join("\n")}` : ""));
     const root2 = h("div", { class: "vz-transport", hidden: true }, h("div", { class: "vz-seekrow" }, now, seek2, end), h("div", { class: "vz-btnrow" }, play, mute, speed, full));
     const length = () => total || (Number.isFinite(media?.duration) ? media.duration : 0);
     const clock = (t) => duration(Math.floor(t), "auto");
-    function paint() {
+    function paint2() {
       if (!media) return;
       const d = length(), t = media.currentTime || 0;
       seek2.max = d || 1;
@@ -46010,13 +46303,13 @@ ${failed.join("\n")}` : ""));
       speed.textContent = media.playbackRate.toLocaleString("es-CO") + "×";
     }
     const loop = () => {
-      paint();
+      paint2();
       frame = media && !media.paused ? requestAnimationFrame(loop) : 0;
     };
     seek2.addEventListener("input", () => {
       dragging = true;
       if (media) media.currentTime = +seek2.value;
-      paint();
+      paint2();
     });
     for (const ev of ["change", "pointerup", "pointercancel"]) seek2.addEventListener(ev, () => {
       dragging = false;
@@ -46038,7 +46331,7 @@ ${failed.join("\n")}` : ""));
         hasAudio(file).then((found) => {
           if (media !== el) return;
           audio = found ?? true;
-          paint();
+          paint2();
         });
         for (const ev of ["play", "pause", "ended", "timeupdate", "durationchange", "volumechange", "ratechange", "seeked", "loadedmetadata"])
           el.addEventListener(ev, () => {
@@ -46053,7 +46346,7 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/visor/analysis/quality/text.js
-  var num2 = (n, d = 0) => n.toLocaleString("es-CO", { maximumFractionDigits: d });
+  var num2 = (n2, d = 0) => n2.toLocaleString("es-CO", { maximumFractionDigits: d });
   var kbps = (b) => b >= 1e6 ? num2(b / 1e6, 2) + " Mbps" : num2(b / 1e3) + " kbps";
   var hz = (f) => f >= 1e3 ? num2(f / 1e3, 1) + " kHz" : num2(f) + " Hz";
   var db = (x) => x > 0 ? 20 * Math.log10(x) : -Infinity;
@@ -46080,12 +46373,12 @@ ${failed.join("\n")}` : ""));
   }
   function pixelStats(src, W, H) {
     const k = 1280 / Math.max(W, H), w = Math.max(3, Math.round(W * k)), h2 = Math.max(3, Math.round(H * k)), g = luma(src, w, h2);
-    let s = 0, s2 = 0, n = 0, mean = 0, m2 = 0, lo = 0, hi = 0;
+    let s = 0, s2 = 0, n2 = 0, mean = 0, m2 = 0, lo = 0, hi = 0;
     for (let y = 1; y < h2 - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
       s += l;
       s2 += l * l;
-      n++;
+      n2++;
     }
     for (const v of g) {
       mean += v;
@@ -46094,7 +46387,7 @@ ${failed.join("\n")}` : ""));
       if (v >= 253) hi++;
     }
     mean /= g.length;
-    return { sharp: s2 / n - (s / n) ** 2, mean, contrast: Math.sqrt(Math.max(0, m2 / g.length - mean * mean)), lo: 100 * lo / g.length, hi: 100 * hi / g.length };
+    return { sharp: s2 / n2 - (s / n2) ** 2, mean, contrast: Math.sqrt(Math.max(0, m2 / g.length - mean * mean)), lo: 100 * lo / g.length, hi: 100 * hi / g.length };
   }
   function jpegQuality(u) {
     let p = 2;
@@ -46135,7 +46428,7 @@ ${failed.join("\n")}` : ""));
   }
   function similarity(a, b, w, h2) {
     const x = luma(a, w, h2), y = luma(b, w, h2);
-    let se = 0, sum = 0, n = 0;
+    let se = 0, sum = 0, n2 = 0;
     for (let i = 0; i < x.length; i++) se += (x[i] - y[i]) ** 2;
     for (let r = 0; r + 8 <= h2; r += 8) for (let c = 0; c + 8 <= w; c += 8) {
       let mx = 0, my = 0, vx = 0, vy = 0, cv = 0;
@@ -46153,9 +46446,9 @@ ${failed.join("\n")}` : ""));
       vy = vy / 64 - my * my;
       cv = cv / 64 - mx * my;
       sum += (2 * mx * my + 6.5025) * (2 * cv + 58.5225) / ((mx * mx + my * my + 6.5025) * (vx + vy + 58.5225));
-      n++;
+      n2++;
     }
-    return { mse: se / x.length, ssim: n ? sum / n : 1 };
+    return { mse: se / x.length, ssim: n2 ? sum / n2 : 1 };
   }
 
   // src/features/visor/analysis/quality/mp4.js
@@ -46173,10 +46466,10 @@ ${failed.join("\n")}` : ""));
         const sd = find(stbl2, "stsd"), e = sd.start + sd.hs + 8, code = fourcc(u, e + 4), t = { type, code, codec: CODECS[code] || code.trim(), secs };
         const sz = find(stbl2, "stsz");
         if (sz) {
-          const q0 = sz.start + sz.hs + 4, fixed = dv.getUint32(q0), n = dv.getUint32(q0 + 4);
-          let bytes2 = fixed * n;
-          if (!fixed) for (let i = 0; i < n && q0 + 12 + 4 * i <= sz.end; i++) bytes2 += dv.getUint32(q0 + 8 + 4 * i);
-          t.samples = n;
+          const q0 = sz.start + sz.hs + 4, fixed = dv.getUint32(q0), n2 = dv.getUint32(q0 + 4);
+          let bytes2 = fixed * n2;
+          if (!fixed) for (let i = 0; i < n2 && q0 + 12 + 4 * i <= sz.end; i++) bytes2 += dv.getUint32(q0 + 8 + 4 * i);
+          t.samples = n2;
           if (secs && bytes2 && !(type === "soun" && fixed === 1)) t.rate = bytes2 * 8 / secs;
         }
         if (type === "vide") {
@@ -46200,9 +46493,9 @@ ${failed.join("\n")}` : ""));
 
   // src/features/visor/analysis/quality/audio.js
   function fft(re, im) {
-    const n = re.length;
-    for (let i = 1, j = 0; i < n; i++) {
-      let b = n >> 1;
+    const n2 = re.length;
+    for (let i = 1, j = 0; i < n2; i++) {
+      let b = n2 >> 1;
       for (; j & b; b >>= 1) j ^= b;
       j |= b;
       if (i < j) {
@@ -46210,9 +46503,9 @@ ${failed.join("\n")}` : ""));
         [im[i], im[j]] = [im[j], im[i]];
       }
     }
-    for (let len = 2; len <= n; len <<= 1) {
+    for (let len = 2; len <= n2; len <<= 1) {
       const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
-      for (let i = 0; i < n; i += len) for (let j = 0, cr = 1, ci = 0; j < len / 2; j++) {
+      for (let i = 0; i < n2; i += len) for (let j = 0, cr = 1, ci = 0; j < len / 2; j++) {
         const x = i + j, y = x + len / 2, vr = re[y] * cr - im[y] * ci, vi = re[y] * ci + im[y] * cr;
         re[y] = re[x] - vr;
         im[y] = im[x] - vi;
@@ -46283,7 +46576,7 @@ ${failed.join("\n")}` : ""));
       same
     };
   }
-  var chName = (n) => n === 1 ? "Mono" : n === 2 ? "Estéreo" : n + " canales";
+  var chName = (n2) => n2 === 1 ? "Mono" : n2 === 2 ? "Estéreo" : n2 + " canales";
   function audioRows(R, a, notes) {
     row(R, "Audio", "ach2", "Canales detectados", chName(a.channels) + (a.same ? " (los dos son iguales: en la práctica es mono)" : ""), a.same ? 1 : a.channels, 1);
     if (a.cut) row(R, "Audio", "cut", "Frecuencia máxima con señal (aprox.)", hz(a.cut), a.cut, 1);
@@ -46307,10 +46600,10 @@ ${failed.join("\n")}` : ""));
     v.currentTime = t;
     await done;
   }
-  async function openVideo(url3) {
+  async function openVideo(url2) {
     const v = Object.assign(document.createElement("video"), { muted: true, preload: "auto", playsInline: true });
     const ready = waitFor(v, "loadedmetadata");
-    v.src = url3;
+    v.src = url2;
     await ready;
     if (!Number.isFinite(v.duration)) {
       const known = waitFor(v, "durationchange");
@@ -46327,7 +46620,7 @@ ${failed.join("\n")}` : ""));
   async function analyze(file, say = () => {
   }) {
     const ext2 = (file.name.match(/\.([^.]+)$/)?.[1] || "").toLowerCase();
-    const url3 = URL.createObjectURL(file), R = [], notes = [], out = { rows: R, notes };
+    const url2 = URL.createObjectURL(file), R = [], notes = [], out = { rows: R, notes };
     let media = null;
     try {
       if (!file.size) throw new Error("El archivo está vacío.");
@@ -46368,7 +46661,7 @@ ${failed.join("\n")}` : ""));
         const vt = tracks.find((t) => t.type === "vide"), at2 = tracks.find((t) => t.type === "soun");
         let v = null;
         try {
-          v = media = await openVideo(url3);
+          v = media = await openVideo(url2);
         } catch (e) {
           if (!vt && !at2) throw new Error("No puedo leer este archivo como imagen, video ni audio.");
           notes.push("Este navegador no puede reproducir el video (códec " + (vt || at2).codec + "): solo muestro los datos del contenedor, sin medir la imagen.");
@@ -46407,20 +46700,20 @@ ${failed.join("\n")}` : ""));
         }
         if (video && v && v.videoWidth) {
           const acc = {};
-          let n = 0;
+          let n2 = 0;
           for (let i = 0; i < 5; i++) {
             say(`Midiendo la imagen: cuadro ${i + 1} de 5…`);
             try {
               await seek(v, secs * (i + 0.5) / 5);
               const st = pixelStats(v, w, h2);
               for (const k in st) acc[k] = (acc[k] || 0) + st[k];
-              n++;
+              n2++;
             } catch (e) {
               break;
             }
           }
-          if (n) {
-            for (const k in acc) acc[k] /= n;
+          if (n2) {
+            for (const k in acc) acc[k] /= n2;
             visualRows(R, acc);
           }
         }
@@ -46441,7 +46734,7 @@ ${failed.join("\n")}` : ""));
         media.removeAttribute("src");
         media.load();
       }
-      URL.revokeObjectURL(url3);
+      URL.revokeObjectURL(url2);
     }
   }
 
@@ -46464,10 +46757,10 @@ ${failed.join("\n")}` : ""));
   var HELP = "La nitidez depende mucho de lo que aparece en la imagen, y el grano también la sube: compárala solo entre versiones de la misma toma. Más tamaño, resolución o frecuencia de muestreo no garantizan más calidad, porque un archivo se puede agrandar sin ganar detalle. La calidad JPEG y la frecuencia máxima del audio son estimaciones. La imagen de un video se mide en 5 cuadros. El volumen está en RMS, no en LUFS.";
   function sharedNotes(reports, names) {
     const by = /* @__PURE__ */ new Map();
-    reports.forEach((r, i) => r.notes.forEach((n) => (by.get(n) || by.set(n, []).get(n)).push(names[i])));
+    reports.forEach((r, i) => r.notes.forEach((n2) => (by.get(n2) || by.set(n2, []).get(n2)).push(names[i])));
     return [...by].map(([note, who]) => [who.length > 1 ? `${who.slice(0, -1).join(", ")} y ${who.at(-1)}` : who[0], note]);
   }
-  function measure(it, say) {
+  function measure2(it, say) {
     it.report ||= analyze(it.file, say).catch((e) => {
       it.report = null;
       throw e;
@@ -46494,7 +46787,7 @@ ${failed.join("\n")}` : ""));
     return h(
       "div",
       { class: "vq" },
-      h("div", { class: "vq-scroll" }, h("table", {}, many ? h("thead", {}, h("tr", {}, h("th", {}), names.map((n) => h("th", { scope: "col", text: n })))) : null, h("tbody", {}, body))),
+      h("div", { class: "vq-scroll" }, h("table", {}, many ? h("thead", {}, h("tr", {}, h("th", {}), names.map((n2) => h("th", { scope: "col", text: n2 })))) : null, h("tbody", {}, body))),
       sharedNotes(reports, names).map(([who, note]) => h("p", { class: "vq-note", text: (many ? who + ": " : "") + note })),
       h("details", {}, h("summary", { text: "Cómo leer estas medidas" }), h("p", { text: HELP }))
     );
@@ -46589,7 +46882,7 @@ ${failed.join("\n")}` : ""));
         const say = (text) => out.replaceChildren(h("p", { role: "status", text }));
         say("Midiendo…");
         try {
-          const r = await measure(it, say);
+          const r = await measure2(it, say);
           out.replaceChildren(qualityTable([r]));
           button2.hidden = true;
         } catch (e) {
@@ -46805,7 +47098,7 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/editor/export/combine.js
-  var even = (n) => 2 * Math.round(n / 2);
+  var even = (n2) => 2 * Math.round(n2 / 2);
   var outputSize = (base, piece, at2) => ({
     width: even(Math.max(base.width, piece.width / at2.w)),
     height: even(Math.max(base.height, piece.height / at2.h))
@@ -46816,8 +47109,8 @@ ${failed.join("\n")}` : ""));
     try {
       const [base, piece] = await Promise.all(inputs.map((i) => i.getPrimaryVideoTrack()));
       const [z0, z1] = await Promise.all([base, piece].map((t) => t.getFirstTimestamp()));
-      const measure2 = async (t) => ({ width: await t.getDisplayWidth(), height: await t.getDisplayHeight() });
-      const size2 = outputSize(await measure2(base), await measure2(piece), at2);
+      const measure3 = async (t) => ({ width: await t.getDisplayWidth(), height: await t.getDisplayHeight() });
+      const size2 = outputSize(await measure3(base), await measure3(piece), at2);
       const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], size2);
       if (!codec) throw new Error(`Este dispositivo no puede codificar ${size2.width} × ${size2.height}.`);
       const audio = await inputs[0].getPrimaryAudioTrack();
@@ -46835,7 +47128,7 @@ ${failed.join("\n")}` : ""));
       if (sound) output.addAudioTrack(sound);
       await output.start();
       const total = await base.computeDuration() - z0;
-      const pictures = async () => {
+      const pictures2 = async () => {
         const top = new CanvasSink(piece, { poolSize: 2 });
         for await (const frame of new CanvasSink(base, { poolSize: 2 }).canvases()) {
           const t = frame.timestamp - z0;
@@ -46851,7 +47144,7 @@ ${failed.join("\n")}` : ""));
         if (!sound) return;
         for await (const { buffer } of new AudioBufferSink(audio).buffers()) await sound.add(buffer);
       };
-      await Promise.all([pictures(), copy()]);
+      await Promise.all([pictures2(), copy()]);
       await output.finalize();
       return new Blob([output.target.buffer], { type: "video/mp4" });
     } catch (e) {
@@ -46864,10 +47157,10 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/visor/analysis/place.js
-  function score(full, piece, r, n) {
+  function score(full, piece, r, n2) {
     let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const u = (i + 0.5) / n, v = (j + 0.5) / n;
+    for (let j = 0; j < n2; j++) for (let i = 0; i < n2; i++) {
+      const u = (i + 0.5) / n2, v = (j + 0.5) / n2;
       const x = piece.d[(v * piece.h | 0) * piece.w + (u * piece.w | 0)];
       const y = full.d[Math.min(full.h - 1, (r.y + v * r.h) * full.h | 0) * full.w + Math.min(full.w - 1, (r.x + u * r.w) * full.w | 0)];
       a += x;
@@ -46876,15 +47169,15 @@ ${failed.join("\n")}` : ""));
       bb += y * y;
       ab += x * y;
     }
-    const c = n * n, den = Math.sqrt((aa - a * a / c) * (bb - b * b / c));
+    const c = n2 * n2, den = Math.sqrt((aa - a * a / c) * (bb - b * b / c));
     return den ? (ab - a * b / c) / den : 0;
   }
   function findPlace(full, piece) {
     const shape = piece.h / piece.w * (full.w / full.h);
     let best2 = { score: -1 };
-    const tryAt = (r, n) => {
+    const tryAt = (r, n2) => {
       if (r.x < 0 || r.y < 0 || r.x + r.w > 1.001 || r.y + r.h > 1.001 || r.w < 0.2 || r.h < 0.2) return;
-      const s = score(full, piece, r, n);
+      const s = score(full, piece, r, n2);
       if (s > best2.score) best2 = { ...r, score: s };
     };
     for (let w = 0.3; w <= 1.0001; w += 0.025) {
@@ -47011,7 +47304,7 @@ ${failed.join("\n")}` : ""));
       ctx.globalCompositeOperation = "source-over";
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, W, H);
-      const paint = (k, box2 = { x: 0, y: 0, w: W, h: H }) => {
+      const paint2 = (k, box2 = { x: 0, y: 0, w: W, h: H }) => {
         const src = isVideo(k) ? shown[k] : items[k].audio ? null : media[k];
         const [w, ht] = src ? isVideo(k) ? [src.width, src.height] : size2(src) : [0, 0];
         if (!w) return;
@@ -47038,11 +47331,11 @@ ${failed.join("\n")}` : ""));
         const origin = canvas2.getBoundingClientRect();
         return tiles().forEach((el, k) => {
           const r = el.getBoundingClientRect();
-          paint(k, { x: (r.left - origin.left) * dpr, y: (r.top - origin.top) * dpr, w: r.width * dpr, h: r.height * dpr });
+          paint2(k, { x: (r.left - origin.left) * dpr, y: (r.top - origin.top) * dpr, w: r.width * dpr, h: r.height * dpr });
         });
       }
-      if (view2.mode === "flip") return paint(view2.held ? view2.b : view2.a);
-      paint(view2.a);
+      if (view2.mode === "flip") return paint2(view2.held ? view2.b : view2.a);
+      paint2(view2.a);
       ctx.save();
       if (view2.mode === "curtain") {
         const x = Math.round(view2.split / 100 * W);
@@ -47051,7 +47344,7 @@ ${failed.join("\n")}` : ""));
         ctx.clip();
         ctx.fillRect(x, 0, W - x, H);
       } else ctx.globalCompositeOperation = "difference";
-      paint(view2.b);
+      paint2(view2.b);
       ctx.restore();
     }
     const fit = () => {
@@ -47118,7 +47411,7 @@ ${failed.join("\n")}` : ""));
     const root2 = h("div", { class: "cmpv-stage" }, layers2, handle);
     const view2 = { mode: "side", a: 0, b: 1, held: false, split: 50, zoom: 1, x: 50, y: 50 };
     const clamp2 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    function paint() {
+    function paint2() {
       root2.dataset.mode = view2.mode;
       root2.classList.toggle("portrait", items.every((i) => i.h > i.w));
       root2.classList.toggle("zoomed", view2.zoom > 1);
@@ -47139,7 +47432,7 @@ ${failed.join("\n")}` : ""));
     root2.prepend(screen.canvas);
     const set = (changes) => {
       Object.assign(view2, changes);
-      paint();
+      paint2();
       screen.update();
     };
     let drag = null;
@@ -47197,12 +47490,12 @@ ${failed.join("\n")}` : ""));
         });
       }
     };
-    paint();
+    paint2();
     return api;
   }
 
   // src/features/visor/compare/player.js
-  function createPlayer(items, media, onTick, offsets = items.map(() => 0), { frames: frames2 = [], onSettled = () => {
+  function createPlayer2(items, media, onTick, offsets = items.map(() => 0), { frames: frames2 = [], onSettled = () => {
   } } = {}) {
     let waited = 0, t = 0, playing2 = false, frame = 0, previous = 0, audible = -1, placing = false, wanted = false, dead = false;
     const videos = () => items.map((it, k) => [it, media[k], k]).filter(([it]) => it.timed);
@@ -47428,9 +47721,9 @@ ${failed.join("\n")}` : ""));
   function likeness(a, b) {
     let top = null;
     for (const c of align(a, b)) {
-      const n = c.pairs.length;
-      if (n < (a.video ? 2 : 1)) continue;
-      const sim = c.pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / n, score2 = sim * Math.min(1, n / 4);
+      const n2 = c.pairs.length;
+      if (n2 < (a.video ? 2 : 1)) continue;
+      const sim = c.pairs.reduce((t, [x, y]) => t + ncc(x, y), 0) / n2, score2 = sim * Math.min(1, n2 / 4);
       if (!top || score2 > top.score) top = { score: score2, sim };
     }
     return top ? Math.round(Math.max(0, top.sim) * 100) + " %" : "No comparable";
@@ -47499,7 +47792,7 @@ ${failed.join("\n")}` : ""));
       const offsetsNow = L.map(() => 0);
       const stage = createStage(L, { offsets: offsetsNow, playing: () => !!player?.playing, busy: () => !!player?.busy }), urls = stage.urls, videos = L.some((i) => i.timed);
       const s = session = { L, stage, alive: true, search: 0 };
-      player = s.player = createPlayer(L, stage.media, () => tick2(), offsetsNow, { frames: frames2, onSettled: () => stage.screen.present(true) });
+      player = s.player = createPlayer2(L, stage.media, () => tick2(), offsetsNow, { frames: frames2, onSettled: () => stage.screen.present(true) });
       const btn = (text, onclick, cls = "") => h("button", { type: "button", class: "cmpv-btn " + cls, text, onclick });
       const iconBtn = (name, label, onclick) => h("button", { type: "button", class: "vz-dark", "aria-label": label, title: label, onclick }, icon(name));
       const pick = (label, list, value, onchange) => {
@@ -47751,9 +48044,9 @@ ${failed.join("\n")}` : ""));
         }
         if (!res.length) return null;
         const mse = res.reduce((t, r) => t + r.mse, 0) / res.length, ssim = res.reduce((t, r) => t + r.ssim, 0) / res.length;
-        const n = (v, d) => v.toLocaleString("es-CO", { maximumFractionDigits: d });
+        const n2 = (v, d) => v.toLocaleString("es-CO", { maximumFractionDigits: d });
         s.worst = x.video ? res.reduce((m, r) => r.ssim < m.ssim ? r : m).t : null;
-        return `SSIM ${n(ssim, 4)} (1 = idénticos) y PSNR ${mse ? n(10 * Math.log10(65025 / mse), 1) + " dB" : "infinito"} entre ${letter(a)} y ${letter(b)}` + (x.video ? `, en 5 momentos${Math.abs(shift) > 0.04 ? ` con desfase de ${n(shift, 2)} s` : ""}.` : ".");
+        return `SSIM ${n2(ssim, 4)} (1 = idénticos) y PSNR ${mse ? n2(10 * Math.log10(65025 / mse), 1) + " dB" : "infinito"} entre ${letter(a)} y ${letter(b)}` + (x.video ? `, en 5 momentos${Math.abs(shift) > 0.04 ? ` con desfase de ${n2(shift, 2)} s` : ""}.` : ".");
       }
       const measured = L.map((it) => `${it.file.name}|${it.file.size}|${it.file.lastModified}`).join("~");
       function showQuality({ fid, worst, reports }) {
@@ -47775,7 +48068,7 @@ ${failed.join("\n")}` : ""));
           const reports = [];
           for (const [i, it] of L.entries()) {
             try {
-              reports.push(await measure(it, (t) => {
+              reports.push(await measure2(it, (t) => {
                 if (!stale()) line(`${letter(i)}: ${t}`);
               }));
             } catch (e) {

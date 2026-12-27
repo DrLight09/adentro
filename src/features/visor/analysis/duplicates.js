@@ -30,7 +30,7 @@ async function readBoth(a, b, stopped) {
 export const pairKey = (a, b) => [a, b].map(i => `${i.file.name}|${i.file.size}`).sort().join('~');
 
 /* Devuelve [{ exact, g, twins }] o null si se detuvo. twins[i] es el número de copia exacta de g[i]. */
-export async function findDuplicates(items, { level, dismissed = new Set(), stopped = () => false, progress = () => {}, verify = async () => false } = {}) {
+export async function findDuplicates(items, { level, dismissed = new Set(), stopped = () => false, progress = () => {}, verify = async () => false, confirm = async () => false } = {}) {
   const clusters = [];
   for (const [i, item] of [...items].sort(byPath).entries()) {
     if (stopped()) return null;
@@ -55,7 +55,12 @@ export async function findDuplicates(items, { level, dismissed = new Set(), stop
       if (Date.now() - painted > 100) { await new Promise(r => setTimeout(r)); painted = Date.now(); }   // deja pintar el avance
       if (stopped()) return null;
       if (used.has(other) || dismissed.has(pairKey(c[0], other[0]))) continue;
-      const hit = matchPair(c[0], other[0], level);
+      let hit = matchPair(c[0], other[0], level);
+      if (hit?.still) {
+        const proven = await confirm(c[0], other[0], level, !!hit.mirrored);
+        if (proven === null) failed++;
+        if (!proven) hit = null;
+      }
       const deep = hit ? false : await verify(c[0], other[0], level, stopped);
       if (deep === null) failed++;
       if (!hit && !deep) continue;
