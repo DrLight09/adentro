@@ -39,3 +39,11 @@ test('quitar, reordenar, deshacer y rehacer', () => {
   assert.equal(H.redo(H.undo(h)).now, h.now);
   assert.equal(H.commit(h, h.now), h);
 });
+
+import { locate, startOf } from '../src/features/editor/timing/timeline.js';
+test('posición en la tira', () => {
+  const two = C.split(one, 1, 0.2, b);
+  assert.deepEqual(locate(two, startOf(two, 1), b), { i: 1, frame: 3 });
+  assert.deepEqual(locate(two, 99, b), { i: 1, frame: 5 });
+  assert.deepEqual(locate(C.move(two, 2, 0), 0, b), { i: 0, frame: 3 });
+});

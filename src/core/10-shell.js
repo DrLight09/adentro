@@ -194,7 +194,7 @@
     syncWorking();
   }
   function renderCaps() {
-    const GROUPS = [['Documentos', ['tools', 'markdown']], ['Imagen', ['imgedit', 'svg']], ['Video y audio', ['video-compress', 'video-mp4', 'quality']], ['Para cualquier archivo', []]];
+    const GROUPS = [['Documentos', ['tools', 'markdown']], ['Imagen', ['imgedit', 'svg']], ['Video y audio', ['video-cortar', 'video-compress', 'video-mp4', 'quality']], ['Para cualquier archivo', []]];
     const groupOf = id => { const i = GROUPS.findIndex(g => g[1].includes(id)); return i < 0 ? GROUPS.length - 1 : i; };
     const card = a => h('li', null, h('button', { type: 'button', 'data-tool': a.id, title: a.desc || a.label }, icon(a.id), h('b', { text: a.label })));
     $('#caps').replaceChildren(...GROUPS.flatMap(([name], i) => {

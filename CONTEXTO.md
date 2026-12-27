@@ -264,5 +264,18 @@ Sin comprobar: en el teléfono con la carpeta real.
 - `shared/dom.js` `mount()`: usarlo en vez de `replaceChildren` cuando haya hijos opcionales (origen del texto «null»).
 - Comprobado: `npm test` (23) y Chromium a 390 px con WebM de prueba.
 
-## Editor de video (27 dic)
-Plan: adentro-editor-video-plan.md. Etapa 1 empezada: src/features/editor/{timing/frames.js,project/clips.js,project/history.js} y tests/editor-cuts.test.js. Pantalla en ui/editor.js (acción «Cortar video», dentro del paquete visor; vista previa con <video>, provisional). Autoguardado en localStorage y exportación en export/render.js (recomprime, salida en memoria). Falta: tira deslizante, copia sin recomprimir, escritura por partes. Sin probar en APK.
+## Editor de video (27 dic): estado actual
+El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, los .md siempre al día y **todo con diseño de app moderna, sin apariencia de página web**. Plan: `adentro-editor-video-plan.md`.
+
+**Hecho** (47 pruebas pasan; pantalla comprobada solo en Chromium de computador)
+- `src/features/editor/`: `timing/` (cuadros, tira), `project/` (segmentos, historial), `ui/editor.js`, `export/render.js`, `editor.css`. Acción «Cortar video» dentro del paquete `visor`.
+- Pantalla completa: cursor fijo, tira con miniaturas y bloques, reproducir, dividir, borrar, mover, bordes arrastrables en el bloque elegido, cuadro a cuadro, zoom con botones, deshacer/rehacer, autoguardado, exportar MP4 (recomprime, en memoria).
+
+- «Cortar video» abre el editor directo (acción `run`, sin pantalla intermedia ni barra inferior); barra de herramientas con iconos.
+
+**Falta**
+- Modernizar las demás pantallas de herramientas (encabezado, «Tus archivos», barra inferior de acciones).
+- Probar en el APK (fluidez, arrastre, botón atrás, guardar el archivo).
+- Zoom con dos dedos; reordenar manteniendo presionado; varios videos en la tira.
+- Copia sin recomprimir y escritura por partes. Vista previa exacta (hoy `<video>`).
+- Después: parche y bordes (etapas 2 y 3).
