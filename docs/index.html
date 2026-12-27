@@ -309,6 +309,8 @@ dialog.pj-dlg::before{background:inherit}
 @media(prefers-color-scheme:dark){:root{--bg:#0e1311;--surface:#161c19;--ink:#e9eeea;--muted:#98a59d;--line:#232d28;--line-strong:#3a4841;--tint:#1a2b23;--accent:#7fd4a8;--accent-hover:#a0e2bf;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35)}}
 html{height:100%;scroll-behavior:smooth;-webkit-tap-highlight-color:transparent}
 body{min-height:100%;min-height:100dvh;overscroll-behavior-y:contain;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--bg)}
+/* con una pantalla modal abierta lo de atrás no se desplaza (vale para todos los diálogos) */
+html:has(dialog:modal),html:has(dialog:modal) body{overflow:hidden;overscroll-behavior:none}
 button,.drop,.sh-act,.tabbtn,summary{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,select,textarea{font-size:16px!important} /* evita el zoom automático de iOS */
 .wrap{max-width:960px;padding:calc(var(--sat) + 12px) 20px calc(var(--tab-h) + var(--sab) + 120px)}
@@ -1274,44 +1276,44 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 @media(prefers-reduced-motion:reduce){dialog.sheet{animation:none}}
 
 .cfg-screen.has-nav .cfg-back{display:none}
-.ed[open]{display:flex;flex-direction:column;gap:8px;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;
-  padding:var(--sat,0px) 0 var(--sab,0px);background:#000;color:#fff}
-.ed button,.ed a{min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:8px;background:#222;color:#fff;font:inherit}
-.ed button:disabled{opacity:.4}
-.ed header{display:flex;gap:8px;margin:0;padding:8px}
-.ed header button:first-child{margin-right:auto}
-.ed-view{flex:1;min-height:0;width:100%;object-fit:contain}
-.ed-time{padding:0 12px;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.ed-bar{display:flex;justify-content:center;gap:8px;padding:0 8px;flex-wrap:wrap}
-.ed-line{position:relative}
-.ed-line::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
-.ed-strip{overflow-x:auto;touch-action:pan-x;padding:8px 0;scrollbar-width:none;overscroll-behavior-x:contain}
-.ed-track{display:flex;width:max-content;padding:0 50vw}
-.ed-block{position:relative;height:56px;flex:none}
-.ed-tile{position:absolute;top:0;bottom:0;width:52px;background-size:cover;background-position:center}
-.ed-block{overflow:hidden}
-.ed-block::after{content:"";position:absolute;inset:0;border:solid #000;border-width:0 2px;pointer-events:none}
-.ed-block.on::after{border:3px solid #fff;border-width:3px 3px}
-.ed-grip{position:absolute;top:0;bottom:0;width:22px;background:#fff;touch-action:none;z-index:1}
-.ed-grip.in{left:0}
-.ed-grip.out{right:0}
+.ed[open]{--ed-bg:#17161d;--ed-panel:#201f29;display:flex;flex-direction:column;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;box-sizing:border-box;
+  padding:var(--sat,0px) 0 var(--sab,0px);background:var(--ed-bg);color:#fff;overflow:hidden;overscroll-behavior:none}
+.ed>*{min-width:0;flex-shrink:0}
+.ed button,.ed a{min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:#fff;font:inherit}
+.ed button:disabled{opacity:.35}
+.ed svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ed header{display:flex;justify-content:space-between;align-items:center;margin:0;padding:8px 12px;position:static;background:none}
+.ed .ed-icon{display:inline-grid;place-items:center;padding:0;min-width:40px}
+.ed header .ed-save,.ed-result a{background:var(--accent);color:var(--on-accent);font-weight:700;padding:0 22px}
+.ed>.ed-view{flex:1 1 0;min-height:0;width:100%;object-fit:contain;background:#000}
+.ed.loading>.ed-view{background:#000 radial-gradient(closest-side,transparent 70%,#000 0) center/0 0}
+.ed.loading::after{content:"";position:absolute;left:calc(50% - 22px);top:40%;width:44px;height:44px;box-sizing:border-box;border-radius:50%;border:4px solid #ffffff26;border-top-color:var(--accent);animation:ed-spin .8s linear infinite}
+@keyframes ed-spin{to{transform:rotate(1turn)}}
 .ed-result{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 8px;text-align:center}
 .ed-result p{flex-basis:100%;margin:0;font-size:13px}
-.ed .ed-result button{background:#222}
-.ed button,.ed a{border-radius:999px;background:transparent}
-.ed header .ed-save,.ed-result a{background:var(--accent);color:var(--on-accent);font-weight:600}
-.ed-result a{display:inline-flex;align-items:center}
-.ed-bar button{background:#1b1b1f}
-.ed-bar button:nth-child(3){min-width:56px;min-height:56px;background:#fff;color:#000}
-.ed-tools{display:grid;grid-template-columns:repeat(4,1fr);padding:8px 4px;background:#141417;border-radius:20px 20px 0 0}
-.ed .ed-tools button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;border-radius:12px;font-size:12px}
-.ed .ed-tools button:active{background:#2a2a30}
-.ed-tools svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.ed-grip{border-radius:4px}
-.ed-block{background:#26262b}
-.ed-block.mute .ed-tile{opacity:.45}
+.ed .ed-result button{background:var(--ed-panel)}
+.ed-bar{display:flex;justify-content:space-between;align-items:center;padding:6px 8px}
+.ed .ed-play{display:grid;place-items:center;padding:0;width:52px;height:52px;background:#fff;color:#000}
+.ed .ed-play svg{fill:currentColor}
+.ed-tools{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(68px,1fr);overflow:auto hidden;scrollbar-width:none;padding:6px 4px;background:var(--ed-panel);border-radius:18px 18px 0 0}
+.ed .ed-tools button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:60px;padding:0 2px;border-radius:14px;font-size:12px;color:#d8d6e4}
+.ed .ed-tools button:active{background:#2e2c3b}
 .ed .ed-tools button.sel{background:var(--accent);color:var(--on-accent)}
-.ed .ed-tools{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr}
+.ed-line{position:relative;background:var(--ed-panel)}
+.ed-line::after{content:"";position:absolute;left:calc(50% - 1.5px);top:6px;bottom:6px;width:3px;border-radius:3px;background:#fff;pointer-events:none;z-index:2}
+.ed-strip{overflow:auto hidden;touch-action:pan-x;padding:14px 0;scrollbar-width:none;overscroll-behavior-x:contain}
+.ed-track{display:flex;width:max-content;padding:0 50vw}
+.ed .ed-add{position:absolute;left:12px;top:50%;translate:0 -50%;z-index:3;display:grid;place-items:center;padding:0;width:48px;height:48px;border-radius:16px;background:var(--accent);color:var(--on-accent);box-shadow:0 4px 14px #0009}
+.ed-time{display:block;padding:6px 12px 10px;background:var(--ed-panel);text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-variant-numeric:tabular-nums;color:#b9b6c8}
+.ed-block{position:relative;height:56px;flex:none;overflow:hidden;background:#2b2a36}
+.ed-block::after{content:"";position:absolute;inset:0;border:solid var(--ed-panel);border-width:0 2px;pointer-events:none}
+.ed-block.on::after{border:3px solid #fff}
+.ed-block.mute .ed-tile{opacity:.45}
+.ed-tile{position:absolute;top:0;bottom:0;width:52px;background-size:cover;background-position:center}
+.ed-grip{position:absolute;top:0;bottom:0;width:22px;background:#fff;touch-action:none;z-index:1;border-radius:4px}
+.ed-grip.in{left:0}
+.ed-grip.out{right:0}
+@media (max-height:520px){.ed header{padding:2px 8px}.ed .ed-tools button{min-height:44px}.ed .ed-tools svg{display:none}}
 .ed-out{position:absolute;inset:0;z-index:5;overflow-y:auto;background:#0d0c10;padding:var(--sat,0px) 0 var(--sab,0px);animation:ed-up .25s ease-out}
 .ed-out-body{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:12px;min-height:100%;box-sizing:border-box;max-width:460px;margin:auto;padding:20px;text-align:center}
 .ed-out h2{margin:0;font-size:22px}
@@ -1326,6 +1328,11 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 @keyframes ed-up{from{transform:translateY(24px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.ed-out{animation:none}}
 .ed-out .ed-saved{color:#7ddc9a;font-weight:600;overflow-wrap:anywhere}
+.ed>*{min-width:0}
+.ed>header,.ed>.ed-bar,.ed>.ed-line,.ed>.ed-tools{flex-shrink:0}
+.ed .ed-tools button{min-width:0}
+.ed .ed-tools{grid-auto-columns:minmax(0,1fr)}
+@media (max-height:480px){.ed header{padding:4px 8px}.ed .ed-tools svg{display:none}}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -9515,11 +9522,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   };
   function icon(name) {
     const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
-    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    const svg2 = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg2.setAttribute(k, v);
     path2.setAttribute("d", PATHS[name]);
-    svg.append(path2);
-    return svg;
+    svg2.append(path2);
+    return svg2;
   }
 
   // src/features/editor/timing/frames.js
@@ -43859,11 +43866,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     try {
       const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-      const times2 = await frameTimes(file);
-      if (!video || !times2 || !await video.canDecode()) throw new Error("video no decodificable");
+      if (!video || !await video.canDecode()) throw new Error("video no decodificable");
       const zero = await video.getFirstTimestamp();
-      const bounds = boundsOf(times2, await input.computeDuration() - zero);
-      return {
+      const duration2 = await input.computeDuration() - zero;
+      const fps2 = (await video.computePacketStats(90)).averagePacketRate || 30;
+      const bounds = boundsOf(Array.from({ length: Math.max(2, Math.floor(duration2 * fps2)) }, (_, i) => i / fps2), duration2);
+      const source = {
         id,
         file,
         video,
@@ -43878,6 +43886,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         step: Math.max(1, bounds.at(-1) / 120),
         close: () => input.dispose()
       };
+      frameTimes(file).then((times2) => {
+        if (times2) source.bounds = boundsOf(times2, duration2);
+      });
+      return source;
     } catch (e) {
       input.dispose();
       throw e;
@@ -44081,6 +44093,31 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       last3 = 0;
     }, { signal, passive: true });
   }
+
+  // src/features/editor/ui/icons.js
+  var PATHS2 = {
+    back: "M19 12H5M11 6l-6 6 6 6",
+    undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
+    redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
+    play: "M8 5l11 7-11 7z",
+    pause: "M8 5v14M16 5v14",
+    prev: "M6 6v12M19 6l-9 6 9 6z",
+    next: "M18 6v12M5 6l9 6-9 6z",
+    zoomin: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11h6M11 8v6",
+    zoomout: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11h6",
+    cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6",
+    speed: "M4 18a9 9 0 1 1 16 0M12 14l4-5",
+    format: "M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4M8 9h8v6H8z",
+    turn: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
+    flip: "M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z",
+    add: "M12 5v14M5 12h14",
+    sound: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6",
+    split: "M12 3v18M8 7H4v10h4M16 7h4v10h-4",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+    left: "M20 12H5M11 6l-6 6 6 6",
+    right: "M4 12h15M13 6l6 6-6 6"
+  };
+  var svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS2[name]}"/></svg>`;
 
   // src/shared/format.js
   var KEY = "ad-mm-fmt";
@@ -44377,17 +44414,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   };
 
   // src/features/editor/ui/editor.js
-  var ICONS = {
-    cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6",
-    turn: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
-    flip: "M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z",
-    add: "M12 5v14M5 12h14",
-    sound: "M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6",
-    split: "M12 3v18M8 7H4v10h4M16 7h4v10h-4",
-    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
-    left: "M20 12H5M11 6l-6 6 6 6",
-    right: "M4 12h15M13 6l6 6-6 6"
-  };
   var pickVideos = () => new Promise((ok) => {
     const input = h("input", { type: "file", accept: "video/*", multiple: true });
     input.onchange = () => ok([...input.files]);
@@ -44407,7 +44433,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const button = (text, fn, label) => h("button", { type: "button", onclick: fn, "aria-label": label || text }, text);
     const tool = (name, text, fn) => {
       const b = button("", fn, text);
-      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg><span>${text}</span>`;
+      b.innerHTML = `${svg(name)}<span>${text}</span>`;
+      return b;
+    };
+    const iconButton = (name, fn, label) => {
+      const b = button("", fn, label);
+      b.className = "ed-icon";
+      b.innerHTML = svg(name);
       return b;
     };
     const open2 = () => {
@@ -44426,344 +44458,350 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (e.target === dialog2) close();
     });
     document.body.append(dialog2);
-    const head = h("header", {}, button("‹", () => close(), "Volver"));
-    dialog2.append(head, video, time, result);
-    open2();
-    const addSource = async (file, id = newSourceId(sources.keys())) => {
-      const known = [...sources.values()].find((s) => findFile(refOf(s.id, s.file), [file]));
-      if (known) return known;
-      try {
-        const source = await openSource(id, file);
-        if (ending.signal.aborted) {
-          source.close();
-          return null;
-        }
-        sources.set(id, source);
-        return source;
-      } catch (e) {
-        console.error(e);
-        return null;
-      }
-    };
-    const fullClip2 = (s) => fullClip(s.id, s.bounds);
-    const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}` + (montage ? "|unido" : "");
-    let saved;
+    const head = h("header", {}, iconButton("back", () => close(), "Volver"));
+    dialog2.append(head, video, result, time);
+    dialog2.classList.add("loading");
     try {
-      if (!montage) saved = load(JSON.parse(localStorage.getItem(key)), first2);
-    } catch {
-    }
-    let available = [...files, ...window.Visor.workspace.entries.map((e) => e.file)];
-    while (saved) {
-      const missing = [];
-      for (const ref of saved.sources) {
-        if (sources.has(ref.id)) continue;
-        const file = findFile(ref, available);
-        if (!file || (await addSource(file, ref.id))?.id !== ref.id) missing.push(ref);
-      }
-      if (!missing.length || ending.signal.aborted) break;
-      time.textContent = "Este montaje también usa: " + missing.map((r) => r.name).join(", ");
-      const more2 = await new Promise((ok) => mount(
-        result,
-        button("Elegir esos videos", () => pickVideos().then(ok)),
-        button("Quitarlos del montaje", () => ok(null))
-      ));
-      mount(result);
-      time.textContent = "Leyendo…";
-      if (more2) available = [...more2, ...available];
-      else {
-        saved = without(saved, missing.map((r) => r.id));
-      }
-    }
-    if (saved && !saved.clips.every((c) => c.out <= sources.get(c.input).end + 1e-3)) saved = null;
-    let list = saved?.clips || [];
-    const failed = [];
-    for (const file of saved && files.length === 1 ? [] : files) {
-      if (ending.signal.aborted) return;
-      const source = await addSource(file);
-      if (!source) failed.push(file.name);
-      else if (!list.some((c) => c.input === source.id)) list = add(list, fullClip2(source));
-    }
-    if (ending.signal.aborted) return;
-    if (montage && !failed.length) {
-      const opened = [];
-      for (const file of files) opened.push(await addSource(file));
-      list = montage.reduce((all, p) => {
-        const s = opened[p.which], out = Math.min(p.out, s.end);
-        return out > p.in ? add(all, { ...fullClip2(s), in: p.in, out }) : all;
-      }, []);
-    }
-    if (!list.length) {
-      time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
-      return;
-    }
-    if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
-    player = createPlayer(video, sources);
-    let history = start({ format: saved?.format || FORMAT, clips: list });
-    let pos = 0, selected = null, pps = 26, scrolled = 0, dragging = false;
-    const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
-    let strips = Promise.resolve();
-    const clips = () => history.now.clips;
-    const format = () => history.now.format;
-    const total = () => startOf(clips(), clips().length);
-    const here = () => locate(clips(), pos, boundsFor);
-    const current = () => clips().find((c) => c.id === selected) || clips()[here().i];
-    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
-    const tape = createStrip(strip, track, sourceOf);
-    function show2(seek2 = true) {
-      const { i, frame } = here(), bounds = boundsFor(clips()[i]);
-      const text = `${fmt(pos)} / ${fmt(total())}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : "");
-      if (time.textContent !== text) time.textContent = text;
-      if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
-      return i;
-    }
-    function place() {
-      strip.scrollLeft = pos * pps;
-      scrolled = strip.scrollLeft;
-      tape.view();
-    }
-    function go(t) {
-      pos = Math.min(total(), Math.max(0, t));
-      place();
-      show2();
-    }
-    function draw2(list2 = clips()) {
-      tape.draw(list2, pps, (c) => {
-        const block = h("div", {
-          class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
-          onclick: () => {
-            selected = selected === c.id ? null : c.id;
-            draw2();
-          }
+      let show2 = function(seek2 = true) {
+        const { i, frame } = here(), bounds = boundsFor(clips()[i]);
+        const text = `${fmt(pos)} / ${fmt(total())}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : "");
+        if (time.textContent !== text) time.textContent = text;
+        if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
+        return i;
+      }, place = function() {
+        strip.scrollLeft = pos * pps;
+        scrolled = strip.scrollLeft;
+        tape.view();
+      }, go = function(t) {
+        pos = Math.min(total(), Math.max(0, t));
+        place();
+        show2();
+      }, draw2 = function(list2 = clips()) {
+        tape.draw(list2, pps, (c) => {
+          const block = h("div", {
+            class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
+            onclick: () => {
+              selected = selected === c.id ? null : c.id;
+              draw2();
+            }
+          });
+          if (c.id === selected) for (const edge of ["in", "out"])
+            block.append(h("i", { class: "ed-grip " + edge, onpointerdown: (e) => drag(e, c.id, edge), onclick: (e) => e.stopPropagation() }));
+          return block;
         });
-        if (c.id === selected) for (const edge of ["in", "out"])
-          block.append(h("i", { class: "ed-grip " + edge, onpointerdown: (e) => drag(e, c.id, edge), onclick: (e) => e.stopPropagation() }));
-        return block;
-      });
-    }
-    const keep = () => {
-      const refs = [...sources.values()].map((s) => refOf(s.id, s.file));
+      }, apply = function(next2, focus) {
+        pause2();
+        const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
+        history = next2;
+        keep();
+        const j = clips().findIndex((c) => c.id === focus);
+        if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
+        if (!clips().some((c) => c.id === selected)) selected = null;
+        draw2();
+        go(pos);
+      }, drag = function(e, id, edge) {
+        e.preventDefault();
+        e.stopPropagation();
+        pause2();
+        const before = clips(), c = before.find((x) => x.id === id), bounds = boundsFor(c), x0 = e.clientX, first3 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
+        let next2 = before;
+        dragging = true;
+        const moving = (ev) => {
+          const n2 = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first3;
+          next2 = nudge(before, id, edge, n2, bounds);
+          const now = next2.find((x) => x.id === id);
+          draw2(next2);
+          if (edge === "in") track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + "px";
+          const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
+          player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next2 }, i0);
+          time.textContent = `Dura ${fmt(lengthOf(now))}`;
+        };
+        const stop2 = () => {
+          removeEventListener("pointermove", moving);
+          removeEventListener("pointerup", stop2);
+          removeEventListener("pointercancel", stop2);
+          dragging = false;
+          track.style.marginLeft = "";
+          const i = next2.findIndex((x) => x.id === id), now = next2[i];
+          const t = startOf(next2, i) + (edge === "out" ? (bounds[boundAt(bounds, now.out) - 1] - now.in) / speedOf(now) : 0);
+          pos = t;
+          commit2(next2);
+        };
+        addEventListener("pointermove", moving);
+        addEventListener("pointerup", stop2);
+        addEventListener("pointercancel", stop2);
+      }, pause2 = function() {
+        player?.stop();
+        playing2 = false;
+        play.innerHTML = svg("play");
+        window.Visor.awake("editor", false);
+      }, toggle = function() {
+        if (playing2) return pause2();
+        if (pos >= total() - 0.05) go(0);
+        playing2 = true;
+        play.innerHTML = svg("pause");
+        window.Visor.awake("editor", true);
+        player.play(history.now, pos, (t) => {
+          pos = t;
+          place();
+          show2(false);
+        }, pause2).catch((e) => {
+          console.error(e);
+          pause2();
+        });
+      }, loadStrip = function(source) {
+        strips = strips.then(() => loadThumbs(
+          source,
+          () => !ending.signal.aborted,
+          () => tape.view(),
+          () => playing2
+        )).catch((e) => console.error(e));
+      };
+      open2();
+      const addSource = async (file, id = newSourceId(sources.keys())) => {
+        const known = [...sources.values()].find((s) => findFile(refOf(s.id, s.file), [file]));
+        if (known) return known;
+        time.textContent = `Abriendo ${file.name}…`;
+        const slow = setTimeout(() => {
+          time.textContent = `Sigo abriendo ${file.name}. Si está en la nube, puede tardar.`;
+        }, 6e3);
+        try {
+          const source = await openSource(id, file);
+          if (ending.signal.aborted) {
+            source.close();
+            return null;
+          }
+          sources.set(id, source);
+          return source;
+        } catch (e) {
+          console.error(e);
+          return null;
+        } finally {
+          clearTimeout(slow);
+        }
+      };
+      const fullClip2 = (s) => fullClip(s.id, s.bounds);
+      const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}` + (montage ? "|unido" : "");
+      let saved;
       try {
-        localStorage.setItem(key, JSON.stringify(save(history.now, refs)));
+        if (!montage) saved = load(JSON.parse(localStorage.getItem(key)), first2);
       } catch {
       }
-    };
-    function apply(next2, focus) {
-      pause2();
-      const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
-      history = next2;
-      keep();
-      const j = clips().findIndex((c) => c.id === focus);
-      if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
-      if (!clips().some((c) => c.id === selected)) selected = null;
-      draw2();
-      go(pos);
-    }
-    const commit2 = (list2, focus) => apply(commit(history, list2 === clips() ? history.now : { ...history.now, clips: list2 }), focus);
-    function drag(e, id, edge) {
-      e.preventDefault();
-      e.stopPropagation();
-      pause2();
-      const before = clips(), c = before.find((x) => x.id === id), bounds = boundsFor(c), x0 = e.clientX, first3 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
-      let next2 = before;
-      dragging = true;
-      const moving = (ev) => {
-        const n2 = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first3;
-        next2 = nudge(before, id, edge, n2, bounds);
-        const now = next2.find((x) => x.id === id);
-        draw2(next2);
-        if (edge === "in") track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + "px";
-        const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
-        player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next2 }, i0);
-        time.textContent = `Dura ${fmt(lengthOf(now))}`;
-      };
-      const stop2 = () => {
-        removeEventListener("pointermove", moving);
-        removeEventListener("pointerup", stop2);
-        removeEventListener("pointercancel", stop2);
-        dragging = false;
-        track.style.marginLeft = "";
-        const i = next2.findIndex((x) => x.id === id), now = next2[i];
-        const t = startOf(next2, i) + (edge === "out" ? (bounds[boundAt(bounds, now.out) - 1] - now.in) / speedOf(now) : 0);
-        pos = t;
-        commit2(next2);
-      };
-      addEventListener("pointermove", moving);
-      addEventListener("pointerup", stop2);
-      addEventListener("pointercancel", stop2);
-    }
-    strip.addEventListener("scroll", () => {
-      tape.view();
-      if (dragging || playing2 || Math.abs(strip.scrollLeft - scrolled) < 1) return;
-      scrolled = strip.scrollLeft;
-      pos = Math.min(total(), scrolled / pps);
-      show2();
-    });
-    strip.addEventListener("pointerdown", () => pause2());
-    function pause2() {
-      player?.stop();
-      playing2 = false;
-      play.textContent = "▶";
-      window.Visor.awake("editor", false);
-    }
-    function toggle() {
-      if (playing2) return pause2();
-      if (pos >= total() - 0.05) go(0);
-      playing2 = true;
-      play.textContent = "❚❚";
-      window.Visor.awake("editor", true);
-      player.play(history.now, pos, (t) => {
-        pos = t;
-        place();
-        show2(false);
-      }, pause2).catch((e) => {
-        console.error(e);
-        pause2();
-      });
-    }
-    const play = button("▶", toggle, "Reproducir o pausar");
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) pause2();
-    }, { signal: ending.signal });
-    const frameStep = (n2) => {
-      pause2();
-      const { i, frame } = here(), c = clips()[i], bounds = boundsFor(c), f = frame + n2;
-      if (f < boundAt(bounds, c.in)) return go(startOf(clips(), i) - 1e-4);
-      go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + (bounds[f] - c.in) / speedOf(c) + 1e-4);
-    };
-    const zoom = (k) => {
-      pause2();
-      pps = Math.min(400, Math.max(8, pps * k));
-      draw2();
-      place();
-    };
-    pinch(strip, zoom, ending.signal);
-    const edit = (change) => {
-      const c = current();
-      selected = c.id;
-      commit2(change(c), c.id);
-    };
-    const shift = (n2) => edit((c) => move(clips(), c.id, clips().indexOf(c) + n2));
-    const set = (change) => edit((c) => clips().map((o) => o === c ? { ...c, ...change(c) } : o));
-    const choice = (text, on, fn) => {
-      const b = button(text, fn);
-      if (on) b.classList.add("sel");
-      return b;
-    };
-    const setFormat = (change) => {
-      apply(commit(history, { ...history.now, format: { ...format(), ...change } }));
-      menu("format");
-    };
-    const split2 = () => {
-      pause2();
-      const { i, frame } = here(), c = clips()[i];
-      selected = null;
-      commit2(split(clips(), c.id, boundsFor(c)[frame], boundsFor(c)));
-    };
-    async function addVideos(b) {
-      pause2();
-      const after = current().id, chosen = await pickVideos();
-      if (!chosen.length || ending.signal.aborted) return;
-      b.disabled = true;
-      result.textContent = "Leyendo…";
-      let next2 = clips(), last3 = after, added = null;
-      const bad = [];
-      for (const file of chosen) {
-        const source = await addSource(file);
-        if (ending.signal.aborted) return;
-        if (!source) {
-          bad.push(file.name);
-          continue;
+      let available = [...files, ...window.Visor.workspace.entries.map((e) => e.file)];
+      while (saved) {
+        const missing = [];
+        for (const ref of saved.sources) {
+          if (sources.has(ref.id)) continue;
+          const file = findFile(ref, available);
+          if (!file || (await addSource(file, ref.id))?.id !== ref.id) missing.push(ref);
         }
-        next2 = add(next2, fullClip2(source), last3);
-        last3 = newId(next2) - 1;
-        added ??= last3;
-        loadStrip(source);
+        if (!missing.length || ending.signal.aborted) break;
+        time.textContent = "Este montaje también usa: " + missing.map((r) => r.name).join(", ");
+        const more2 = await new Promise((ok) => mount(
+          result,
+          button("Elegir esos videos", () => pickVideos().then(ok)),
+          button("Quitarlos del montaje", () => ok(null))
+        ));
+        mount(result);
+        time.textContent = "Leyendo…";
+        if (more2) available = [...more2, ...available];
+        else {
+          saved = without(saved, missing.map((r) => r.id));
+        }
       }
-      b.disabled = false;
-      result.textContent = bad.length ? "No se pudo abrir: " + bad.join(", ") : "";
-      if (!added) return;
-      selected = added;
-      commit2(next2, added);
-      go(startOf(clips(), clips().findIndex((c) => c.id === added)) + 1e-4);
-    }
-    const nav = h("nav", { class: "ed-tools" });
-    const menus = {
-      "": () => {
-        const plus = tool("add", "Añadir", () => addVideos(plus));
-        return [tool("cut", "Cortar", () => menu("cut")), plus, tool("right", "Velocidad", () => menu("speed")), tool("split", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
-      },
-      cut: () => [
-        tool("split", "Dividir", split2),
-        tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
-        tool("left", "Mover antes", () => shift(-1)),
-        tool("right", "Mover después", () => shift(1))
-      ],
-      speed: () => [0.5, 1, 1.5, 2].map((v) => choice(v + "×", speedOf(current()) === v, () => {
-        set(() => ({ speed: v }));
-        menu("speed");
-      })),
-      format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r }))).concat(choice("Rellenar", format().fill, () => setFormat({ fill: !format().fill }))),
-      image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip })))],
-      sound: () => [tool("sound", "Silenciar o activar", () => set((c) => ({ mute: !c.mute })))]
-    };
-    let shown = "";
-    const menu = (name) => {
-      shown = name;
-      nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
-    };
-    menu("");
-    const save2 = button("Exportar", () => {
-      pause2();
-      const project = history.now, used = new Set(project.clips.map((c) => c.input));
-      const files2 = new Map([...sources].map(([id, s]) => [id, s.file]));
-      const name = first2.name.replace(/\.[^.]+$/, "") + (used.size > 1 ? "-unido.mp4" : "-cortado.mp4");
-      exportScreen(dialog2, {
-        name,
-        run: (options) => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files2, project, options),
-        again: async () => {
-          const chosen = await pickVideos();
-          if (!chosen.length || ending.signal.aborted) return;
-          close();
-          run2(chosen);
+      if (saved && !saved.clips.every((c) => c.out <= sources.get(c.input).end + 1e-3)) saved = null;
+      let list = saved?.clips || [];
+      const failed = [];
+      for (const file of saved && files.length === 1 ? [] : files) {
+        if (ending.signal.aborted) return;
+        const source = await addSource(file);
+        if (!source) failed.push(file.name);
+        else if (!list.some((c) => c.input === source.id)) list = add(list, fullClip2(source));
+      }
+      if (ending.signal.aborted) return;
+      if (montage && !failed.length) {
+        const opened = [];
+        for (const file of files) opened.push(await addSource(file));
+        list = montage.reduce((all, p) => {
+          const s = opened[p.which], out = Math.min(p.out, s.end);
+          return out > p.in ? add(all, { ...fullClip2(s), in: p.in, out }) : all;
+        }, []);
+      }
+      dialog2.classList.remove("loading");
+      if (!list.length) {
+        time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
+        return;
+      }
+      if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
+      player = createPlayer(video, sources);
+      let history = start({ format: saved?.format || FORMAT, clips: list });
+      let pos = 0, selected = null, pps = 26, scrolled = 0, dragging = false;
+      const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
+      let strips = Promise.resolve();
+      const clips = () => history.now.clips;
+      const format = () => history.now.format;
+      const total = () => startOf(clips(), clips().length);
+      const here = () => locate(clips(), pos, boundsFor);
+      const current = () => clips().find((c) => c.id === selected) || clips()[here().i];
+      const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+      const tape = createStrip(strip, track, sourceOf);
+      const keep = () => {
+        const refs = [...sources.values()].map((s) => refOf(s.id, s.file));
+        try {
+          localStorage.setItem(key, JSON.stringify(save(history.now, refs)));
+        } catch {
         }
+      };
+      const commit2 = (list2, focus) => apply(commit(history, list2 === clips() ? history.now : { ...history.now, clips: list2 }), focus);
+      strip.addEventListener("scroll", () => {
+        tape.view();
+        if (dragging || playing2 || Math.abs(strip.scrollLeft - scrolled) < 1) return;
+        scrolled = strip.scrollLeft;
+        pos = Math.min(total(), scrolled / pps);
+        show2();
       });
-    });
-    save2.className = "ed-save";
-    head.append(
-      button("↶", () => {
-        apply(undo(history));
-        menu(shown);
-      }, "Deshacer"),
-      button("↷", () => {
-        apply(redo(history));
-        menu(shown);
-      }, "Rehacer"),
-      save2
-    );
-    dialog2.append(
-      h(
-        "div",
-        { class: "ed-bar" },
-        button("−", () => zoom(0.5), "Alejar la tira"),
-        button("‹|", () => frameStep(-1), "Cuadro anterior"),
-        play,
-        button("|›", () => frameStep(1), "Cuadro siguiente"),
-        button("+", () => zoom(2), "Acercar la tira")
-      ),
-      h("div", { class: "ed-line" }, strip),
-      nav
-    );
-    draw2();
-    go(0);
-    function loadStrip(source) {
-      strips = strips.then(() => loadThumbs(
-        source,
-        () => !ending.signal.aborted,
-        () => tape.view(),
-        () => playing2
-      )).catch((e) => console.error(e));
+      strip.addEventListener("pointerdown", () => pause2());
+      const play = iconButton("play", toggle, "Reproducir o pausar");
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) pause2();
+      }, { signal: ending.signal });
+      const frameStep = (n2) => {
+        pause2();
+        const { i, frame } = here(), c = clips()[i], bounds = boundsFor(c), f = frame + n2;
+        if (f < boundAt(bounds, c.in)) return go(startOf(clips(), i) - 1e-4);
+        go(f >= boundAt(bounds, c.out) ? startOf(clips(), i + 1) : startOf(clips(), i) + (bounds[f] - c.in) / speedOf(c) + 1e-4);
+      };
+      const zoom = (k) => {
+        pause2();
+        pps = Math.min(400, Math.max(8, pps * k));
+        draw2();
+        place();
+      };
+      pinch(strip, zoom, ending.signal);
+      const edit = (change) => {
+        const c = current();
+        selected = c.id;
+        commit2(change(c), c.id);
+      };
+      const shift = (n2) => edit((c) => move(clips(), c.id, clips().indexOf(c) + n2));
+      const set = (change) => edit((c) => clips().map((o) => o === c ? { ...c, ...change(c) } : o));
+      const choice = (text, on, fn) => {
+        const b = button(text, fn);
+        if (on) b.classList.add("sel");
+        return b;
+      };
+      const setFormat = (change) => {
+        apply(commit(history, { ...history.now, format: { ...format(), ...change } }));
+        menu("format");
+      };
+      const split2 = () => {
+        pause2();
+        const { i, frame } = here(), c = clips()[i];
+        selected = null;
+        commit2(split(clips(), c.id, boundsFor(c)[frame], boundsFor(c)));
+      };
+      async function addVideos(b) {
+        pause2();
+        const after = current().id, chosen = await pickVideos();
+        if (!chosen.length || ending.signal.aborted) return;
+        b.disabled = true;
+        result.textContent = "Leyendo…";
+        let next2 = clips(), last3 = after, added = null;
+        const bad = [];
+        for (const file of chosen) {
+          const source = await addSource(file);
+          if (ending.signal.aborted) return;
+          if (!source) {
+            bad.push(file.name);
+            continue;
+          }
+          next2 = add(next2, fullClip2(source), last3);
+          last3 = newId(next2) - 1;
+          added ??= last3;
+          loadStrip(source);
+        }
+        b.disabled = false;
+        result.textContent = bad.length ? "No se pudo abrir: " + bad.join(", ") : "";
+        if (!added) return;
+        selected = added;
+        commit2(next2, added);
+        go(startOf(clips(), clips().findIndex((c) => c.id === added)) + 1e-4);
+      }
+      const nav = h("nav", { class: "ed-tools" });
+      const menus = {
+        "": () => {
+          return [tool("cut", "Cortar", () => menu("cut")), tool("speed", "Velocidad", () => menu("speed")), tool("format", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
+        },
+        cut: () => [
+          tool("split", "Dividir", split2),
+          tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
+          tool("left", "Mover antes", () => shift(-1)),
+          tool("right", "Mover después", () => shift(1))
+        ],
+        speed: () => [0.5, 1, 1.5, 2].map((v) => choice(v + "×", speedOf(current()) === v, () => {
+          set(() => ({ speed: v }));
+          menu("speed");
+        })),
+        format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r }))).concat(choice("Rellenar", format().fill, () => setFormat({ fill: !format().fill }))),
+        image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip })))],
+        sound: () => [tool("sound", "Silenciar o activar", () => set((c) => ({ mute: !c.mute })))]
+      };
+      let shown = "";
+      const menu = (name) => {
+        shown = name;
+        nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
+      };
+      menu("");
+      const save2 = button("Exportar", () => {
+        pause2();
+        const project = history.now, used = new Set(project.clips.map((c) => c.input));
+        const files2 = new Map([...sources].map(([id, s]) => [id, s.file]));
+        const name = first2.name.replace(/\.[^.]+$/, "") + (used.size > 1 ? "-unido.mp4" : "-cortado.mp4");
+        exportScreen(dialog2, {
+          name,
+          run: (options) => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files2, project, options),
+          again: async () => {
+            const chosen = await pickVideos();
+            if (!chosen.length || ending.signal.aborted) return;
+            close();
+            run2(chosen);
+          }
+        });
+      });
+      save2.className = "ed-save";
+      head.append(save2);
+      play.className = "ed-play";
+      const plus = iconButton("add", () => addVideos(plus), "Añadir video");
+      plus.className = "ed-add";
+      time.before(
+        h(
+          "div",
+          { class: "ed-bar" },
+          iconButton("undo", () => {
+            apply(undo(history));
+            menu(shown);
+          }, "Deshacer"),
+          iconButton("redo", () => {
+            apply(redo(history));
+            menu(shown);
+          }, "Rehacer"),
+          iconButton("prev", () => frameStep(-1), "Cuadro anterior"),
+          play,
+          iconButton("next", () => frameStep(1), "Cuadro siguiente"),
+          iconButton("zoomout", () => zoom(0.5), "Alejar la tira"),
+          iconButton("zoomin", () => zoom(2), "Acercar la tira")
+        ),
+        nav,
+        h("div", { class: "ed-line" }, strip, plus)
+      );
+      draw2();
+      go(0);
+      new Set(clips().map(sourceOf)).forEach(loadStrip);
+    } catch (e) {
+      console.error("[editor]", e);
+      dialog2.classList.remove("loading");
+      time.textContent = "No pude abrir el video: " + (e.message || e);
     }
-    new Set(clips().map(sourceOf)).forEach(loadStrip);
   }
   var openMontage = (files, montage) => run2(files, montage);
   window.Visor.actions.register({
@@ -44773,7 +44811,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     label: "Editar video",
     desc: "Cortar, unir, girar, cambiar velocidad y formato.",
     accepts: (es) => window.Visor.all(es, "video"),
-    run: run2
+    run: (files) => run2(files)
   });
 
   // src/features/visor/analysis/signature.js
@@ -49391,11 +49429,12 @@ window.Visor.nav.add({ id: 'direct', order: 50, label: 'Edición directa', icon:
     return b;
   })));
   /* el menú se arma al abrirlo, con lo que está disponible en ese momento */
-  const more = button('⋮', () => {
+  const more = button('', () => {
     menu.replaceChildren(...V.nav.list('menu').map(it => button(it.label, () => { menu.hidePopover(); it.run(); })));
     menu.togglePopover();
   }, 'btn hd-btn appmore');
   more.setAttribute('aria-label', 'Más opciones');
+  more.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg>';
   $('.wrap > header').append(more);
   document.body.append(bar, menu);
 })();

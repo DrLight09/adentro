@@ -28,6 +28,14 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 - Usa el desfase puesto: antes, «Alinear solo» o «Buscar parte repetida» (este tiene precisión de 2 s: ajustar a mano).
 - No mezcla el audio de una copia con la imagen de la otra, ni contempla copias en espejo.
 
+**Scroll sobrante en Editar video (arreglado, probado solo en Chromium de escritorio)**
+- Era la página de atrás, que seguía desplazándose. Ahora se bloquea con cualquier diálogo modal (`styles/30-app.css`); el editor no tiene scroll propio salvo la tira.
+
+**Editor rediseñado y arreglo de «Leyendo…» (sin probar en el teléfono)**
+- La causa: la acción pasaba su contexto como plan de unión (`montage.reduce is not a function`). Los errores ahora salen dentro del editor.
+- Disposición tipo InShot con estilo propio e iconos SVG (`ui/icons.js`). Abre sin esperar a leer todos los cuadros.
+- Quedan caracteres como icono en el visor SVG («◀») y quizá en otras pantallas: revisar.
+
 **Falta**
 - Análisis de duplicados nativo: esperando los tiempos del diagnóstico.
 - Confirmar el par 752×848 / 960×1080.

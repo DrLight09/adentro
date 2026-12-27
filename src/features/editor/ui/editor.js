@@ -9,20 +9,10 @@ import { renderClips } from '../export/render.js';
 import * as P from '../project/project.js';
 import { openSource, loadThumbs } from '../media/source.js';
 import { createStrip, pinch } from './strip.js';
+import { svg } from './icons.js';
 import { exportScreen } from './export-screen.js';
 import { renderNative } from '../export/native.js';
 
-const ICONS = {
-  cut: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 8l12 10M8 16L20 6',
-  turn: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
-  flip: 'M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z',
-  add: 'M12 5v14M5 12h14',
-  sound: 'M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6',
-  split: 'M12 3v18M8 7H4v10h4M16 7h4v10h-4',
-  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
-  left: 'M20 12H5M11 6l-6 6 6 6',
-  right: 'M4 12h15M13 6l6 6-6 6',
-};
 /* se abre suelto, fuera del diálogo: el «cancel» del selector sube por el árbol y cerraría el editor */
 const pickVideos = () => new Promise(ok => {
   const input = h('input', { type: 'file', accept: 'video/*', multiple: true });
@@ -45,9 +35,10 @@ async function run(files, montage) {
   const button = (text, fn, label) => h('button', { type: 'button', onclick: fn, 'aria-label': label || text }, text);
   const tool = (name, text, fn) => {
     const b = button('', fn, text);
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg><span>${text}</span>`;
+    b.innerHTML = `${svg(name)}<span>${text}</span>`;
     return b;
   };
+  const iconButton = (name, fn, label) => { const b = button('', fn, label); b.className = 'ed-icon'; b.innerHTML = svg(name); return b; };
   const open = () => {
     dialog.showModal();
     close = window.Visor.router.openLayer(() => {
@@ -57,20 +48,26 @@ async function run(files, montage) {
   };
   dialog.addEventListener('cancel', e => { e.preventDefault(); if (e.target === dialog) close(); });
   document.body.append(dialog);
-  const head = h('header', {}, button('‹', () => close(), 'Volver'));
-  dialog.append(head, video, time, result);
+  const head = h('header', {}, iconButton('back', () => close(), 'Volver'));
+  dialog.append(head, video, result, time);
+  dialog.classList.add('loading');
+  /* si algo falla al abrir se dice aquí mismo, no al salir */
+  try {
   open();
 
   /* abre un archivo como fuente nueva, o devuelve la que ya tiene; null = no se puede editar */
   const addSource = async (file, id = P.newSourceId(sources.keys())) => {
     const known = [...sources.values()].find(s => P.findFile(P.refOf(s.id, s.file), [file]));
     if (known) return known;
+    time.textContent = `Abriendo ${file.name}…`;
+    const slow = setTimeout(() => { time.textContent = `Sigo abriendo ${file.name}. Si está en la nube, puede tardar.`; }, 6000);
     try {
       const source = await openSource(id, file);
       if (ending.signal.aborted) { source.close(); return null; }
       sources.set(id, source);
       return source;
     } catch (e) { console.error(e); return null; }
+    finally { clearTimeout(slow); }
   };
   const fullClip = s => C.fullClip(s.id, s.bounds);
 
@@ -117,6 +114,7 @@ async function run(files, montage) {
       return out > p.in ? C.add(all, { ...fullClip(s), in: p.in, out }) : all;
     }, []);
   }
+  dialog.classList.remove('loading');
   if (!list.length) { time.textContent = 'No se puede editar este video. Prueba a convertirlo a MP4.'; return; }
   if (failed.length) result.textContent = 'No se pudo abrir: ' + failed.join(', ');
   player = createPlayer(video, sources);
@@ -200,15 +198,15 @@ async function run(files, montage) {
   strip.addEventListener('pointerdown', () => pause());
 
   function pause() {
-    player?.stop(); playing = false; play.textContent = '▶'; window.Visor.awake('editor', false);
+    player?.stop(); playing = false; play.innerHTML = svg('play'); window.Visor.awake('editor', false);
   }
   function toggle() {
     if (playing) return pause();
     if (pos >= total() - 0.05) go(0);
-    playing = true; play.textContent = '❚❚'; window.Visor.awake('editor', true);
+    playing = true; play.innerHTML = svg('pause'); window.Visor.awake('editor', true);
     player.play(history.now, pos, t => { pos = t; place(); show(false); }, pause).catch(e => { console.error(e); pause(); });
   }
-  const play = button('▶', toggle, 'Reproducir o pausar');
+  const play = iconButton('play', toggle, 'Reproducir o pausar');
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, { signal: ending.signal });
 
   const frameStep = n => {
@@ -256,8 +254,7 @@ async function run(files, montage) {
   const nav = h('nav', { class: 'ed-tools' });
   const menus = {
     '': () => {
-      const plus = tool('add', 'Añadir', () => addVideos(plus));
-      return [tool('cut', 'Cortar', () => menu('cut')), plus, tool('right', 'Velocidad', () => menu('speed')), tool('split', 'Formato', () => menu('format')), tool('turn', 'Imagen', () => menu('image')), tool('sound', 'Sonido', () => menu('sound'))];
+      return [tool('cut', 'Cortar', () => menu('cut')), tool('speed', 'Velocidad', () => menu('speed')), tool('format', 'Formato', () => menu('format')), tool('turn', 'Imagen', () => menu('image')), tool('sound', 'Sonido', () => menu('sound'))];
     },
     cut: () => [tool('split', 'Dividir', split),
       tool('trash', 'Borrar', () => commit(C.remove(clips(), current().id))),
@@ -287,13 +284,18 @@ async function run(files, montage) {
     });
   });
   save.className = 'ed-save';
-  head.append(button('↶', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer'),
-    button('↷', () => { apply(H.redo(history)); menu(shown); }, 'Rehacer'), save);
-  dialog.append(
-    h('div', { class: 'ed-bar' }, button('−', () => zoom(0.5), 'Alejar la tira'), button('‹|', () => frameStep(-1), 'Cuadro anterior'),
-      play, button('|›', () => frameStep(1), 'Cuadro siguiente'), button('+', () => zoom(2), 'Acercar la tira')),
-    h('div', { class: 'ed-line' }, strip),
-    nav);
+  head.append(save);
+  play.className = 'ed-play';
+  const plus = iconButton('add', () => addVideos(plus), 'Añadir video');
+  plus.className = 'ed-add';
+  time.before(
+    h('div', { class: 'ed-bar' },
+      iconButton('undo', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer'),
+      iconButton('redo', () => { apply(H.redo(history)); menu(shown); }, 'Rehacer'),
+      iconButton('prev', () => frameStep(-1), 'Cuadro anterior'), play, iconButton('next', () => frameStep(1), 'Cuadro siguiente'),
+      iconButton('zoomout', () => zoom(0.5), 'Alejar la tira'), iconButton('zoomin', () => zoom(2), 'Acercar la tira')),
+    nav,
+    h('div', { class: 'ed-line' }, strip, plus));
   draw(); go(0);
 
   /* de una en una, para no abrir varios decodificadores a la vez */
@@ -302,6 +304,11 @@ async function run(files, montage) {
       () => tape.view(), () => playing)).catch(e => console.error(e));
   }
     new Set(clips().map(sourceOf)).forEach(loadStrip);
+  } catch (e) {
+    console.error('[editor]', e);
+    dialog.classList.remove('loading');
+    time.textContent = 'No pude abrir el video: ' + (e.message || e);
+  }
 }
 
 export const openMontage = (files, montage) => run(files, montage);
@@ -309,5 +316,5 @@ window.Visor.actions.register({
   id: 'video-cortar', order: 24, auto: false,
   label: 'Editar video', desc: 'Cortar, unir, girar, cambiar velocidad y formato.',
   accepts: es => window.Visor.all(es, 'video'),
-  run,
+  run: files => run(files),
 });

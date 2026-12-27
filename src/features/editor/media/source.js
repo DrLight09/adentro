@@ -7,13 +7,17 @@ export async function openSource(id, file) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-    const times = await frameTimes(file);
-    if (!video || !times || !await video.canDecode()) throw new Error('video no decodificable');
+    if (!video || !await video.canDecode()) throw new Error('video no decodificable');
     const zero = await video.getFirstTimestamp();
-    const bounds = boundsOf(times, await input.computeDuration() - zero);
-    return { id, file, video, audio, canHear: !!audio && await audio.canDecode(), zero, bounds, end: bounds.at(-1),
+    /* se abre con cuadros estimados; los exactos (hay que recorrer el archivo) llegan después. El final no cambia. */
+    const duration = await input.computeDuration() - zero;
+    const fps = (await video.computePacketStats(90)).averagePacketRate || 30;
+    const bounds = boundsOf(Array.from({ length: Math.max(2, Math.floor(duration * fps)) }, (_, i) => i / fps), duration);
+    const source = { id, file, video, audio, canHear: !!audio && await audio.canDecode(), zero, bounds, end: bounds.at(-1),
       width: await video.getDisplayWidth(), height: await video.getDisplayHeight(), thumbs: [],
       step: Math.max(1, bounds.at(-1) / 120), close: () => input.dispose() };
+    frameTimes(file).then(times => { if (times) source.bounds = boundsOf(times, duration); });
+    return source;
   } catch (e) { input.dispose(); throw e; }
 }
 

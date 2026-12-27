@@ -43,11 +43,12 @@
     return b;
   })));
   /* el menú se arma al abrirlo, con lo que está disponible en ese momento */
-  const more = button('⋮', () => {
+  const more = button('', () => {
     menu.replaceChildren(...V.nav.list('menu').map(it => button(it.label, () => { menu.hidePopover(); it.run(); })));
     menu.togglePopover();
   }, 'btn hd-btn appmore');
   more.setAttribute('aria-label', 'Más opciones');
+  more.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg>';
   $('.wrap > header').append(more);
   document.body.append(bar, menu);
 })();
