@@ -1,5 +1,7 @@
 # Adentro: plan del editor de video (traspaso)
 
+**Actualización (27 dic):** el editor de video se piensa para el APK; la web puede quedar atrás. Ver «DECISIÓN VIGENTE» en `CONTEXTO.md`.
+
 Fecha: 27 de diciembre de 2026. Idioma de trabajo: español.
 
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto (`adentro.zip`) y lee su `CONTEXTO.md`. Este archivo no contiene código. La etapa 1 (cortes) está empezada; el estado real está en `CONTEXTO.md`. Donde este plan difiera del análisis anterior, vale este.

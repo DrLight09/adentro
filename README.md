@@ -1,5 +1,7 @@
 # Adentro
 
+> La versión principal es la app de Android; la versión web puede ir por detrás.
+
 Archivos privados, sin conexión. Mira y borra los metadatos ocultos de tus archivos (autor, fechas, ubicación GPS, rastros de IA), usa herramientas PDF, mide y compara la calidad de imagen, video y audio, y limpia muchos archivos a la vez.
 
 **Abrir la app:** https://drlight09.github.io/adentro/

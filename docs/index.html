@@ -1279,6 +1279,12 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 @media(prefers-reduced-motion:reduce){dialog.sheet{animation:none}}
 
 .cfg-screen.has-nav .cfg-back{display:none}
+
+/* APK: el menú inferior es nativo (NativeShell.java) */
+html.apk{--safe-area-inset-bottom:0px}
+html.apk .appnav{display:none!important}
+html.apk dialog.has-nav{padding-bottom:0!important}
+html.apk body.has-files:not(.mode-host){padding-bottom:0}
 .ed[open]{--ed-bg:#17161d;--ed-panel:#201f29;display:flex;flex-direction:column;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;box-sizing:border-box;
   padding:var(--sat,0px) 0 var(--sab,0px);background:var(--ed-bg);color:#fff;overflow:hidden;overscroll-behavior:none}
 .ed>*{min-width:0;flex-shrink:0}

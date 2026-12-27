@@ -45,3 +45,9 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 @media(prefers-reduced-motion:reduce){dialog.sheet{animation:none}}
 
 .cfg-screen.has-nav .cfg-back{display:none}
+
+/* APK: el menú inferior es nativo (NativeShell.java) */
+html.apk{--safe-area-inset-bottom:0px}
+html.apk .appnav{display:none!important}
+html.apk dialog.has-nav{padding-bottom:0!important}
+html.apk body.has-files:not(.mode-host){padding-bottom:0}

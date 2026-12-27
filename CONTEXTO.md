@@ -1,5 +1,20 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: pantalla principal y galería nativas (27 dic, lo más nuevo)
+- `apk/java/NativeShell.java`: Inicio, menú inferior (Inicio, Galería, Proyectos, Ajustes), galería (MediaStore) y visor. `MainActivity` la conecta con la web; el `.appnav` web se oculta en el APK.
+- Herramientas, duplicados, Proyectos y Ajustes siguen en la web. «Herramientas» en el visor manda el archivo a la web.
+- **Comprobado:** `NativeShell.java` compila contra Android API 23. **Sin compilar:** `MainActivity.java`. **Nada probado en el teléfono.**
+- Falta en la galería: zoom y deslizar en el visor, carpetas, elegir varios, borrar, datos del archivo.
+
+## DECISIÓN VIGENTE: primero el APK (27 dic). Manda sobre todo lo demás
+- El usuario usa sobre todo el APK: debe quedar lo mejor posible, aunque la web se quede atrás.
+- En la web no usa nada de video (editor, duplicados, comparar, comprimir, convertir) ni otras herramientas: pueden quedar **desactualizadas hasta nuevo aviso**. No hace falta mantener paridad. No borrarlas.
+- La edición de SVG puede quedar solo en el navegador; en el APK, el visor y las demás herramientas.
+- Se abre la puerta a pasar el APK a nativo. Reemplaza la regla anterior de «sin dañar la PWA ni la web» en cuanto a paridad.
+- **Orden (el usuario pidió 1 y 2; hay primera versión):** 1) pantalla principal y menú inferior nativos; 2) visor/galería; 3) duplicados; 4) editor de video y comparar. Lo no migrado sigue como está dentro del APK.
+- Ojo: hoy el APK empaqueta `docs/` (generado desde `src/`); lo nativo va en `apk/java/` y se compila en GitHub (`.github/workflows/apk.yml`).
+- Mantener los `.md` actualizados en cada cambio.
+
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
