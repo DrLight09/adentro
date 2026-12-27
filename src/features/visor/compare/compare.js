@@ -1,5 +1,7 @@
 /* Comparador unificado: cabecera con modos, escenario, transporte y panel de datos. */
 import { combine } from '../../editor/export/combine.js';
+import { openMontage } from '../../editor/ui/editor.js';
+import { planJoin } from '../../editor/project/join.js';
 import { findPlace } from '../analysis/place.js';
 import { h, icon, mount } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
@@ -103,7 +105,13 @@ export function createCompare({ onClose }) {
         touched.add(k); player.setOffset(k, value); remember(k, value, true);
       } });
       const nudge = dir => hold((dir > 0 ? '+' : '−') + '1 cuadro', () => { touched.add(k); input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1000) / 1000; player.setOffset(k, +input.value); remember(k, +input.value, true); });
-      return [h('div', { class: 'cmpv-offset' }, h('span', { text: `Desfase ${letter(k)} (s)` }), nudge(-1), input, nudge(1), btn('Alinear solo', () => autoAlign(k, true)), btn('Buscar parte repetida', () => findPart(k)))];
+      return [h('div', { class: 'cmpv-offset' }, h('span', { text: `Desfase ${letter(k)} (s)` }), nudge(-1), input, nudge(1), btn('Alinear solo', () => autoAlign(k, true)), btn('Buscar parte repetida', () => findPart(k)), btn('Unir lo mejor', () => {
+        const plan = planJoin(L[0], L[k], player.offsets[k]);
+        if (!plan) return say('Con este desfase no comparten ningún tramo.');
+        player.pause();
+        say('Abro el editor con la unión. Revisa los cortes antes de exportar.');
+        openMontage([L[0].file, L[k].file], plan);
+      }))];
     });
     const offsets = h('div', { class: 'cmpv-offsets', hidden: true }, offsetRows);
     const offsetBtn = alignable ? btn('Desfase', () => { offsets.hidden = !offsets.hidden; offsetBtn.setAttribute('aria-pressed', String(!offsets.hidden)); }) : null;

@@ -31,7 +31,8 @@ const pickVideos = () => new Promise(ok => {
   input.click();
 });
 
-async function run(files) {
+/* montage: segmentos { which, in, out } ya decididos sobre `files` (la unión del comparador) */
+async function run(files, montage) {
   const first = files[0];
   const video = h('canvas', { class: 'ed-view' });
   const sources = new Map(), ending = new AbortController();
@@ -74,9 +75,9 @@ async function run(files) {
   const fullClip = s => C.fullClip(s.id, s.bounds);
 
   /* lo guardado puede usar otros videos: se buscan entre lo elegido y «Mis archivos» y, si faltan, se piden */
-  const key = `ed1|${first.name}|${first.size}|${first.lastModified}`;
+  const key = `ed1|${first.name}|${first.size}|${first.lastModified}` + (montage ? '|unido' : '');
   let saved;
-  try { saved = P.load(JSON.parse(localStorage.getItem(key)), first); } catch {}
+  try { if (!montage) saved = P.load(JSON.parse(localStorage.getItem(key)), first); } catch {}
   let available = [...files, ...window.Visor.workspace.entries.map(e => e.file)];
   while (saved) {
     const missing = [];
@@ -108,6 +109,14 @@ async function run(files) {
     else if (!list.some(c => c.input === source.id)) list = C.add(list, fullClip(source));
   }
   if (ending.signal.aborted) return;
+  if (montage && !failed.length) {
+    const opened = [];
+    for (const file of files) opened.push(await addSource(file));
+    list = montage.reduce((all, p) => {
+      const s = opened[p.which], out = Math.min(p.out, s.end);
+      return out > p.in ? C.add(all, { ...fullClip(s), in: p.in, out }) : all;
+    }, []);
+  }
   if (!list.length) { time.textContent = 'No se puede editar este video. Prueba a convertirlo a MP4.'; return; }
   if (failed.length) result.textContent = 'No se pudo abrir: ' + failed.join(', ');
   player = createPlayer(video, sources);
@@ -295,6 +304,7 @@ async function run(files) {
     new Set(clips().map(sourceOf)).forEach(loadStrip);
 }
 
+export const openMontage = (files, montage) => run(files, montage);
 window.Visor.actions.register({
   id: 'video-cortar', order: 24, auto: false,
   label: 'Editar video', desc: 'Cortar, unir, girar, cambiar velocidad y formato.',

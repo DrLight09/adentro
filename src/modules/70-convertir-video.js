@@ -253,6 +253,11 @@
       }
       async function convert(force) {
         const t0 = Date.now(); let used = pl;
+        /* copiar sin recodificar ya es rápido; recodificar va mejor en el codificador del teléfono */
+        if (window.AdentroVideo && pl.mode !== 'remux' && pl.mode !== 'audio') {
+          try { await window.AdentroVideo.run(file, { name: outName(file.name) }, { say, btns, out }); return; }
+          catch (e) { console.warn('[convertir-video] nativo', e); say('El teléfono no pudo con este video; sigo con FFmpeg…', -1); }
+        }
         btns.replaceChildren(button('Cancelar', () => { Engine.dispose(); say('Conversión cancelada.', null); start(); }));
         out.replaceChildren();
         const prog = p => {

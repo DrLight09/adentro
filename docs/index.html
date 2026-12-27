@@ -44275,41 +44275,31 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     r.onerror = () => no(r.error);
     r.readAsDataURL(blob);
   });
-  async function renderNative(sources, { clips, format }, name, { signal, progress, phase }) {
-    const { Filesystem: fs, Adentro: native } = window.Capacitor.Plugins, directory = "CACHE", uris = /* @__PURE__ */ new Map();
+  var plugins2 = () => window.Capacitor.Plugins;
+  async function prepare() {
+    const { Filesystem: fs, Adentro: native } = plugins2();
     if ((await native.exportStatus()).state === "running") throw new Error("Ya hay un video exportándose.");
-    await fs.rmdir({ path: "export", directory, recursive: true }).catch(() => {
+    await fs.rmdir({ path: "export", directory: "CACHE", recursive: true }).catch(() => {
     });
-    const used = [...new Set(clips.map((c) => c.input))], total = used.reduce((s, id) => s + sources.get(id).file.size, 0);
-    let copied = 0;
-    for (const [n2, id] of used.entries()) {
-      const { file } = sources.get(id), path2 = "export/fuente" + n2;
-      const found = await native.locate({ name: file.name, size: file.size });
-      if (found.uri) {
-        uris.set(id, found.uri);
-        copied += file.size;
-        continue;
-      }
-      for (let at2 = 0; !at2 || at2 < file.size; at2 += CHUNK) {
-        if (signal.aborted) throw new Error("cancelada");
-        await fs[at2 ? "appendFile" : "writeFile"]({ path: path2, directory, recursive: true, data: await base64(file.slice(at2, at2 + CHUNK)) });
-        copied += Math.min(CHUNK, file.size - at2);
-        phase("Preparando los videos");
-        progress(copied / total);
-      }
-      uris.set(id, (await fs.getUri({ path: path2, directory })).uri);
+  }
+  async function sourceUri(file, n2, signal, copied) {
+    const { Filesystem: fs, Adentro: native } = plugins2(), directory = "CACHE", path2 = "export/fuente" + n2;
+    const found = await native.locate({ name: file.name, size: file.size });
+    if (found.uri) {
+      copied(file.size);
+      return found.uri;
     }
-    const [width, height] = outputSize(clips, (c) => sources.get(c.input), format), folder = window.AdentroSave.folder();
+    for (let at2 = 0; !at2 || at2 < file.size; at2 += CHUNK) {
+      if (signal.aborted) throw new Error("cancelada");
+      await fs[at2 ? "appendFile" : "writeFile"]({ path: path2, directory, recursive: true, data: await base64(file.slice(at2, at2 + CHUNK)) });
+      copied(Math.min(CHUNK, file.size - at2));
+    }
+    return (await fs.getUri({ path: path2, directory })).uri;
+  }
+  async function follow(job, { signal, progress, phase }) {
+    const { Adentro: native } = plugins2(), folder = window.AdentroSave.folder();
     if (signal.aborted) throw new Error("cancelada");
-    await native.exportStart({ job: JSON.stringify({
-      name,
-      width,
-      height,
-      fill: !!format.fill,
-      tree: folder?.uri || "",
-      folder: folder?.name || "",
-      clips: clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip }))
-    }) });
+    await native.exportStart({ job: JSON.stringify({ ...job, tree: folder?.uri || "", folder: folder?.name || "" }) });
     const cancel = () => native.exportCancel();
     signal.addEventListener("abort", cancel);
     try {
@@ -44320,12 +44310,71 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         phase("Exportando tu video", true);
         progress(s.progress / 100);
         if (s.state === "error") throw new Error(s.error);
+        if (s.state === "idle") throw new Error("cancelada");
         if (s.state === "done") return { where: s.where, width: s.width, height: s.height, size: s.size, url: window.Capacitor.convertFileSrc(s.output) };
       }
     } finally {
       signal.removeEventListener("abort", cancel);
     }
   }
+  async function renderNative(sources, { clips, format }, name, options) {
+    await prepare();
+    const uris = /* @__PURE__ */ new Map(), used = [...new Set(clips.map((c) => c.input))];
+    const total = used.reduce((sum, id) => sum + sources.get(id).file.size, 0);
+    let done = 0;
+    for (const [n2, id] of used.entries())
+      uris.set(id, await sourceUri(sources.get(id).file, n2, options.signal, (bytes2) => {
+        done += bytes2;
+        options.phase("Preparando los videos");
+        options.progress(done / total);
+      }));
+    const [width, height] = outputSize(clips, (c) => sources.get(c.input), format);
+    return follow({
+      name,
+      width,
+      height,
+      fill: !!format.fill,
+      clips: clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip }))
+    }, options);
+  }
+  async function transcode(file, { name, width = 0, height = 0, videoBitrate = 0, mute = false }, options) {
+    await prepare();
+    let done = 0;
+    const uri = await sourceUri(file, 0, options.signal, (bytes2) => {
+      done += bytes2;
+      options.phase("Preparando el video");
+      options.progress(done / file.size);
+    });
+    return follow({ name, width, height, videoBitrate, whole: true, clips: [{ uri, mute }] }, options);
+  }
+  if (window.Capacitor?.isNativePlatform?.()) window.AdentroVideo = {
+    /* con avance y «Cancelar» dentro de la pantalla que lo pide; devuelve false si se canceló */
+    async run(file, settings, { say, btns, out }) {
+      const stop2 = new AbortController(), before = [...btns.childNodes];
+      const button = (text, onclick) => Object.assign(document.createElement("button"), { type: "button", className: "btn", textContent: text, onclick });
+      let title = "Preparando el video";
+      btns.replaceChildren(button("Cancelar", () => stop2.abort()));
+      out.replaceChildren();
+      try {
+        const made = await transcode(file, settings, {
+          signal: stop2.signal,
+          phase: (text) => {
+            title = text;
+          },
+          progress: (p) => say(title + "… " + Math.round(p * 100) + " %", p)
+        });
+        say(`Guardado en ${made.where} · ${(made.size / 2 ** 20).toFixed(1)} MB (antes ${(file.size / 2 ** 20).toFixed(1)} MB).`, null, "alert ok");
+        out.replaceChildren(button("Compartir", () => plugins2().Adentro.shareExport({ name: settings.name })));
+        return true;
+      } catch (e) {
+        if (!stop2.signal.aborted) throw e;
+        say("Cancelado.", null);
+        return false;
+      } finally {
+        btns.replaceChildren(...before);
+      }
+    }
+  };
 
   // src/features/editor/ui/editor.js
   var ICONS = {
@@ -44345,7 +44394,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     input.oncancel = () => ok([]);
     input.click();
   });
-  async function run2(files) {
+  async function run2(files, montage) {
     const first2 = files[0];
     const video = h("canvas", { class: "ed-view" });
     const sources = /* @__PURE__ */ new Map(), ending = new AbortController();
@@ -44397,10 +44446,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       }
     };
     const fullClip2 = (s) => fullClip(s.id, s.bounds);
-    const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}`;
+    const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}` + (montage ? "|unido" : "");
     let saved;
     try {
-      saved = load(JSON.parse(localStorage.getItem(key)), first2);
+      if (!montage) saved = load(JSON.parse(localStorage.getItem(key)), first2);
     } catch {
     }
     let available = [...files, ...window.Visor.workspace.entries.map((e) => e.file)];
@@ -44435,6 +44484,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       else if (!list.some((c) => c.input === source.id)) list = add(list, fullClip2(source));
     }
     if (ending.signal.aborted) return;
+    if (montage && !failed.length) {
+      const opened = [];
+      for (const file of files) opened.push(await addSource(file));
+      list = montage.reduce((all, p) => {
+        const s = opened[p.which], out = Math.min(p.out, s.end);
+        return out > p.in ? add(all, { ...fullClip2(s), in: p.in, out }) : all;
+      }, []);
+    }
     if (!list.length) {
       time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
       return;
@@ -44708,6 +44765,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
     new Set(clips().map(sourceOf)).forEach(loadStrip);
   }
+  var openMontage = (files, montage) => run2(files, montage);
   window.Visor.actions.register({
     id: "video-cortar",
     order: 24,
@@ -46269,7 +46327,7 @@ ${names}${lost.length > 5 ? `
       }
     }
     paintParts("");
-    function prepare({ g }) {
+    function prepare2({ g }) {
       for (const it of g) if (!marks.has(it)) marks.set(it, false);
       if (g.every((i) => marks.get(i))) marks.set(best(g), false);
     }
@@ -46427,7 +46485,7 @@ ${failed.join("\n")}` : ""));
       render(pass, order, groupOrder = () => 0) {
         use(dupView().from);
         const groups = liveGroups().map((x) => ({ ...x, g: x.g.filter(pass) })).filter((x) => x.g.length > 1);
-        groups.forEach(prepare);
+        groups.forEach(prepare2);
         const waste = ({ g }) => g.reduce((t, i) => t + i.file.size, 0) - best(g).file.size;
         groups.sort((a, b) => groupOrder(a, b) || waste(b) - waste(a));
         const out = groups.flatMap((x) => x.g.filter((i) => marks.get(i)));
@@ -46979,7 +47037,7 @@ ${failed.join("\n")}` : ""));
   var db = (x) => x > 0 ? 20 * Math.log10(x) : -Infinity;
   var dbt = (v) => isFinite(v) ? num2(v, 1) + " dBFS" : "silencio total";
   var tick = () => new Promise((r) => setTimeout(r));
-  var row = (R, sec, key, label, text, v, better) => R.push({ sec, key, label, text, v, better: better || 0 });
+  var row = (R, sec, key, label, text, v, better2) => R.push({ sec, key, label, text, v, better: better2 || 0 });
 
   // src/features/visor/analysis/quality/image.js
   function canvas(w, h2) {
@@ -47753,6 +47811,24 @@ ${failed.join("\n")}` : ""));
     }
   }
 
+  // src/features/editor/project/join.js
+  var better = (a, b) => (b.w * b.h - a.w * a.h || b.file.size / b.duration - a.file.size / a.duration) > 0 ? 1 : 0;
+  function planJoin(a, b, offset) {
+    const spans = [{ from: 0, to: a.duration }, { from: -offset, to: b.duration - offset }];
+    const common = [Math.max(spans[0].from, spans[1].from), Math.min(spans[0].to, spans[1].to)];
+    if (common[1] <= common[0]) return null;
+    const first2 = spans[1].from < spans[0].from ? 1 : 0, last3 = spans[1].to > spans[0].to ? 1 : 0;
+    const parts = [[first2, spans[first2].from, common[0]], [better(a, b), ...common], [last3, common[1], spans[last3].to]];
+    const out = [];
+    for (const [which, from, to] of parts) {
+      if (to - from < 0.2) continue;
+      const previous = out.at(-1);
+      if (previous?.which === which) previous.to = to;
+      else out.push({ which, from: previous ? previous.to : from, to });
+    }
+    return out.map(({ which, from, to }) => ({ which, in: Math.max(0, from + (which ? offset : 0)), out: to + (which ? offset : 0) }));
+  }
+
   // src/features/visor/analysis/place.js
   function score(full, piece, r, n2) {
     let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
@@ -48482,7 +48558,13 @@ ${failed.join("\n")}` : ""));
           player.setOffset(k, +input.value);
           remember2(k, +input.value, true);
         });
-        return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge2(-1), input, nudge2(1), btn("Alinear solo", () => autoAlign(k, true)), btn("Buscar parte repetida", () => findPart(k)))];
+        return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge2(-1), input, nudge2(1), btn("Alinear solo", () => autoAlign(k, true)), btn("Buscar parte repetida", () => findPart(k)), btn("Unir lo mejor", () => {
+          const plan = planJoin(L[0], L[k], player.offsets[k]);
+          if (!plan) return say("Con este desfase no comparten ningún tramo.");
+          player.pause();
+          say("Abro el editor con la unión. Revisa los cortes antes de exportar.");
+          openMontage([L[0].file, L[k].file], plan);
+        }))];
       });
       const offsets = h("div", { class: "cmpv-offsets", hidden: true }, offsetRows);
       const offsetBtn = alignable ? btn("Desfase", () => {
@@ -53793,6 +53875,11 @@ window.__svgCut = { cut, panel, matrix, polyPlanes };
       }
       async function convert(force) {
         const t0 = Date.now(); let used = pl;
+        /* copiar sin recodificar ya es rápido; recodificar va mejor en el codificador del teléfono */
+        if (window.AdentroVideo && pl.mode !== 'remux' && pl.mode !== 'audio') {
+          try { await window.AdentroVideo.run(file, { name: outName(file.name) }, { say, btns, out }); return; }
+          catch (e) { console.warn('[convertir-video] nativo', e); say('El teléfono no pudo con este video; sigo con FFmpeg…', -1); }
+        }
         btns.replaceChildren(button('Cancelar', () => { Engine.dispose(); say('Conversión cancelada.', null); start(); }));
         out.replaceChildren();
         const prog = p => {
@@ -54000,6 +54087,19 @@ window.__svgCut = { cut, panel, matrix, polyPlanes };
         const pl = plan(info, o);
         if (o.level === 'size' && pl.vRate < 100e3) return say('Ese tamaño es demasiado pequeño para ' + C.fmtDur(info.duration) + ' de video. Pide más MB o reduce el audio.', null, 'alert err');
         const dur = info.duration, from = isSample ? +at.value : 0;
+        /* APK: codificador del teléfono. Muestras, FPS, audio recodificado y «más a fondo» siguen con FFmpeg. */
+        if (!isSample && window.AdentroVideo && dur && !o.fps && !o.slow && (o.audio === 'copy' || o.audio === 'none')) {
+          const scale = o.height ? o.height / Math.min(v.w, v.h) : 1, even = n => 2 * Math.round(n * scale / 2);
+          const source = Math.max(200e3, file.size * 8 / dur - (a && a.br || 128e3));
+          const videoBitrate = Math.round(o.level === 'size' ? pl.vRate : source * ({ high: .65, mid: .45, small: .25 }[o.level]) * Math.min(1, scale * 1.3));
+          form.disabled = true;
+          try {
+            await window.AdentroVideo.run(file, { name: file.name.replace(/\.[^.]+$/, '') + '-comprimido.mp4',
+              width: o.height ? even(v.w) : 0, height: o.height ? even(v.h) : 0, videoBitrate, mute: o.audio === 'none' }, { say, btns, out });
+            return;
+          } catch (e) { console.warn('[comprimir-video] nativo', e); say('El teléfono no pudo con este video; sigo con el otro motor…', -1); }
+          finally { form.disabled = false; }
+        }
         const args = [...(isSample ? ['-ss', String(from), '-t', String(SAMPLE)] : []), '-i', '$IN', ...pl.args];
         const me = ++job; let t0 = Date.now(), timer = 0; form.disabled = true; if (!first) out.replaceChildren();
         const saved = [...btns.childNodes];

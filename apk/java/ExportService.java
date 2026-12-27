@@ -67,29 +67,33 @@ public class ExportService extends Service {
         for (int i = 0; i < clips.length(); i++) {
             JSONObject c = clips.getJSONObject(i);
             float speed = (float) c.optDouble("speed", 1);
-            MediaItem media = new MediaItem.Builder().setUri(c.getString("uri"))
-                .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(Math.round(c.getDouble("in") * 1000))
-                    .setEndPositionMs(Math.round(c.getDouble("out") * 1000)).build())
-                .build();
+            boolean whole = j.optBoolean("whole");   // comprimir o convertir: el archivo entero, sin tocar el audio
+            MediaItem.Builder item = new MediaItem.Builder().setUri(c.getString("uri"));
+            if (!whole) item.setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(Math.round(c.getDouble("in") * 1000))
+                .setEndPositionMs(Math.round(c.getDouble("out") * 1000)).build());
+            MediaItem media = item.build();
             List<AudioProcessor> audio = new ArrayList<>();
             SonicAudioProcessor sonic = new SonicAudioProcessor();
             sonic.setOutputSampleRateHz(48000);
             sonic.setSpeed(speed);
-            audio.add(sonic);
+            if (!whole) audio.add(sonic);
             List<Effect> video = new ArrayList<>();
             int turn = c.optInt("turn", 0);
             if (turn != 0) video.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f * turn).build());
             if (c.optBoolean("flip")) video.add(new ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build());
             if (speed != 1f) video.add(new SpeedChangeEffect(speed));
-            video.add(Presentation.createForWidthAndHeight(j.getInt("width"), j.getInt("height"),
+            if (j.optInt("width") > 0) video.add(Presentation.createForWidthAndHeight(j.getInt("width"), j.getInt("height"),
                 j.optBoolean("fill") ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
             items.add(new EditedMediaItem.Builder(media).setRemoveAudio(c.optBoolean("mute"))
                 .setEffects(new Effects(audio, video)).build());
         }
         Composition composition = new Composition.Builder(new EditedMediaItemSequence.Builder(items).build())
-            .experimentalSetForceAudioTrack(true).build();
-        transformer = new Transformer.Builder(this).setVideoMimeType(MimeTypes.VIDEO_H264)
+            .experimentalSetForceAudioTrack(!j.optBoolean("whole")).build();
+        Transformer.Builder builder = new Transformer.Builder(this);
+        if (j.optInt("videoBitrate") > 0) builder.setEncoderFactory(new DefaultEncoderFactory.Builder(this)
+            .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(j.getInt("videoBitrate")).build()).build());
+        transformer = builder.setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(new Transformer.Listener() {
                 @Override public void onCompleted(Composition c, ExportResult r) {

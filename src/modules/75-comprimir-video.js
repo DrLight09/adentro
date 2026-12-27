@@ -168,6 +168,19 @@
         const pl = plan(info, o);
         if (o.level === 'size' && pl.vRate < 100e3) return say('Ese tamaño es demasiado pequeño para ' + C.fmtDur(info.duration) + ' de video. Pide más MB o reduce el audio.', null, 'alert err');
         const dur = info.duration, from = isSample ? +at.value : 0;
+        /* APK: codificador del teléfono. Muestras, FPS, audio recodificado y «más a fondo» siguen con FFmpeg. */
+        if (!isSample && window.AdentroVideo && dur && !o.fps && !o.slow && (o.audio === 'copy' || o.audio === 'none')) {
+          const scale = o.height ? o.height / Math.min(v.w, v.h) : 1, even = n => 2 * Math.round(n * scale / 2);
+          const source = Math.max(200e3, file.size * 8 / dur - (a && a.br || 128e3));
+          const videoBitrate = Math.round(o.level === 'size' ? pl.vRate : source * ({ high: .65, mid: .45, small: .25 }[o.level]) * Math.min(1, scale * 1.3));
+          form.disabled = true;
+          try {
+            await window.AdentroVideo.run(file, { name: file.name.replace(/\.[^.]+$/, '') + '-comprimido.mp4',
+              width: o.height ? even(v.w) : 0, height: o.height ? even(v.h) : 0, videoBitrate, mute: o.audio === 'none' }, { say, btns, out });
+            return;
+          } catch (e) { console.warn('[comprimir-video] nativo', e); say('El teléfono no pudo con este video; sigo con el otro motor…', -1); }
+          finally { form.disabled = false; }
+        }
         const args = [...(isSample ? ['-ss', String(from), '-t', String(SAMPLE)] : []), '-i', '$IN', ...pl.args];
         const me = ++job; let t0 = Date.now(), timer = 0; form.disabled = true; if (!first) out.replaceChildren();
         const saved = [...btns.childNodes];
