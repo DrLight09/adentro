@@ -10,6 +10,7 @@ import * as P from '../project/project.js';
 import { openSource, loadThumbs } from '../media/source.js';
 import { createStrip, pinch } from './strip.js';
 import { svg } from './icons.js';
+import { exportPlan } from '../export/quality.js';
 import { exportScreen } from './export-screen.js';
 import { renderNative } from '../export/native.js';
 
@@ -144,6 +145,7 @@ async function run(files, montage) {
     tape.draw(list, pps, c => {
       const block = h('div', { class: 'ed-block' + (c.id === selected ? ' on' : '') + (c.mute ? ' mute' : ''),
         onclick: () => { selected = selected === c.id ? null : c.id; draw(); } });
+      if (c.id === selected) block.dataset.length = lengthOf(c).toFixed(1) + ' s';
       if (c.id === selected) for (const edge of ['in', 'out'])
         block.append(h('i', { class: 'ed-grip ' + edge, onpointerdown: e => drag(e, c.id, edge), onclick: e => e.stopPropagation() }));
       return block;
@@ -169,21 +171,34 @@ async function run(files, montage) {
   function drag(e, id, edge) {
     e.preventDefault(); e.stopPropagation(); pause();
     const before = clips(), c = before.find(x => x.id === id), bounds = boundsFor(c), x0 = e.clientX, first = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
-    let next = before;
+    let next = before, finger = x0, extra = 0, frame = 0;
     dragging = true;
-    const moving = ev => {
-      const n = boundAt(bounds, c[edge] + (ev.clientX - x0) / pps * speedOf(c)) - first;
+    /* la pestaña no pasa de aquí: al llegar se queda quieta y la tira corre por debajo mientras se siga empujando */
+    const box = strip.getBoundingClientRect(), low = Math.min(x0, box.left + 34), high = Math.max(x0, box.right - 34);
+    const update = () => {
+      const x = Math.min(high, Math.max(low, finger));
+      const n = boundAt(bounds, c[edge] + (x - x0 + extra) / pps * speedOf(c)) - first;
       next = C.nudge(before, id, edge, n, bounds);
       const now = next.find(x => x.id === id);
+      track.style.marginLeft = (edge === 'in' ? (now.in - c.in) / speedOf(c) * pps : 0) - extra + 'px';
       draw(next);
-      if (edge === 'in') track.style.marginLeft = (now.in - c.in) / speedOf(c) * pps + 'px';
       const f = boundAt(bounds, now[edge]) - (edge === 'out' ? 1 : 0);
       player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next }, i0);
       time.textContent = `Dura ${fmt(lengthOf(now))}`;
     };
+    /* un paso por cuadro de pantalla mientras el dedo esté más allá del límite; para si no queda nada que quitar */
+    const push = () => {
+      const beyond = finger > high ? finger - high : finger < low ? finger - low : 0;
+      if (!beyond) { frame = 0; return; }
+      const was = next.find(x => x.id === id)[edge], step = Math.sign(beyond) * Math.min(6, 1 + Math.abs(beyond) / 8);
+      extra += step; update();
+      if (next.find(x => x.id === id)[edge] === was && Math.abs(step) >= pps / 20) { extra -= step; update(); }
+      frame = requestAnimationFrame(push);
+    };
+    const moving = ev => { finger = ev.clientX; update(); frame ||= requestAnimationFrame(push); };
     const stop = () => {
       removeEventListener('pointermove', moving); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
-      dragging = false; track.style.marginLeft = '';
+      cancelAnimationFrame(frame); dragging = false; track.style.marginLeft = '';
       const i = next.findIndex(x => x.id === id), now = next[i];
       const t = startOf(next, i) + (edge === 'out' ? (bounds[boundAt(bounds, now.out) - 1] - now.in) / speedOf(now) : 0);
       pos = t; commit(next);
@@ -275,7 +290,8 @@ async function run(files, montage) {
     const name = first.name.replace(/\.[^.]+$/, '') + (used.size > 1 ? '-unido.mp4' : '-cortado.mp4');
     exportScreen(dialog, {
       name,
-      run: options => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files, project, options),
+      plan: quality => exportPlan(sources, project, quality),
+      run: options => window.Capacitor?.isNativePlatform?.() ? renderNative(sources, project, name, options) : renderClips(files, project, { ...options, plan: exportPlan(sources, project, options.quality) }),
       again: async () => {
         const chosen = await pickVideos();
         if (!chosen.length || ending.signal.aborted) return;

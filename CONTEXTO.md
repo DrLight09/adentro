@@ -36,6 +36,14 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 - Disposición tipo InShot con estilo propio e iconos SVG (`ui/icons.js`). Abre sin esperar a leer todos los cuadros.
 - Quedan caracteres como icono en el visor SVG («◀») y quizá en otras pantallas: revisar.
 
+**Pestañas de recorte (probado en Chromium con video simulado, no en el teléfono)**
+- Van por fuera del bloque elegido, tapando el vecino; al llegar al borde de la pantalla se quedan fijas y la tira sigue recortando.
+- Para nuevas funciones inspiradas en InShot: pedir al usuario la lista y capturas o grabaciones; no usar código ni recursos de su APK.
+
+**Exportar: «Muxer error» y calidad (sin compilar ni probar en el teléfono)**
+- Causa deducida: `ExportService` no creaba `cache/export/` cuando no se copiaba ningún video. Ahora la crea y el error muestra el motivo de fondo.
+- Antes de exportar se elige resolución y calidad (`export/quality.js`); «Igual al original» usa su bitrate, pero recodificar no es sin pérdida.
+
 **Falta**
 - Análisis de duplicados nativo: esperando los tiempos del diagnóstico.
 - Confirmar el par 752×848 / 960×1080.

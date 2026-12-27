@@ -1,5 +1,5 @@
 /* En el APK exporta ExportService (nativo). Aquí solo se le entregan los archivos y se sigue su avance. */
-import { outputSize } from '../compose/paint.js';
+import { exportPlan } from './quality.js';
 
 const CHUNK = 1 << 20;
 const base64 = blob => new Promise((ok, no) => {
@@ -58,8 +58,8 @@ export async function renderNative(sources, { clips, format }, name, options) {
     uris.set(id, await sourceUri(sources.get(id).file, n, options.signal, bytes => {
       done += bytes; options.phase('Preparando los videos'); options.progress(done / total);
     }));
-  const [width, height] = outputSize(clips, c => sources.get(c.input), format);
-  return follow({ name, width, height, fill: !!format.fill,
+  const { width, height, videoBitrate } = exportPlan(sources, { clips, format }, options.quality);
+  return follow({ name, width, height, videoBitrate, fill: !!format.fill,
     clips: clips.map(c => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip })) }, options);
 }
 

@@ -3,8 +3,9 @@
 import { h, mount } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
 import { background } from '../../../shared/background.js';
+import { SIDES, LEVELS } from '../export/quality.js';
 
-export function exportScreen(host, { name, run, again }) {
+export function exportScreen(host, { name, plan, run, again }) {
   const stop = new AbortController(), body = h('div', { class: 'ed-out-body' });
   const screen = h('section', { class: 'ed-out', 'aria-label': 'Exportar video' }, body);
   let url, task;
@@ -15,13 +16,32 @@ export function exportScreen(host, { name, run, again }) {
   });
   const button = (text, onclick, kind = '') => h('button', { type: 'button', class: kind, onclick }, text);
 
-  async function start() {
+  /* antes de exportar: resolución y calidad, con el peso aproximado; se recuerda lo elegido */
+  function choose() {
+    let quality = { side: 0, level: 1 };
+    try { quality = { ...quality, ...JSON.parse(localStorage.getItem('adentro.calidad')) }; } catch {}
+    const summary = h('p', { role: 'status' });
+    const chips = (title, key, list) => {
+      const row = h('div', { class: 'ed-chips', role: 'group', 'aria-label': title });
+      const draw = () => mount(row, list.map(([text, value]) => h('button', { type: 'button', 'aria-pressed': String(quality[key] === value),
+        onclick: () => { quality[key] = value; draw(); estimate(); } }, text)));
+      draw();
+      return [h('h3', {}, title), row];
+    };
+    const estimate = () => { const p = plan(quality); summary.textContent = `${p.width} × ${p.height} · unos ${fmt.size(p.bytes)}`; };
+    mount(body, h('h2', {}, 'Exportar video'), chips('Resolución', 'side', SIDES), chips('Calidad', 'level', LEVELS), summary,
+      button('Exportar', () => { try { localStorage.setItem('adentro.calidad', JSON.stringify(quality)); } catch {} start(quality); }, 'main'),
+      button('Volver', () => close()));
+    estimate();
+  }
+
+  async function start(quality) {
     const percent = h('b', {}, '0 %'), title = h('h2', {}, 'Exportando tu video'), ring = h('div', { class: 'ed-ring', role: 'progressbar', 'aria-label': 'Exportando' }, percent);
     mount(body, ring, title, h('p', {}, window.AdentroSave ? 'Cuando diga «Exportando» ya puedes salir: sigue sola y te avisa.' : 'No cierres la pestaña.'), button('Cancelar', () => close()));
     window.Visor.awake('editor-export', true);   // si se apaga la pantalla, la codificación se frena
     task = background('Exportando tu video', '0 %');
     try {
-      const made = await run({ signal: stop.signal,
+      const made = await run({ signal: stop.signal, quality,
         /* handed: el servicio nativo ya tiene su propia notificación */
         phase: (text, handed) => { title.textContent = text; if (handed) task.done(); },
         progress: p => {
@@ -59,5 +79,5 @@ export function exportScreen(host, { name, run, again }) {
       h('div', { class: 'ed-out-row' }, button('Seguir editando', () => close()), button('Editar otro video', again)),
       !where && h('small', {}, 'Guárdalo antes de cerrar esta pantalla.'));
   }
-  start();
+  choose();
 }

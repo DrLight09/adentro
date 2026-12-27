@@ -61,6 +61,8 @@ public class ExportService extends Service {
     private void start(JSONObject j) throws Exception {
         job = j;
         output = new File(getCacheDir(), "export/salida.mp4").getPath();
+        /* sin esta carpeta el muxer no puede crear el archivo («Muxer error»): con el selector nativo nadie copia nada a ella */
+        new File(output).getParentFile().mkdirs();
         new File(output).delete();
         JSONArray clips = j.getJSONArray("clips");
         List<EditedMediaItem> items = new ArrayList<>();
@@ -149,7 +151,9 @@ public class ExportService extends Service {
 
     private void fail(Exception e) {
         android.util.Log.e("Adentro", "Exportación", e);
-        error = String.valueOf(e.getMessage());
+        Throwable root = e;
+        while (root.getCause() != null) root = root.getCause();
+        error = e.getMessage() + (root == e ? "" : " · " + root.getMessage());
         tell("No se pudo exportar", "Abre la app para ver qué pasó.");
         finish("error");
     }

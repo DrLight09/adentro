@@ -27,20 +27,20 @@ async function audioFormat(tracks) {
   throw new Error('Este dispositivo no puede codificar el audio.');
 }
 
-export async function renderClips(files, { clips, format }, { progress, signal }) {
+export async function renderClips(files, { clips, format }, { progress, signal, plan }) {
   const sources = new Map();
   let output;
   try {
     for (const id of new Set(clips.map(c => c.input))) sources.set(id, await openSource(id, files.get(id)));
     const deaf = clips.map(c => !c.mute && sources.get(c.input)).find(s => s && s.audio && !s.canHear);
     if (deaf) throw new Error(`No se puede leer el audio de «${deaf.file.name}». Silencia ese segmento para exportar.`);
-    const v = await videoFormat(outputSize(clips, c => sources.get(c.input), format));
+    const v = await videoFormat(plan ? [plan.width, plan.height] : outputSize(clips, c => sources.get(c.input), format));
     const a = await audioFormat([...sources.values()].filter(s => s.canHear).map(s => s.audio));
 
     output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
     const canvas = new OffscreenCanvas(v.width, v.height), g = canvas.getContext('2d');
     g.imageSmoothingQuality = 'high';
-    const vsource = new CanvasSource(canvas, { codec: v.codec, bitrate: QUALITY_VERY_HIGH });
+    const vsource = new CanvasSource(canvas, { codec: v.codec, bitrate: plan?.videoBitrate || QUALITY_VERY_HIGH });
     output.addVideoTrack(vsource);
     const asource = a && new AudioBufferSource({ codec: a.codec, bitrate: QUALITY_VERY_HIGH });
     if (asource) output.addAudioTrack(asource);
