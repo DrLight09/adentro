@@ -1341,6 +1341,25 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed-chips{display:flex;flex-wrap:wrap;gap:8px}
 .ed .ed-out .ed-chips button{min-height:44px}
 .ed .ed-out .ed-chips button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.ed-crop{display:flex;flex-direction:column;justify-content:center;gap:14px;padding:12px;background:#17161d}
+.ed-crop-stage{position:relative;align-self:center;overflow:hidden;touch-action:none}
+.ed-crop-stage canvas{display:block;width:100%;height:100%}
+.ed-crop-box{position:absolute;box-sizing:border-box;border:2px solid #fff;box-shadow:0 0 0 2000px #000a;cursor:move;
+  background:linear-gradient(90deg,transparent 33%,#fff8 33% 33.6%,transparent 33.6% 66%,#fff8 66% 66.6%,transparent 66.6%),linear-gradient(transparent 33%,#fff8 33% 33.4%,transparent 33.4% 66%,#fff8 66% 66.4%,transparent 66.4%)}
+.ed-crop-box i{position:absolute;width:36px;height:36px;translate:-50% -50%;left:50%;top:50%}
+.ed-crop-box i::after{content:"";position:absolute;inset:12px;border-radius:50%;background:#fff}
+.ed-crop-box .ed-crop-nw,.ed-crop-box .ed-crop-w,.ed-crop-box .ed-crop-sw{left:0}
+.ed-crop-box .ed-crop-ne,.ed-crop-box .ed-crop-e,.ed-crop-box .ed-crop-se{left:100%}
+.ed-crop-box .ed-crop-nw,.ed-crop-box .ed-crop-n,.ed-crop-box .ed-crop-ne{top:0}
+.ed-crop-box .ed-crop-sw,.ed-crop-box .ed-crop-s,.ed-crop-box .ed-crop-se{top:100%}
+.ed-crop-bar{display:flex;justify-content:space-between;align-items:center}
+.ed-crop-bar span{display:flex;align-items:center;gap:6px}
+.ed-crop-bar input{width:76px;min-height:40px;border:0;border-radius:10px;background:#2b2a36;color:#fff;font:inherit;text-align:center}
+.ed-crop-ratios{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex-shrink:0}
+.ed .ed-out .ed-crop-ratios button{flex:none;min-width:64px;border-radius:12px}
+.ed .ed-out .ed-crop-ratios button[aria-pressed=true]{background:#fff;color:#000}
+.ed-crop p{margin:0;min-height:18px}
+.ed .ed-out .ed-crop-auto{flex:none;align-self:center;padding:0 20px}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -43686,8 +43705,13 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   // src/features/editor/compose/paint.js
   var even = (n2) => Math.max(2, 2 * Math.round(n2 / 2));
   var turned = (size2, c) => c.turn % 2 ? [size2.height, size2.width] : [size2.width, size2.height];
+  var WHOLE = { x: 0, y: 0, w: 1, h: 1 };
+  var visible = (size2, c) => {
+    const [w, h2] = turned(size2, c), r = c.crop || WHOLE;
+    return [w * r.w, h2 * r.h];
+  };
   function outputSize(clips, sizeFor, format) {
-    const sizes = clips.map((c) => turned(sizeFor(c), c)), [w, h2] = sizes[0];
+    const sizes = clips.map((c) => visible(sizeFor(c), c)), [w, h2] = sizes[0];
     const long = Math.max(...sizes.flat()), aspect2 = format.ratio || w / h2;
     return (aspect2 < 1 ? [long * aspect2, long] : [long, long / aspect2]).map(even);
   }
@@ -43696,11 +43720,16 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return [even(w * k), even(h2 * k)];
   }
   function paint(g, image, c, format) {
-    const { width: W, height: H } = g.canvas, [w, h2] = turned(image, c), k = (format.fill ? Math.max : Math.min)(W / w, H / h2);
+    const { width: W, height: H } = g.canvas, [w, h2] = turned(image, c), [vw, vh] = visible(image, c), r = c.crop || WHOLE;
+    const k = (format.fill ? Math.max : Math.min)(W / vw, H / vh);
     g.fillStyle = "#000";
     g.fillRect(0, 0, W, H);
     g.save();
     g.translate(W / 2, H / 2);
+    g.beginPath();
+    g.rect(-vw * k / 2, -vh * k / 2, vw * k, vh * k);
+    g.clip();
+    g.translate((0.5 - r.x - r.w / 2) * w * k, (0.5 - r.y - r.h / 2) * h2 * k);
     g.scale(c.flip ? -k : k, k);
     g.rotate((c.turn || 0) * Math.PI / 2);
     g.drawImage(image, -image.width / 2, -image.height / 2);
@@ -44104,6 +44133,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 
   // src/features/editor/ui/icons.js
   var PATHS2 = {
+    crop: "M6 2v16h16M2 6h16v16",
+    check: "M5 12l5 5 9-10",
     back: "M19 12H5M11 6l-6 6 6 6",
     undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
     redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
@@ -44126,6 +44157,170 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     right: "M4 12h15M13 6l6 6-6 6"
   };
   var svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS2[name]}"/></svg>`;
+
+  // src/features/editor/project/crop.js
+  var RATIOS = [
+    ["Libre", 0],
+    ["Original", -1],
+    ["1:1", 1],
+    ["4:5", 4 / 5],
+    ["9:16", 9 / 16],
+    ["16:9", 16 / 9],
+    ["3:4", 3 / 4],
+    ["2:3", 2 / 3],
+    ["3:2", 3 / 2],
+    ["2.35:1", 2.35],
+    ["2:1", 2],
+    ["1:2", 1 / 2]
+  ];
+  var FULL = { x: 0, y: 0, w: 1, h: 1 };
+  var clamp2 = (v, a, b) => Math.min(b, Math.max(a, v));
+  var MIN = 0.05;
+  function fit(ratio, W, H) {
+    const r = ratio < 0 ? W / H : ratio, w = Math.min(1, r * H / W), h2 = w * W / H / r;
+    return { x: (1 - w) / 2, y: (1 - h2) / 2, w, h: h2 };
+  }
+  function drag(from, handle, dx, dy, ratio, W, H) {
+    if (handle === "move") return { ...from, x: clamp2(from.x + dx, 0, 1 - from.w), y: clamp2(from.y + dy, 0, 1 - from.h) };
+    const west = handle.includes("w"), north = handle.includes("n"), horizontal = west || handle.includes("e"), vertical = north || handle.includes("s");
+    const ax = west ? from.x + from.w : from.x, ay = north ? from.y + from.h : from.y;
+    const maxW = west ? ax : 1 - ax, maxH = north ? ay : 1 - ay;
+    let w = horizontal ? clamp2(from.w + (west ? -dx : dx), MIN, maxW) : from.w;
+    let h2 = vertical ? clamp2(from.h + (north ? -dy : dy), MIN, maxH) : from.h;
+    if (ratio) {
+      const k = (ratio < 0 ? W / H : ratio) * H / W;
+      if (!horizontal) w = h2 * k;
+      w = Math.min(w, maxW, maxH * k);
+      h2 = w / k;
+    }
+    return { x: west ? ax - w : Math.min(ax, 1 - w), y: north ? ay - h2 : Math.min(ay, 1 - h2), w, h: h2 };
+  }
+  function resize(from, width, height, W, H) {
+    const w = clamp2((width || from.w * W) / W, MIN, 1), h2 = clamp2((height || from.h * H) / H, MIN, 1);
+    return { x: clamp2(from.x + (from.w - w) / 2, 0, 1 - w), y: clamp2(from.y + (from.h - h2) / 2, 0, 1 - h2), w, h: h2 };
+  }
+  function contentBox(rgba, W, H) {
+    const lit = (i) => rgba[i] > 28 || rgba[i + 1] > 28 || rgba[i + 2] > 28;
+    const row2 = (y) => {
+      let n2 = 0;
+      for (let x = 0; x < W; x++) n2 += lit((y * W + x) * 4);
+      return n2 > W * 0.015;
+    };
+    const column = (x) => {
+      let n2 = 0;
+      for (let y = 0; y < H; y++) n2 += lit((y * W + x) * 4);
+      return n2 > H * 0.015;
+    };
+    let top = 0, bottom = H - 1, left = 0, right = W - 1;
+    while (top < H && !row2(top)) top++;
+    if (top === H) return null;
+    while (!row2(bottom)) bottom--;
+    while (left < right && !column(left)) left++;
+    while (right > left && !column(right)) right--;
+    return { x: left / W, y: top / H, w: (right - left + 1) / W, h: (bottom - top + 1) / H };
+  }
+  function union(boxes) {
+    const seen2 = boxes.filter(Boolean);
+    if (!seen2.length) return null;
+    const x = Math.min(...seen2.map((b) => b.x)), y = Math.min(...seen2.map((b) => b.y));
+    return { x, y, w: Math.max(...seen2.map((b) => b.x + b.w)) - x, h: Math.max(...seen2.map((b) => b.y + b.h)) - y };
+  }
+
+  // src/features/editor/ui/crop.js
+  function cropScreen(host, { frame, crop, detect, apply }) {
+    const W = frame.width, H = frame.height;
+    let rect = { ...crop || FULL }, ratio = 0;
+    const box2 = h("div", { class: "ed-crop-box" }, ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((k) => h("i", { class: "ed-crop-" + k, "data-k": k })));
+    const stage = h("div", { class: "ed-crop-stage" }, frame, box2);
+    stage.style.aspectRatio = `${W} / ${H}`;
+    stage.style.width = `min(100%, ${56 * W / H}vh)`;
+    const field = (name, side) => h("input", { type: "number", inputMode: "numeric", min: 16, "aria-label": name, onchange: (e) => {
+      ratio = 0;
+      rect = resize(rect, side ? 0 : +e.target.value, side ? +e.target.value : 0, W, H);
+      draw2();
+      chips();
+    } });
+    const width = field("Ancho en píxeles", 0), height = field("Alto en píxeles", 1);
+    const row2 = h("div", { class: "ed-crop-ratios", role: "group", "aria-label": "Proporción" });
+    const draw2 = () => {
+      for (const [css, v] of [["left", rect.x], ["top", rect.y], ["width", rect.w], ["height", rect.h]]) box2.style[css] = v * 100 + "%";
+      width.value = Math.round(rect.w * W);
+      height.value = Math.round(rect.h * H);
+    };
+    const chips = () => mount(row2, RATIOS.map(([text, value]) => h("button", {
+      type: "button",
+      "aria-pressed": String(ratio === value),
+      onclick: () => {
+        ratio = value;
+        if (value) rect = fit(value, W, H);
+        draw2();
+        chips();
+      }
+    }, text)));
+    const note = h("p", { role: "status" });
+    const auto = h("button", { type: "button", class: "ed-crop-auto", onclick: async () => {
+      auto.disabled = true;
+      note.textContent = "Buscando los bordes…";
+      try {
+        const found = await detect();
+        const none = !found || found.w > 0.995 && found.h > 0.995;
+        if (!none) {
+          rect = found;
+          ratio = 0;
+          draw2();
+          chips();
+        }
+        note.textContent = none ? "No encontré bordes negros." : "Bordes quitados. Revisa y aplica.";
+      } catch (e) {
+        console.error(e);
+        note.textContent = "No pude revisar el video.";
+      }
+      auto.disabled = false;
+    } }, "Quitar bordes negros");
+    box2.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const handle = e.target.dataset.k || "move", from = rect, size2 = stage.getBoundingClientRect();
+      box2.setPointerCapture(e.pointerId);
+      box2.onpointermove = (m) => {
+        rect = drag(from, handle, (m.clientX - e.clientX) / size2.width, (m.clientY - e.clientY) / size2.height, ratio, W, H);
+        draw2();
+      };
+      box2.onpointerup = box2.onpointercancel = () => {
+        box2.onpointermove = null;
+      };
+    });
+    const screen = h("section", { class: "ed-out ed-crop", "aria-label": "Recortar" });
+    const close = window.Visor.router.openLayer(() => screen.remove());
+    const icon2 = (name, label, onclick) => {
+      const b = h("button", { type: "button", class: "ed-icon", "aria-label": label, onclick });
+      b.innerHTML = svg(name);
+      return b;
+    };
+    screen.append(
+      stage,
+      note,
+      auto,
+      h(
+        "div",
+        { class: "ed-crop-bar" },
+        icon2("undo", "Restablecer", () => {
+          rect = { ...FULL };
+          ratio = 0;
+          draw2();
+          chips();
+        }),
+        h("span", {}, width, "×", height),
+        icon2("check", "Aplicar recorte", () => {
+          close();
+          apply(rect.w > 0.999 && rect.h > 0.999 ? null : rect);
+        })
+      ),
+      row2
+    );
+    host.append(screen);
+    chips();
+    draw2();
+  }
 
   // src/features/editor/export/quality.js
   var SIDES = [["Original", 0], ["1080p", 1080], ["720p", 720], ["480p", 480]];
@@ -44437,7 +44632,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       height,
       videoBitrate,
       fill: !!format.fill,
-      clips: clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip }))
+      clips: clips.map((c) => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null }))
     }, options);
   }
   async function transcode(file, { name, width = 0, height = 0, videoBitrate = 0, mute = false }, options) {
@@ -44542,31 +44737,40 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         pos = Math.min(total(), Math.max(0, t));
         place();
         show2();
+      }, pick = function(id) {
+        selected = selected === id ? null : id;
+        const list2 = clips(), i = list2.findIndex((c2) => c2.id === id), from = here().i;
+        draw2();
+        if (selected === null || i === from) return;
+        const c = list2[i], bounds = boundsFor(c), last3 = (bounds[boundAt(bounds, c.out) - 1] - c.in) / speedOf(c);
+        pause2();
+        go(startOf(list2, i) + (i < from ? last3 : 0) + 1e-4);
       }, draw2 = function(list2 = clips()) {
         tape.draw(list2, pps, (c) => {
           const block = h("div", {
             class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
-            onclick: () => {
-              selected = selected === c.id ? null : c.id;
-              draw2();
-            }
+            onclick: () => pick(c.id)
           });
           if (c.id === selected) block.dataset.length = lengthOf(c).toFixed(1) + " s";
           if (c.id === selected) for (const edge of ["in", "out"])
-            block.append(h("i", { class: "ed-grip " + edge, onpointerdown: (e) => drag(e, c.id, edge), onclick: (e) => e.stopPropagation() }));
+            block.append(h("i", { class: "ed-grip " + edge, onpointerdown: (e) => drag2(e, c.id, edge), onclick: (e) => e.stopPropagation() }));
           return block;
         });
       }, apply = function(next2, focus) {
         pause2();
         const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
         history = next2;
+        if (undo2) {
+          undo2.disabled = !next2.past.length;
+          redo2.disabled = !next2.future.length;
+        }
         keep();
         const j = clips().findIndex((c) => c.id === focus);
         if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
         if (!clips().some((c) => c.id === selected)) selected = null;
         draw2();
         go(pos);
-      }, drag = function(e, id, edge) {
+      }, drag2 = function(e, id, edge) {
         e.preventDefault();
         e.stopPropagation();
         pause2();
@@ -44725,7 +44929,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
       player = createPlayer(video, sources);
       let history = start({ format: saved?.format || FORMAT, clips: list });
-      let pos = 0, selected = null, pps = 26, scrolled = 0, dragging = false;
+      let pos = 0, selected = null, pps = 26, undo2, redo2, scrolled = 0, dragging = false;
       const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
       let strips = Promise.resolve();
       const clips = () => history.now.clips;
@@ -44735,6 +44939,37 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const current = () => clips().find((c) => c.id === selected) || clips()[here().i];
       const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
       const tape = createStrip(strip, track, sourceOf);
+      async function crop() {
+        pause2();
+        const c = current(), source = sourceOf(c), bounds = boundsFor(c);
+        const at2 = here().i === clips().indexOf(c) ? bounds[here().frame] : c.in;
+        const sink = new CanvasSink(source.video, { height: Math.min(960, source.height) });
+        const oriented = async (t) => {
+          const shot = await sink.getCanvas(source.zero + t);
+          if (!shot) return null;
+          const [w2, h_2] = turned(source, c), k = shot.canvas.height / source.height;
+          const frame2 = h("canvas", { width: Math.round(w2 * k), height: Math.round(h_2 * k) }), g = frame2.getContext("2d", { willReadFrequently: true });
+          g.translate(frame2.width / 2, frame2.height / 2);
+          g.scale(c.flip ? -1 : 1, 1);
+          g.rotate((c.turn || 0) * Math.PI / 2);
+          g.drawImage(shot.canvas, -shot.canvas.width / 2, -shot.canvas.height / 2);
+          return frame2;
+        };
+        const frame = await oriented(at2);
+        if (!frame || ending.signal.aborted) return;
+        const [w, h_] = turned(source, c);
+        const detect = async () => {
+          const boxes = [];
+          for (let n2 = 0; n2 < 7; n2++) {
+            const f = await oriented(c.in + (c.out - c.in) * (n2 + 0.5) / 7);
+            if (f) boxes.push(contentBox(f.getContext("2d").getImageData(0, 0, f.width, f.height).data, f.width, f.height));
+          }
+          return union(boxes);
+        };
+        const view2 = h("canvas", { width: Math.round(w), height: Math.round(h_) });
+        view2.getContext("2d").drawImage(frame, 0, 0, view2.width, view2.height);
+        cropScreen(dialog2, { frame: view2, crop: c.crop, detect, apply: (rect) => set((o) => ({ crop: rect || void 0 })) });
+      }
       const keep = () => {
         const refs = [...sources.values()].map((s) => refOf(s.id, s.file));
         try {
@@ -44820,11 +45055,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const nav = h("nav", { class: "ed-tools" });
       const menus = {
         "": () => {
-          return [tool("cut", "Cortar", () => menu("cut")), tool("speed", "Velocidad", () => menu("speed")), tool("format", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
+          return [tool("cut", "Cortar", () => menu("cut")), tool("crop", "Recortar", crop), tool("trash", "Borrar", () => commit2(remove(clips(), current().id))), tool("speed", "Velocidad", () => menu("speed")), tool("format", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
         },
         cut: () => [
           tool("split", "Dividir", split2),
-          tool("trash", "Borrar", () => commit2(remove(clips(), current().id))),
           tool("left", "Mover antes", () => shift(-1)),
           tool("right", "Mover después", () => shift(1))
         ],
@@ -44833,7 +45067,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           menu("speed");
         })),
         format: () => [["Original", 0], ["9:16", 9 / 16], ["1:1", 1], ["16:9", 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r }))).concat(choice("Rellenar", format().fill, () => setFormat({ fill: !format().fill }))),
-        image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip })))],
+        image: () => [tool("turn", "Girar", () => set((c) => ({ turn: ((c.turn || 0) + 1) % 4, crop: void 0 }))), tool("flip", "Voltear", () => set((c) => ({ flip: !c.flip, crop: void 0 })))],
         sound: () => [tool("sound", "Silenciar o activar", () => set((c) => ({ mute: !c.mute })))]
       };
       let shown = "";
@@ -44864,18 +45098,21 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       play.className = "ed-play";
       const plus = iconButton("add", () => addVideos(plus), "Añadir video");
       plus.className = "ed-add";
+      undo2 = iconButton("undo", () => {
+        apply(undo(history));
+        menu(shown);
+      }, "Deshacer");
+      redo2 = iconButton("redo", () => {
+        apply(redo(history));
+        menu(shown);
+      }, "Rehacer");
+      undo2.disabled = redo2.disabled = true;
       time.before(
         h(
           "div",
           { class: "ed-bar" },
-          iconButton("undo", () => {
-            apply(undo(history));
-            menu(shown);
-          }, "Deshacer"),
-          iconButton("redo", () => {
-            apply(redo(history));
-            menu(shown);
-          }, "Rehacer"),
+          undo2,
+          redo2,
           iconButton("prev", () => frameStep(-1), "Cuadro anterior"),
           play,
           iconButton("next", () => frameStep(1), "Cuadro siguiente"),
@@ -45345,14 +45582,14 @@ ${names}${lost.length > 5 ? `
 
   // src/features/visor/analysis/fine-math.js
   var SIDE = 128;
-  var clamp2 = (v) => v < 0 ? 0 : v > SIDE - 1 ? SIDE - 1 : v;
+  var clamp3 = (v) => v < 0 ? 0 : v > SIDE - 1 ? SIDE - 1 : v;
   function soften(f, mirrored) {
     const out = new Float32Array(f.length);
     for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
       let sum = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const column = clamp2(x + dx);
-        sum += f[clamp2(y + dy) * SIDE + (mirrored ? SIDE - 1 - column : column)];
+        const column = clamp3(x + dx);
+        sum += f[clamp3(y + dy) * SIDE + (mirrored ? SIDE - 1 - column : column)];
       }
       out[y * SIDE + x] = sum / 9;
     }
@@ -45369,7 +45606,7 @@ ${names}${lost.length > 5 ? `
       for (let sy = -2; sy <= 2; sy++) for (let sx = -2; sx <= 2; sx++) {
         let sum = 0;
         for (let y = top; y < top + 8; y++) for (let x = left; x < left + 8; x++)
-          sum += Math.abs(a[y * SIDE + x] - b[clamp2(y + sy) * SIDE + clamp2(x + sx)] - light);
+          sum += Math.abs(a[y * SIDE + x] - b[clamp3(y + sy) * SIDE + clamp3(x + sx)] - light);
         best2 = Math.min(best2, sum / 64);
       }
       return best2;
@@ -46170,7 +46407,7 @@ ${names}${lost.length > 5 ? `
           try {
             const r = await timed(e.file.type.startsWith("video/") ? "Leer videos" : "Leer otros archivos", probe(e.file, () => stop || gone(), say)).catch(async (err) => {
               if (err.message === "stop") throw err;
-              await visible();
+              await visible2();
               return probe(e.file, () => stop || gone(), say);
             });
             const record = { ...r };
@@ -46202,7 +46439,7 @@ ${names}${lost.length > 5 ? `
       await sync2();
     }
   }
-  var visible = () => document.hidden ? new Promise((ok) => document.addEventListener("visibilitychange", ok, { once: true })) : null;
+  var visible2 = () => document.hidden ? new Promise((ok) => document.addEventListener("visibilitychange", ok, { once: true })) : null;
   async function retry() {
     if (state.busy || syncing) return;
     state.halted = false;
@@ -48149,7 +48386,7 @@ ${failed.join("\n")}` : ""));
       paint2(view2.b);
       ctx.restore();
     }
-    const fit = () => {
+    const fit2 = () => {
       const r = canvas2.getBoundingClientRect();
       if (!r.width || !r.height) return;
       dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -48160,18 +48397,18 @@ ${failed.join("\n")}` : ""));
         draw2();
       }
     };
-    const sizes = new ResizeObserver(fit);
+    const sizes = new ResizeObserver(fit2);
     sizes.observe(canvas2);
     return {
       canvas: canvas2,
       /* tras cambiar modo, pareja, divisor o zoom */
       update() {
-        fit();
+        fit2();
         for (const k of used()) if (isVideo(k) && !shown[k] && ready(k) && !busy()) shown[k] = capture(k, stills[k] ||= {}, 2560);
         draw2();
       },
       refresh() {
-        fit();
+        fit2();
         if (playing2()) draw2();
         else present();
       },
@@ -48212,7 +48449,7 @@ ${failed.join("\n")}` : ""));
     const handle = h("div", { class: "cmpv-handle", role: "slider", tabindex: "0", "aria-label": "Divisor de la cortina", "aria-valuemin": "0", "aria-valuemax": "100" });
     const root2 = h("div", { class: "cmpv-stage" }, layers2, handle);
     const view2 = { mode: "side", a: 0, b: 1, held: false, split: 50, zoom: 1, x: 50, y: 50 };
-    const clamp3 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const clamp4 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function paint2() {
       root2.dataset.mode = view2.mode;
       root2.classList.toggle("portrait", items.every((i) => i.h > i.w));
@@ -48237,28 +48474,28 @@ ${failed.join("\n")}` : ""));
       paint2();
       screen.update();
     };
-    let drag = null;
+    let drag2 = null;
     root2.addEventListener("pointerdown", (e) => {
       if (e.button > 0) return;
       const divider = view2.mode === "curtain" && (view2.zoom === 1 || e.target === handle);
-      drag = { divider, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+      drag2 = { divider, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
       root2.setPointerCapture(e.pointerId);
       if (divider) move2(e);
     });
     function move2(e) {
-      if (!drag) return;
+      if (!drag2) return;
       const r = root2.getBoundingClientRect();
-      if (drag.divider) return set({ split: clamp3((e.clientX - r.left) / r.width * 100, 0, 100) });
+      if (drag2.divider) return set({ split: clamp4((e.clientX - r.left) / r.width * 100, 0, 100) });
       if (view2.zoom > 1) {
         const k = 100 / (view2.zoom - 1);
-        set({ x: clamp3(view2.x - (e.clientX - drag.x) / r.width * k, 0, 100), y: clamp3(view2.y - (e.clientY - drag.y) / r.height * k, 0, 100) });
-        drag.x = e.clientX;
-        drag.y = e.clientY;
+        set({ x: clamp4(view2.x - (e.clientX - drag2.x) / r.width * k, 0, 100), y: clamp4(view2.y - (e.clientY - drag2.y) / r.height * k, 0, 100) });
+        drag2.x = e.clientX;
+        drag2.y = e.clientY;
       }
     }
     const release = (e) => {
-      const tap = e.type === "pointerup" && drag && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 10;
-      drag = null;
+      const tap = e.type === "pointerup" && drag2 && Math.hypot(e.clientX - drag2.x0, e.clientY - drag2.y0) < 10;
+      drag2 = null;
       if (tap && view2.mode === "flip") set({ held: !view2.held });
     };
     root2.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -48267,13 +48504,13 @@ ${failed.join("\n")}` : ""));
     root2.addEventListener("pointercancel", release);
     root2.addEventListener("wheel", (e) => {
       e.preventDefault();
-      api.onZoom(clamp3(view2.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 8));
+      api.onZoom(clamp4(view2.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1, 8));
     }, { passive: false });
     handle.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       e.preventDefault();
       e.stopPropagation();
-      set({ split: clamp3(view2.split + (e.key === "ArrowLeft" ? -2 : 2), 0, 100) });
+      set({ split: clamp4(view2.split + (e.key === "ArrowLeft" ? -2 : 2), 0, 100) });
     });
     const api = {
       root: root2,
@@ -48302,7 +48539,7 @@ ${failed.join("\n")}` : ""));
     let waited = 0, t = 0, playing2 = false, frame = 0, previous = 0, audible = -1, placing = false, wanted = false, dead = false;
     const videos = () => items.map((it, k) => [it, media[k], k]).filter(([it]) => it.timed);
     const start2 = () => range(items, offsets)[0], end = () => range(items, offsets)[1];
-    const fit = (v) => Math.max(start2(), Math.min(v, end()));
+    const fit2 = (v) => Math.max(start2(), Math.min(v, end()));
     const local = (k) => t + offsets[k];
     const finest = () => {
       let ref = -1, rate2 = 0;
@@ -48393,7 +48630,7 @@ ${failed.join("\n")}` : ""));
         v.playbackRate = 1;
       }
       if (was) {
-        t = fit(snap(t));
+        t = fit2(snap(t));
         place();
       }
       onTick();
@@ -48401,7 +48638,7 @@ ${failed.join("\n")}` : ""));
     function play() {
       if (!videos().length) return;
       if (t >= end() - 0.1) t = start2();
-      t = fit(t);
+      t = fit2(t);
       playing2 = true;
       previous = performance.now();
       for (const [it, v, k] of videos()) v.currentTime = localTime(it, offsets[k], t);
@@ -48419,10 +48656,10 @@ ${failed.join("\n")}` : ""));
           ref = k;
         }
       });
-      if (ref < 0) t = fit(t + dir / (Math.max(0, ...items.map((i) => i.fps || 0)) || 30));
+      if (ref < 0) t = fit2(t + dir / (Math.max(0, ...items.map((i) => i.fps || 0)) || 30));
       else {
         const times2 = frames2[ref], i = Math.max(0, Math.min(times2.length - 1, frameIndex(times2, local(ref)) + dir));
-        t = fit(frameCenter(times2, i, items[ref].duration) - offsets[ref]);
+        t = fit2(frameCenter(times2, i, items[ref].duration) - offsets[ref]);
       }
       place();
       onTick();
@@ -48456,13 +48693,13 @@ ${failed.join("\n")}` : ""));
       },
       toggle: () => playing2 ? pause2() : play(),
       seek(value) {
-        t = fit(snap(value));
+        t = fit2(snap(value));
         place();
         onTick();
       },
       setOffset(k, value) {
         offsets[k] = value;
-        t = fit(t);
+        t = fit2(t);
         place();
         onTick();
       },

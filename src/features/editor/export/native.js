@@ -60,7 +60,7 @@ export async function renderNative(sources, { clips, format }, name, options) {
     }));
   const { width, height, videoBitrate } = exportPlan(sources, { clips, format }, options.quality);
   return follow({ name, width, height, videoBitrate, fill: !!format.fill,
-    clips: clips.map(c => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip })) }, options);
+    clips: clips.map(c => ({ uri: uris.get(c.input), in: c.in, out: c.out, speed: c.speed || 1, mute: !!c.mute, turn: c.turn || 0, flip: !!c.flip, crop: c.crop || null })) }, options);
 }
 
 /* Comprimir y convertir: un archivo entero con el codificador del teléfono. Los módulos clásicos lo llaman

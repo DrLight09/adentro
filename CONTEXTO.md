@@ -44,6 +44,13 @@ Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 - Causa deducida: `ExportService` no creaba `cache/export/` cuando no se copiaba ningún video. Ahora la crea y el error muestra el motivo de fondo.
 - Antes de exportar se elige resolución y calidad (`export/quality.js`); «Igual al original» usa su bitrate, pero recodificar no es sin pérdida.
 
+**Recorte, selección y barra (probado en Chromium con video simulado; Java sin compilar)**
+- «Recortar» por segmento (`ui/crop.js`, `project/crop.js`): proporciones y ancho/alto editables; igual en vista previa, web y `ExportService`. Girar o voltear quita el recorte.
+- Al tocar otro segmento la barra va a su borde más cercano; «Borrar» está en la barra principal; deshacer y rehacer se apagan.
+
+**Recorte automático de bordes negros (sin probar con videos reales)**
+- Botón en Recortar: revisa 7 momentos del bloque (`contentBox`/`union`). Solo negro; no quita bordes de color ni desenfocados.
+
 **Falta**
 - Análisis de duplicados nativo: esperando los tiempos del diagnóstico.
 - Confirmar el par 752×848 / 960×1080.

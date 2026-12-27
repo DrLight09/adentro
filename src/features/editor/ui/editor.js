@@ -8,8 +8,12 @@ import { createPlayer } from '../preview/player.js';
 import { renderClips } from '../export/render.js';
 import * as P from '../project/project.js';
 import { openSource, loadThumbs } from '../media/source.js';
+import { CanvasSink } from 'mediabunny';
 import { createStrip, pinch } from './strip.js';
 import { svg } from './icons.js';
+import { cropScreen } from './crop.js';
+import { turned } from '../compose/paint.js';
+import { contentBox, union } from '../project/crop.js';
 import { exportPlan } from '../export/quality.js';
 import { exportScreen } from './export-screen.js';
 import { renderNative } from '../export/native.js';
@@ -121,7 +125,7 @@ async function run(files, montage) {
   player = createPlayer(video, sources);
 
   let history = H.start({ format: saved?.format || P.FORMAT, clips: list });
-  let pos = 0, selected = null, pps = 26, scrolled = 0, dragging = false;
+  let pos = 0, selected = null, pps = 26, undo, redo, scrolled = 0, dragging = false;
   const sourceOf = c => sources.get(c.input), boundsFor = c => sourceOf(c).bounds;
   let strips = Promise.resolve();
   const clips = () => history.now.clips;
@@ -141,10 +145,52 @@ async function run(files, montage) {
   }
   function place() { strip.scrollLeft = pos * pps; scrolled = strip.scrollLeft; tape.view(); }
   function go(t) { pos = Math.min(total(), Math.max(0, t)); place(); show(); }
+  /* al tocar otro segmento la barra salta a su borde más cercano: su último cuadro si quedó atrás, el primero si está adelante */
+  function pick(id) {
+    selected = selected === id ? null : id;
+    const list = clips(), i = list.findIndex(c => c.id === id), from = here().i;
+    draw();
+    if (selected === null || i === from) return;
+    const c = list[i], bounds = boundsFor(c), last = (bounds[boundAt(bounds, c.out) - 1] - c.in) / speedOf(c);
+    pause(); go(startOf(list, i) + (i < from ? last : 0) + 1e-4);
+  }
+  /* recortar el segmento elegido (o el que está bajo la barra) sobre su cuadro actual */
+  async function crop() {
+    pause();
+    const c = current(), source = sourceOf(c), bounds = boundsFor(c);
+    const at = here().i === clips().indexOf(c) ? bounds[here().frame] : c.in;
+    const sink = new CanvasSink(source.video, { height: Math.min(960, source.height) });
+    /* el cuadro en t, ya girado y volteado como se verá */
+    const oriented = async t => {
+      const shot = await sink.getCanvas(source.zero + t);
+      if (!shot) return null;
+      const [w, h_] = turned(source, c), k = shot.canvas.height / source.height;
+      const frame = h('canvas', { width: Math.round(w * k), height: Math.round(h_ * k) }), g = frame.getContext('2d', { willReadFrequently: true });
+      g.translate(frame.width / 2, frame.height / 2); g.scale(c.flip ? -1 : 1, 1); g.rotate((c.turn || 0) * Math.PI / 2);
+      g.drawImage(shot.canvas, -shot.canvas.width / 2, -shot.canvas.height / 2);
+      return frame;
+    };
+    const frame = await oriented(at);
+    if (!frame || ending.signal.aborted) return;
+    const [w, h_] = turned(source, c);
+    /* varios momentos del segmento, para no tomar por borde una escena oscura */
+    const detect = async () => {
+      const boxes = [];
+      for (let n = 0; n < 7; n++) {
+        const f = await oriented(c.in + (c.out - c.in) * (n + .5) / 7);
+        if (f) boxes.push(contentBox(f.getContext('2d').getImageData(0, 0, f.width, f.height).data, f.width, f.height));
+      }
+      return union(boxes);
+    };
+    /* las medidas que se muestran son las del archivo, no las de esta vista */
+    const view = h('canvas', { width: Math.round(w), height: Math.round(h_) });
+    view.getContext('2d').drawImage(frame, 0, 0, view.width, view.height);
+    cropScreen(dialog, { frame: view, crop: c.crop, detect, apply: rect => set(o => ({ crop: rect || undefined })) });
+  }
   function draw(list = clips()) {
     tape.draw(list, pps, c => {
       const block = h('div', { class: 'ed-block' + (c.id === selected ? ' on' : '') + (c.mute ? ' mute' : ''),
-        onclick: () => { selected = selected === c.id ? null : c.id; draw(); } });
+        onclick: () => pick(c.id) });
       if (c.id === selected) block.dataset.length = lengthOf(c).toFixed(1) + ' s';
       if (c.id === selected) for (const edge of ['in', 'out'])
         block.append(h('i', { class: 'ed-grip ' + edge, onpointerdown: e => drag(e, c.id, edge), onclick: e => e.stopPropagation() }));
@@ -160,6 +206,7 @@ async function run(files, montage) {
     pause();
     const { i } = here(), old = clips()[i], offset = old.id === focus ? pos - startOf(clips(), i) : 0;
     history = next;
+    if (undo) { undo.disabled = !next.past.length; redo.disabled = !next.future.length; }
     keep();
     const j = clips().findIndex(c => c.id === focus);
     if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
@@ -269,15 +316,14 @@ async function run(files, montage) {
   const nav = h('nav', { class: 'ed-tools' });
   const menus = {
     '': () => {
-      return [tool('cut', 'Cortar', () => menu('cut')), tool('speed', 'Velocidad', () => menu('speed')), tool('format', 'Formato', () => menu('format')), tool('turn', 'Imagen', () => menu('image')), tool('sound', 'Sonido', () => menu('sound'))];
+      return [tool('cut', 'Cortar', () => menu('cut')), tool('crop', 'Recortar', crop), tool('trash', 'Borrar', () => commit(C.remove(clips(), current().id))), tool('speed', 'Velocidad', () => menu('speed')), tool('format', 'Formato', () => menu('format')), tool('turn', 'Imagen', () => menu('image')), tool('sound', 'Sonido', () => menu('sound'))];
     },
     cut: () => [tool('split', 'Dividir', split),
-      tool('trash', 'Borrar', () => commit(C.remove(clips(), current().id))),
       tool('left', 'Mover antes', () => shift(-1)), tool('right', 'Mover después', () => shift(1))],
     speed: () => [0.5, 1, 1.5, 2].map(v => choice(v + '×', speedOf(current()) === v, () => { set(() => ({ speed: v })); menu('speed'); })),
     format: () => [['Original', 0], ['9:16', 9 / 16], ['1:1', 1], ['16:9', 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r })))
       .concat(choice('Rellenar', format().fill, () => setFormat({ fill: !format().fill }))),
-    image: () => [tool('turn', 'Girar', () => set(c => ({ turn: ((c.turn || 0) + 1) % 4 }))), tool('flip', 'Voltear', () => set(c => ({ flip: !c.flip })))],
+    image: () => [tool('turn', 'Girar', () => set(c => ({ turn: ((c.turn || 0) + 1) % 4, crop: undefined }))), tool('flip', 'Voltear', () => set(c => ({ flip: !c.flip, crop: undefined })))],
     sound: () => [tool('sound', 'Silenciar o activar', () => set(c => ({ mute: !c.mute })))],
   };
   let shown = '';
@@ -304,10 +350,12 @@ async function run(files, montage) {
   play.className = 'ed-play';
   const plus = iconButton('add', () => addVideos(plus), 'Añadir video');
   plus.className = 'ed-add';
+  undo = iconButton('undo', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer');
+  redo = iconButton('redo', () => { apply(H.redo(history)); menu(shown); }, 'Rehacer');
+  undo.disabled = redo.disabled = true;
   time.before(
     h('div', { class: 'ed-bar' },
-      iconButton('undo', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer'),
-      iconButton('redo', () => { apply(H.redo(history)); menu(shown); }, 'Rehacer'),
+      undo, redo,
       iconButton('prev', () => frameStep(-1), 'Cuadro anterior'), play, iconButton('next', () => frameStep(1), 'Cuadro siguiente'),
       iconButton('zoomout', () => zoom(0.5), 'Alejar la tira'), iconButton('zoomin', () => zoom(2), 'Acercar la tira')),
     nav,

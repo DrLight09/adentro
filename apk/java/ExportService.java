@@ -84,6 +84,12 @@ public class ExportService extends Service {
             int turn = c.optInt("turn", 0);
             if (turn != 0) video.add(new ScaleAndRotateTransformation.Builder().setRotationDegrees(-90f * turn).build());
             if (c.optBoolean("flip")) video.add(new ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build());
+            JSONObject crop = c.optJSONObject("crop");   // fracciones del cuadro ya girado; Media3 usa -1..1 con Y hacia arriba
+            if (crop != null) {
+                float x = (float) crop.getDouble("x"), y = (float) crop.getDouble("y");
+                float w = (float) crop.getDouble("w"), h = (float) crop.getDouble("h");
+                video.add(new androidx.media3.effect.Crop(2 * x - 1, Math.min(1f, 2 * (x + w) - 1), Math.max(-1f, 1 - 2 * (y + h)), 1 - 2 * y));
+            }
             if (speed != 1f) video.add(new SpeedChangeEffect(speed));
             if (j.optInt("width") > 0) video.add(Presentation.createForWidthAndHeight(j.getInt("width"), j.getInt("height"),
                 j.optBoolean("fill") ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
