@@ -11,6 +11,9 @@ html{height:100%;scroll-behavior:smooth;-webkit-tap-highlight-color:transparent}
 body{min-height:100%;min-height:100dvh;overscroll-behavior-y:contain;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--bg)}
 /* con una pantalla modal abierta lo de atrás no se desplaza (vale para todos los diálogos) */
 html:has(dialog:modal),html:has(dialog:modal) body{overflow:hidden;overscroll-behavior:none}
+/* solo «html» decide el rebote de la página; en «body» no tiene efecto */
+html.apk{overscroll-behavior:none}
+.apk dialog,.apk dialog *{overscroll-behavior:contain}
 button,.drop,.sh-act,.tabbtn,summary{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,select,textarea{font-size:16px!important} /* evita el zoom automático de iOS */
 .wrap{max-width:960px;padding:calc(var(--sat) + 12px) 20px calc(var(--tab-h) + var(--sab) + 120px)}

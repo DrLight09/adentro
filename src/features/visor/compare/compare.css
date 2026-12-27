@@ -14,7 +14,7 @@
 .cmpv-select,.cmpv-num{min-height:38px;max-width:100%;min-width:0;padding:0 8px;font:inherit;font-size:.875rem;color:#f2f4f3;background:#1c1922;border:1px solid #ffffff33;border-radius:9px}
 .cmpv-num{width:6rem}
 .cmpv-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.cmpv-layer{position:relative;min-width:0;min-height:0;overflow:hidden;background:#000}
+.cmpv-layer{position:relative;min-width:0;min-height:0;overflow:hidden;background:#110f14}
 .cmpv-layer img,.cmpv-layer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scale(var(--zoom));transform-origin:var(--ox) var(--oy);pointer-events:none}
 .cmpv-tag{position:absolute;left:8px;top:8px;max-width:calc(50% - 16px);padding:2px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.75rem;background:#000b;border-radius:6px;pointer-events:none}
 .cmpv-fail{position:absolute;inset:40% 16px auto;text-align:center}

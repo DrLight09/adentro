@@ -45,3 +45,12 @@ export function add(clips, clip, after) {
   const i = at(clips, after);
   return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
 }
+/* Corte previo sobre los límites de cuadro a < b. Devuelve { clips, select }; si se parte, queda elegido el de la derecha. */
+export function precut(clips, id, mode, a, b, bounds) {
+  const i = at(clips, id), c = clips[i];
+  const ranges = mode === 'trim' ? [[bounds[a], bounds[b]]]
+    : mode === 'cut' ? [[c.in, bounds[a]], [bounds[b], c.out]] : [[c.in, bounds[a]], [bounds[a], c.out]];
+  const parts = ranges.filter(([from, to]) => to > from)
+    .map(([from, to], k) => ({ ...c, id: k ? newId(clips) : c.id, in: from, out: to }));
+  return parts.length ? { clips: clips.toSpliced(i, 1, ...parts), select: parts.at(-1).id } : { clips, select: id };
+}

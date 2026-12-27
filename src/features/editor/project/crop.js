@@ -32,24 +32,41 @@ export function resize(from, width, height, W, H) {
   return { x: clamp(from.x + (from.w - w) / 2, 0, 1 - w), y: clamp(from.y + (from.h - h) / 2, 0, 1 - h), w, h };
 }
 
-/* Zona con imagen de un cuadro RGBA: quita desde cada orilla las filas y columnas casi totalmente negras
-   (se tolera un 1,5 % de puntos claros por el ruido de la compresión). null = todo el cuadro es negro. */
-export function contentBox(rgba, W, H) {
-  const lit = i => rgba[i] > 28 || rgba[i + 1] > 28 || rgba[i + 2] > 28;
-  const row = y => { let n = 0; for (let x = 0; x < W; x++) n += lit((y * W + x) * 4); return n > W * .015; };
-  const column = x => { let n = 0; for (let y = 0; y < H; y++) n += lit((y * W + x) * 4); return n > H * .015; };
-  let top = 0, bottom = H - 1, left = 0, right = W - 1;
-  while (top < H && !row(top)) top++;
+/* Franjas de los bordes, en los cuatro lados, a partir de varios cuadros RGBA. Una fila o columna es franja si
+   en todos los cuadros es del mismo color que su orilla (negro, blanco, gris…).
+   text: admite además las que llevan letras o iconos quietos, siempre que dentro haya imagen en movimiento.
+   null = no queda imagen. */
+const TOL = 28;
+export function contentBox(frames, W, H, { text = false } = {}) {
+  const [first] = frames, moves = new Uint8Array(W * H);
+  for (const f of frames) for (let p = 0, i = 0; p < moves.length; p++, i += 4)
+    if (Math.abs(f[i] - first[i]) > TOL || Math.abs(f[i + 1] - first[i + 1]) > TOL || Math.abs(f[i + 2] - first[i + 2]) > TOL) moves[p] = 1;
+  if (text && !moves.includes(1)) text = false;
+  /* at(k) = píxel k de la línea; devuelve si esa línea es franja del color ref */
+  const bar = (at, size, ref) => {
+    let other = 0, moving = 0;
+    for (let k = 0; k < size; k++) {
+      const p = at(k), i = p * 4;
+      moving += moves[p];
+      for (const f of text ? [first] : frames)
+        if (Math.abs(f[i] - ref[0]) > TOL || Math.abs(f[i + 1] - ref[1]) > TOL || Math.abs(f[i + 2] - ref[2]) > TOL) { other++; break; }
+    }
+    return other <= size * (text ? .45 : .02) && (!text || moving <= size * .01);
+  };
+  /* cuántas líneas sobran desde una orilla; las 3 primeras pueden traer una raya suelta de la compresión */
+  const trim = (line, count, size) => {
+    for (let start = 0; start < Math.min(3, count); start++) {
+      const at = line(start), seen = [0, 1, 2].map(c => Array.from({ length: size }, (_, k) => first[at(k) * 4 + c]).sort((a, b) => a - b)[size >> 1]);
+      let n = start;
+      while (n < count && bar(line(n), size, seen)) n++;
+      if (n > start) return n;
+    }
+    return 0;
+  };
+  const top = trim(y => x => y * W + x, H, W);
   if (top === H) return null;
-  while (!row(bottom)) bottom--;
-  while (left < right && !column(left)) left++;
-  while (right > left && !column(right)) right--;
-  return { x: left / W, y: top / H, w: (right - left + 1) / W, h: (bottom - top + 1) / H };
-}
-/* junta lo visto en varios cuadros: solo es borde lo que es negro en todos */
-export function union(boxes) {
-  const seen = boxes.filter(Boolean);
-  if (!seen.length) return null;
-  const x = Math.min(...seen.map(b => b.x)), y = Math.min(...seen.map(b => b.y));
-  return { x, y, w: Math.max(...seen.map(b => b.x + b.w)) - x, h: Math.max(...seen.map(b => b.y + b.h)) - y };
+  const bottom = trim(y => x => (H - 1 - y) * W + x, H - top, W), h = H - top - bottom;
+  const left = trim(x => y => (top + y) * W + x, W, h);
+  const right = trim(x => y => (top + y) * W + W - 1 - x, W - left, h), w = W - left - right;
+  return w > 0 && h > 0 ? { x: left / W, y: top / H, w: w / W, h: h / H } : null;
 }

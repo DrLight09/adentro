@@ -3,6 +3,21 @@
 Fecha: 23 de diciembre de 2026. Idioma de trabajo: español.
 **Para el siguiente chat:** pide el ZIP más reciente del proyecto; este documento no contiene el código.
 
+## LEER PRIMERO: scroll que mueve el menú inferior (27 dic, lo más nuevo)
+- Cambio: `MainActivity.java` quita el estirón de Android (`OVER_SCROLL_NEVER`) y `30-app.css` frena el rebote en el APK.
+- **Causa probable, sin confirmar. Sin compilar ni probar en el teléfono.**
+- En discusión: rehacer el APK en nativo, con edición SVG solo en el navegador. No decidido.
+
+## LEER PRIMERO: fondos y recorte de bordes (27 dic, lo más nuevo)
+- Donde no hay imagen se ve el fondo de la app (editor, resultado, comprimir, calidad, comparar). El negro del video exportado se conserva.
+- «Quitar bordes» (`contentBox`): franjas lisas de cualquier color en los 4 lados; botón aparte para franjas con texto quieto. **Sin probar con los videos del usuario ni en el APK.**
+
+## LEER PRIMERO: corte previo y orden de bloques (27 dic, lo más nuevo)
+- Cortar → «Corte previo» (`ui/precut.js`, `C.precut`): Recortar, Cortar (quita lo de en medio), Dividir; con cuadro anterior/siguiente.
+- Mantener pulsado un bloque (o Cortar → «Ordenar», `ui/order.js`): cuadrados para elegir, borrar y arrastrar. Se quitaron «Mover antes/después».
+- Tras dividir queda elegido el bloque derecho.
+- **Sin probar en el APK.**
+
 ## LEER PRIMERO: fluidez al mover la barra (27 dic, lo más nuevo)
 - `preview/scrub.js`: el decodificador queda abierto y los cuadros ya vistos se guardan (128 MB). Antes cada movimiento decodificaba desde el fotograma clave.
 - Límite: retroceder más allá de lo guardado (unos 2 s) vuelve a decodificar desde el fotograma clave. Si aún pesa en el teléfono: copia ligera de vista previa o decodificación nativa.

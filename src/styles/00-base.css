@@ -202,7 +202,7 @@ body:not(.mode-tools) #tools{display:none}
 .frow.pick:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .frow.sel{border-color:var(--accent);background:rgba(29,90,71,.12);box-shadow:0 0 0 1px var(--accent)}
 .frow .tag{font-size:.75rem;font-weight:700;letter-spacing:.04em;color:var(--accent);white-space:nowrap}
-.qstage{overflow:auto;background:#000;margin:12px auto;width:100%;max-height:75vh}
+.qstage{overflow:auto;margin:12px auto;width:100%;max-height:75vh}
 .qinner{position:relative;width:100%;height:100%}
 .qinner>img,.qinner>video,.qtop,.qtop>*{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .qline{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 3px #000}

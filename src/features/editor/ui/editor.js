@@ -13,9 +13,11 @@ import { createStrip, pinch } from './strip.js';
 import { svg } from './icons.js';
 import { cropScreen } from './crop.js';
 import { turned } from '../compose/paint.js';
-import { contentBox, union } from '../project/crop.js';
+import { contentBox } from '../project/crop.js';
 import { exportPlan } from '../export/quality.js';
 import { apart } from '../project/project.js';
+import { precutScreen } from './precut.js';
+import { orderScreen } from './order.js';
 import { exportScreen } from './export-screen.js';
 import { renderNative } from '../export/native.js';
 
@@ -126,7 +128,7 @@ async function run(files, montage) {
   player = createPlayer(video, sources);
 
   let history = H.start({ format: saved?.format || P.FORMAT, clips: list });
-  let pos = 0, selected = null, pps = 26, undo, redo, scrolled = 0, dragging = false;
+  let pos = 0, selected = null, pps = 26, undo, redo, scrolled = 0, dragging = false, held = false;
   const sourceOf = c => sources.get(c.input), boundsFor = c => sourceOf(c).bounds;
   let strips = Promise.resolve();
   const clips = () => history.now.clips;
@@ -176,12 +178,13 @@ async function run(files, montage) {
     const [w, h_] = turned(source, c);
     /* varios momentos del segmento, para no tomar por borde una escena oscura */
     const detect = async () => {
-      const boxes = [];
+      const frames = [];
+      let size;
       for (let n = 0; n < 7; n++) {
         const f = await oriented(c.in + (c.out - c.in) * (n + .5) / 7);
-        if (f) boxes.push(contentBox(f.getContext('2d').getImageData(0, 0, f.width, f.height).data, f.width, f.height));
+        if (f) { size = [f.width, f.height]; frames.push(f.getContext('2d').getImageData(0, 0, ...size).data); }
       }
-      return union(boxes);
+      return size && { box: contentBox(frames, ...size), more: contentBox(frames, ...size, { text: true }) };
     };
     /* las medidas que se muestran son las del archivo, no las de esta vista */
     const view = h('canvas', { width: Math.round(w), height: Math.round(h_) });
@@ -191,7 +194,8 @@ async function run(files, montage) {
   function draw(list = clips()) {
     tape.draw(list, pps, c => {
       const block = h('div', { class: 'ed-block' + (c.id === selected ? ' on' : '') + (c.mute ? ' mute' : ''),
-        onclick: () => pick(c.id) });
+        onpointerdown: e => { held = false; hold(e, c.id); }, oncontextmenu: e => e.preventDefault(),
+        onclick: () => { if (!held) pick(c.id); } });
       if (c.id === selected) block.dataset.length = lengthOf(c).toFixed(1) + ' s';
       if (c.id === selected) for (const edge of ['in', 'out'])
         block.append(h('i', { class: 'ed-grip ' + edge, onpointerdown: e => drag(e, c.id, edge), onclick: e => e.stopPropagation() }));
@@ -282,7 +286,6 @@ async function run(files, montage) {
   pinch(strip, zoom, ending.signal);
   /* toda herramienta actúa sobre un segmento, que queda elegido y bajo el cursor */
   const edit = change => { const c = current(); selected = c.id; commit(change(c), c.id); };
-  const shift = n => edit(c => C.move(clips(), c.id, clips().indexOf(c) + n));
   const set = change => edit(c => clips().map(o => o === c ? { ...c, ...change(c) } : o));
   const choice = (text, on, fn) => { const b = button(text, fn); if (on) b.classList.add('sel'); return b; };
   /* el formato es de todo el video */
@@ -290,8 +293,38 @@ async function run(files, montage) {
   const split = () => {
     pause();
     const { i, frame } = here(), c = clips()[i];
-    selected = null; commit(C.split(clips(), c.id, boundsFor(c)[frame], boundsFor(c)));
+    const next = C.split(clips(), c.id, boundsFor(c)[frame], boundsFor(c));
+    if (next !== clips()) choose(next, next[i + 1].id);
   };
+  /* deja elegido ese bloque y la barra en su primer cuadro */
+  function choose(list, id) {
+    selected = id; commit(list);
+    go(startOf(clips(), clips().findIndex(c => c.id === id)) + 1e-4);
+  }
+  function precut() {
+    pause();
+    const c = current(), i = clips().indexOf(c), bounds = boundsFor(c);
+    selected = c.id; draw();
+    precutScreen(dialog, { clip: c, source: sourceOf(c), fmt,
+      preview: f => player.seek((bounds[f] + bounds[f + 1]) / 2, history.now, i),
+      apply: (mode, a, b) => { const r = C.precut(clips(), c.id, mode, a, b, bounds); choose(r.clips, r.select); },
+      closed: () => show() });
+  }
+  function order() {
+    pause();
+    orderScreen(dialog, { clips: clips(), selected: current().id, sourceOf,
+      done: (list, id) => { if (!ending.signal.aborted) choose(list, id); } });
+  }
+  /* mantener pulsado un bloque abre el orden; si el dedo se mueve, es desplazamiento */
+  function hold(e, id) {
+    const x = e.clientX;
+    const cancel = ev => {
+      if (ev?.type === 'pointermove' && Math.abs(ev.clientX - x) < 8) return;
+      clearTimeout(timer); ['pointermove', 'pointerup', 'pointercancel'].forEach(t => removeEventListener(t, cancel));
+    };
+    const timer = setTimeout(() => { cancel(); held = true; selected = id; draw(); order(); }, 450);
+    ['pointermove', 'pointerup', 'pointercancel'].forEach(t => addEventListener(t, cancel));
+  }
   /* los videos nuevos entran detrás del segmento actual y el cursor salta al primero */
   async function addVideos(b) {
     pause();
@@ -320,7 +353,7 @@ async function run(files, montage) {
       return [tool('cut', 'Cortar', () => menu('cut')), tool('crop', 'Recortar', crop), tool('trash', 'Borrar', () => commit(C.remove(clips(), current().id))), tool('speed', 'Velocidad', () => menu('speed')), tool('format', 'Formato', () => menu('format')), tool('turn', 'Imagen', () => menu('image')), tool('sound', 'Sonido', () => menu('sound'))];
     },
     cut: () => [tool('split', 'Dividir', split),
-      tool('left', 'Mover antes', () => shift(-1)), tool('right', 'Mover después', () => shift(1))],
+      tool('crop', 'Corte previo', precut), tool('format', 'Ordenar', order)],
     speed: () => [0.5, 1, 1.5, 2].map(v => choice(v + '×', speedOf(current()) === v, () => { set(() => ({ speed: v })); menu('speed'); })),
     format: () => [['Original', 0], ['9:16', 9 / 16], ['1:1', 1], ['16:9', 16 / 9]].map(([t, r]) => choice(t, format().ratio === r, () => setFormat({ ratio: r })))
       .concat(choice('Rellenar', format().fill, () => setFormat({ fill: !format().fill }))),

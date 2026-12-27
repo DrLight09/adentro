@@ -222,7 +222,7 @@ body:not(.mode-tools) #tools{display:none}
 .frow.pick:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .frow.sel{border-color:var(--accent);background:rgba(29,90,71,.12);box-shadow:0 0 0 1px var(--accent)}
 .frow .tag{font-size:.75rem;font-weight:700;letter-spacing:.04em;color:var(--accent);white-space:nowrap}
-.qstage{overflow:auto;background:#000;margin:12px auto;width:100%;max-height:75vh}
+.qstage{overflow:auto;margin:12px auto;width:100%;max-height:75vh}
 .qinner{position:relative;width:100%;height:100%}
 .qinner>img,.qinner>video,.qtop,.qtop>*{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .qline{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 3px #000}
@@ -311,6 +311,9 @@ html{height:100%;scroll-behavior:smooth;-webkit-tap-highlight-color:transparent}
 body{min-height:100%;min-height:100dvh;overscroll-behavior-y:contain;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--bg)}
 /* con una pantalla modal abierta lo de atrás no se desplaza (vale para todos los diálogos) */
 html:has(dialog:modal),html:has(dialog:modal) body{overflow:hidden;overscroll-behavior:none}
+/* solo «html» decide el rebote de la página; en «body» no tiene efecto */
+html.apk{overscroll-behavior:none}
+.apk dialog,.apk dialog *{overscroll-behavior:contain}
 button,.drop,.sh-act,.tabbtn,summary{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,select,textarea{font-size:16px!important} /* evita el zoom automático de iOS */
 .wrap{max-width:960px;padding:calc(var(--sat) + 12px) 20px calc(var(--tab-h) + var(--sab) + 120px)}
@@ -882,7 +885,7 @@ span.ms{display:inline-block}
 .vc-grid option{color:#111;background:#fff}
 .vc-form summary{cursor:pointer;margin:10px 0}
 .vc-check{display:block}
-.vc video{background:#000}
+.vc video{background:none}
 .vc>div>video{display:block;width:100%;max-height:60vh;margin:4px 0 10px;border-radius:8px}
 .vc-range{display:block;margin:10px 0}
 .vc-range input{display:block;width:100%;accent-color:var(--accent)}
@@ -1285,8 +1288,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed header{display:flex;justify-content:space-between;align-items:center;margin:0;padding:8px 12px;position:static;background:none}
 .ed .ed-icon{display:inline-grid;place-items:center;padding:0;min-width:40px}
 .ed header .ed-save,.ed-result a{background:var(--accent);color:var(--on-accent);font-weight:700;padding:0 22px}
-.ed>.ed-view{flex:1 1 0;min-height:0;width:100%;object-fit:contain;background:#000}
-.ed.loading>.ed-view{background:#000 radial-gradient(closest-side,transparent 70%,#000 0) center/0 0}
+.ed>.ed-view{flex:1 1 0;min-height:0;width:100%;object-fit:contain;background:none}
 .ed.loading::after{content:"";position:absolute;left:calc(50% - 22px);top:40%;width:44px;height:44px;box-sizing:border-box;border-radius:50%;border:4px solid #ffffff26;border-top-color:var(--accent);animation:ed-spin .8s linear infinite}
 @keyframes ed-spin{to{transform:rotate(1turn)}}
 .ed-result{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 8px;text-align:center}
@@ -1322,7 +1324,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed-out-body{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:12px;min-height:100%;box-sizing:border-box;max-width:460px;margin:auto;padding:20px;text-align:center}
 .ed-out h2{margin:0;font-size:22px}
 .ed-out p,.ed-out small{margin:0;color:#aaa}
-.ed-out video{width:100%;max-height:52vh;border-radius:18px;background:#000}
+.ed-out video{align-self:center;max-width:100%;max-height:52vh;border-radius:18px}
 .ed .ed-out button,.ed .ed-out a{display:flex;align-items:center;justify-content:center;flex:1;flex-shrink:0;min-height:52px;border-radius:999px;background:#222228;text-decoration:none}
 .ed .ed-out-body>button,.ed .ed-out-body>a{flex:none}
 .ed .ed-out .main{background:var(--accent);color:var(--on-accent);font-weight:600}
@@ -1360,6 +1362,39 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .ed .ed-out .ed-crop-ratios button[aria-pressed=true]{background:#fff;color:#000}
 .ed-crop p{margin:0;min-height:18px}
 .ed .ed-out .ed-crop-auto{flex:none;align-self:center;padding:0 20px}
+.ed-sheet{position:absolute;left:0;right:0;bottom:0;z-index:40;max-height:70%;overflow-y:auto;padding:10px 12px calc(12px + var(--sab,0px));background:var(--ed-panel);border-radius:18px 18px 0 0;display:flex;flex-direction:column;gap:10px;text-align:center;-webkit-user-select:none;user-select:none}
+.ed-sheet p{margin:0;color:#aaa}
+.ed .ed-sheet button{min-height:44px;border-radius:12px}
+.ed-pre-head{display:flex;gap:4px}
+.ed .ed-pre-head button{flex:1;border-radius:0}
+.ed .ed-pre-head button[aria-pressed=true]{box-shadow:inset 0 -3px #fff}
+.ed-pre-head svg,.ed-pre-steps svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2}
+.ed-pre-times{display:flex;justify-content:space-between;color:#7ddc9a;font-variant-numeric:tabular-nums}
+.ed-pre-bar{position:relative;display:flex;height:64px;margin:0 16px;touch-action:none}
+.ed-pre-bar s{flex:1;background:#2b2a36 center/cover}
+.ed-pre-bar u{position:absolute;top:0;bottom:0;pointer-events:none}
+.ed-pre-bar[data-mode=trim] u{box-shadow:inset 0 3px #fff,inset 0 -3px #fff}
+.ed-pre-bar[data-mode=trim] u::before,.ed-pre-bar[data-mode=trim] u::after{content:"";position:absolute;top:0;bottom:0;background:#000b}
+.ed-pre-bar u::before{right:100%;width:var(--l)}
+.ed-pre-bar u::after{left:100%;width:var(--r)}
+.ed-pre-bar[data-mode=cut] u{background:#000b}
+.ed-pre-bar i{position:absolute;top:-4px;bottom:-4px;width:24px;border-radius:6px;background:#fff;transform:translateX(-50%)}
+.ed-pre-bar[data-mode=trim] i[data-k=a],.ed-pre-bar[data-mode=cut] i[data-k=b]{transform:translateX(-100%)}
+.ed-pre-bar[data-mode=trim] i[data-k=b],.ed-pre-bar[data-mode=cut] i[data-k=a]{transform:none}
+.ed-pre-bar[data-mode=cut] i[data-k=a]{transform:none}
+.ed-pre-bar[data-mode=cut] i[data-k=b]{transform:translateX(-100%)}
+.ed-pre-bar[data-mode=split] i{border:solid #fff;border-width:0 9px;background:repeating-linear-gradient(#e5533d 0 6px,#fff 6px 10px)}
+.ed-pre-steps,.ed-order-grid{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px}
+.ed .ed-pre-steps button{flex:1;width:auto;justify-content:center;display:flex;align-items:center;gap:6px;padding:0 12px}
+.ed .ed-order-grid button{position:relative;width:76px;height:76px;padding:0;background:#2b2a36 center/cover;touch-action:none;border:3px solid transparent}
+.ed .ed-order-grid button[aria-pressed=true]{border-color:#fff}
+.ed .ed-order-grid .held{z-index:2;opacity:.85}
+.ed-order-grid b,.ed-order-grid small{position:absolute;text-shadow:0 0 4px #000}
+.ed-order-grid b{top:3px;left:7px}
+.ed-order-grid small{right:6px;bottom:4px;font-weight:700}
+.ed-sheet .ed-out-row button{flex:1;background:#2e2c3b}
+.ed .ed-sheet .ed-out-row .main{background:var(--accent);color:var(--on-accent);font-weight:600}
+.ed-block{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -1376,7 +1411,7 @@ dialog.sheet h3{margin:8px 12px 10px;font-size:1rem}
 .cmpv-select,.cmpv-num{min-height:38px;max-width:100%;min-width:0;padding:0 8px;font:inherit;font-size:.875rem;color:#f2f4f3;background:#1c1922;border:1px solid #ffffff33;border-radius:9px}
 .cmpv-num{width:6rem}
 .cmpv-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.cmpv-layer{position:relative;min-width:0;min-height:0;overflow:hidden;background:#000}
+.cmpv-layer{position:relative;min-width:0;min-height:0;overflow:hidden;background:#110f14}
 .cmpv-layer img,.cmpv-layer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scale(var(--zoom));transform-origin:var(--ox) var(--oy);pointer-events:none}
 .cmpv-tag{position:absolute;left:8px;top:8px;max-width:calc(50% - 16px);padding:2px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:.75rem;background:#000b;border-radius:6px;pointer-events:none}
 .cmpv-fail{position:absolute;inset:40% 16px auto;text-align:center}
@@ -9600,6 +9635,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   function add(clips, clip, after) {
     const i = at(clips, after);
     return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
+  }
+  function precut(clips, id, mode, a, b, bounds) {
+    const i = at(clips, id), c = clips[i];
+    const ranges = mode === "trim" ? [[bounds[a], bounds[b]]] : mode === "cut" ? [[c.in, bounds[a]], [bounds[b], c.out]] : [[c.in, bounds[a]], [bounds[a], c.out]];
+    const parts = ranges.filter(([from, to]) => to > from).map(([from, to], k) => ({ ...c, id: k ? newId(clips) : c.id, in: from, out: to }));
+    return parts.length ? { clips: clips.toSpliced(i, 1, ...parts), select: parts.at(-1).id } : { clips, select: id };
   }
 
   // src/features/editor/timing/timeline.js
@@ -44302,31 +44343,40 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const w = clamp2((width || from.w * W) / W, MIN, 1), h2 = clamp2((height || from.h * H) / H, MIN, 1);
     return { x: clamp2(from.x + (from.w - w) / 2, 0, 1 - w), y: clamp2(from.y + (from.h - h2) / 2, 0, 1 - h2), w, h: h2 };
   }
-  function contentBox(rgba, W, H) {
-    const lit = (i) => rgba[i] > 28 || rgba[i + 1] > 28 || rgba[i + 2] > 28;
-    const row2 = (y) => {
-      let n2 = 0;
-      for (let x = 0; x < W; x++) n2 += lit((y * W + x) * 4);
-      return n2 > W * 0.015;
+  var TOL = 28;
+  function contentBox(frames2, W, H, { text = false } = {}) {
+    const [first2] = frames2, moves = new Uint8Array(W * H);
+    for (const f of frames2) for (let p = 0, i = 0; p < moves.length; p++, i += 4)
+      if (Math.abs(f[i] - first2[i]) > TOL || Math.abs(f[i + 1] - first2[i + 1]) > TOL || Math.abs(f[i + 2] - first2[i + 2]) > TOL) moves[p] = 1;
+    if (text && !moves.includes(1)) text = false;
+    const bar = (at2, size2, ref) => {
+      let other = 0, moving = 0;
+      for (let k = 0; k < size2; k++) {
+        const p = at2(k), i = p * 4;
+        moving += moves[p];
+        for (const f of text ? [first2] : frames2)
+          if (Math.abs(f[i] - ref[0]) > TOL || Math.abs(f[i + 1] - ref[1]) > TOL || Math.abs(f[i + 2] - ref[2]) > TOL) {
+            other++;
+            break;
+          }
+      }
+      return other <= size2 * (text ? 0.45 : 0.02) && (!text || moving <= size2 * 0.01);
     };
-    const column = (x) => {
-      let n2 = 0;
-      for (let y = 0; y < H; y++) n2 += lit((y * W + x) * 4);
-      return n2 > H * 0.015;
+    const trim = (line, count2, size2) => {
+      for (let start2 = 0; start2 < Math.min(3, count2); start2++) {
+        const at2 = line(start2), seen2 = [0, 1, 2].map((c) => Array.from({ length: size2 }, (_, k) => first2[at2(k) * 4 + c]).sort((a, b) => a - b)[size2 >> 1]);
+        let n2 = start2;
+        while (n2 < count2 && bar(line(n2), size2, seen2)) n2++;
+        if (n2 > start2) return n2;
+      }
+      return 0;
     };
-    let top = 0, bottom = H - 1, left = 0, right = W - 1;
-    while (top < H && !row2(top)) top++;
+    const top = trim((y) => (x) => y * W + x, H, W);
     if (top === H) return null;
-    while (!row2(bottom)) bottom--;
-    while (left < right && !column(left)) left++;
-    while (right > left && !column(right)) right--;
-    return { x: left / W, y: top / H, w: (right - left + 1) / W, h: (bottom - top + 1) / H };
-  }
-  function union(boxes) {
-    const seen2 = boxes.filter(Boolean);
-    if (!seen2.length) return null;
-    const x = Math.min(...seen2.map((b) => b.x)), y = Math.min(...seen2.map((b) => b.y));
-    return { x, y, w: Math.max(...seen2.map((b) => b.x + b.w)) - x, h: Math.max(...seen2.map((b) => b.y + b.h)) - y };
+    const bottom = trim((y) => (x) => (H - 1 - y) * W + x, H - top, W), h2 = H - top - bottom;
+    const left = trim((x) => (y) => (top + y) * W + x, W, h2);
+    const right = trim((x) => (y) => (top + y) * W + W - 1 - x, W - left, h2), w = W - left - right;
+    return w > 0 && h2 > 0 ? { x: left / W, y: top / H, w: w / W, h: h2 / H } : null;
   }
 
   // src/features/editor/ui/crop.js
@@ -44361,25 +44411,34 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       }
     }, text)));
     const note = h("p", { role: "status" });
+    const use = (found) => {
+      rect = found;
+      ratio = 0;
+      draw2();
+      chips();
+    };
+    const whole = (r) => !r || r.w > 0.995 && r.h > 0.995;
+    let extra;
+    const texts = h("button", { type: "button", class: "ed-crop-auto", hidden: true, onclick: () => {
+      use(extra);
+      texts.hidden = true;
+    } }, "Quitar también franjas con texto");
     const auto = h("button", { type: "button", class: "ed-crop-auto", onclick: async () => {
       auto.disabled = true;
+      texts.hidden = true;
       note.textContent = "Buscando los bordes…";
       try {
-        const found = await detect();
-        const none = !found || found.w > 0.995 && found.h > 0.995;
-        if (!none) {
-          rect = found;
-          ratio = 0;
-          draw2();
-          chips();
-        }
-        note.textContent = none ? "No encontré bordes negros." : "Bordes quitados. Revisa y aplica.";
+        const { box: found, more: more2 } = await detect() || {};
+        if (!whole(found)) use(found);
+        extra = more2;
+        texts.hidden = whole(more2) || more2.w * more2.h > (found?.w * found?.h || 1) - 0.01;
+        note.textContent = whole(found) ? "No encontré franjas lisas." : "Bordes quitados. Revisa y aplica.";
       } catch (e) {
         console.error(e);
         note.textContent = "No pude revisar el video.";
       }
       auto.disabled = false;
-    } }, "Quitar bordes negros");
+    } }, "Quitar bordes");
     box2.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       const handle = e.target.dataset.k || "move", from = rect, size2 = stage.getBoundingClientRect();
@@ -44403,6 +44462,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       stage,
       note,
       auto,
+      texts,
       h(
         "div",
         { class: "ed-crop-bar" },
@@ -44437,6 +44497,163 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const videoBitrate = Math.round(Math.max(4e5, original * level2 * (width * height / (full[0] * full[1])) ** 0.75));
     const seconds = clips.reduce((t, c) => t + (c.out - c.in) / (c.speed || 1), 0);
     return { width, height, videoBitrate, bytes: (videoBitrate + AUDIO) * seconds / 8 };
+  }
+
+  // src/features/editor/ui/precut.js
+  var MODES = [["trim", "Recortar"], ["cut", "Cortar"], ["split", "Dividir"]];
+  function precutScreen(host, { clip, source, fmt, preview, apply, closed }) {
+    const { bounds } = source, lo = boundAt(bounds, clip.in), hi = boundAt(bounds, clip.out), n2 = hi - lo;
+    const speed = clip.speed || 1, secs = (f) => (bounds[f] - clip.in) / speed, pct = (f) => (f - lo) / n2 * 100 + "%";
+    let mode, a, b, active;
+    const sheet = h("section", { class: "ed-sheet", "aria-label": "Corte previo" });
+    const close = window.Visor.router.openLayer(() => {
+      sheet.remove();
+      closed();
+    });
+    const button = (icon2, label, onclick, text = "") => {
+      const el = h("button", { type: "button", onclick, "aria-label": label });
+      el.innerHTML = svg(icon2) + text;
+      return el;
+    };
+    const from = h("b"), to = h("b"), sum = h("p", { class: "ed-pre-total" });
+    const shade = h("u"), left = h("i", { "data-k": "a" }), right = h("i", { "data-k": "b" });
+    const bar = h("div", { class: "ed-pre-bar" }, Array.from({ length: 8 }, (_, k) => {
+      const img = source.thumbs[Math.floor((clip.in + (clip.out - clip.in) * (k + 0.5) / 8) / source.step)];
+      const el = h("s");
+      if (img) el.style.backgroundImage = `url(${img})`;
+      return el;
+    }), shade, left, right);
+    function draw2() {
+      left.style.left = pct(a);
+      right.style.left = pct(b);
+      right.hidden = to.hidden = mode === "split";
+      shade.hidden = mode === "split";
+      bar.dataset.mode = mode;
+      shade.style.left = pct(a);
+      shade.style.width = (b - a) / n2 * 100 + "%";
+      shade.style.setProperty("--l", (a - lo) / n2 * bar.offsetWidth + "px");
+      shade.style.setProperty("--r", (hi - b) / n2 * bar.offsetWidth + "px");
+      from.textContent = fmt(secs(a));
+      to.textContent = fmt(secs(b));
+      sum.textContent = `Total ${fmt(mode === "trim" ? secs(b) - secs(a) : mode === "cut" ? secs(hi) - (secs(b) - secs(a)) : secs(hi))}`;
+    }
+    function set(k, f) {
+      active = k;
+      if (mode === "split") a = Math.min(hi - 1, Math.max(lo, f));
+      else if (k === "a") a = Math.min(b - 1, Math.max(lo, f));
+      else b = Math.max(a + 1, Math.min(hi, f));
+      draw2();
+      const shown = mode === "split" ? a : k === "a" ? mode === "cut" ? a - 1 : a : mode === "cut" ? b : b - 1;
+      preview(Math.max(lo, Math.min(hi - 1, shown)));
+    }
+    function choose(next2) {
+      mode = next2;
+      [a, b] = mode === "trim" ? [lo, hi] : mode === "cut" ? [lo + Math.round(n2 / 4), hi - Math.round(n2 / 4)] : [lo + Math.round(n2 / 2), hi];
+      for (const t of tabs) t.setAttribute("aria-pressed", String(t.dataset.mode === mode));
+      set("a", a);
+    }
+    const tabs = MODES.map(([key, text]) => h("button", { type: "button", "data-mode": key, onclick: () => choose(key) }, text));
+    bar.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const box2 = bar.getBoundingClientRect(), at2 = (x) => lo + Math.round((x - box2.left) / box2.width * n2);
+      const k = e.target.dataset.k || (mode === "split" || Math.abs(at2(e.clientX) - a) <= Math.abs(at2(e.clientX) - b) ? "a" : "b");
+      const offset = e.target.dataset.k ? (k === "a" ? a : b) - at2(e.clientX) : 0;
+      const move2 = (ev) => set(k, at2(ev.clientX) + offset);
+      const stop2 = () => {
+        removeEventListener("pointermove", move2);
+        removeEventListener("pointerup", stop2);
+        removeEventListener("pointercancel", stop2);
+      };
+      addEventListener("pointermove", move2);
+      addEventListener("pointerup", stop2);
+      addEventListener("pointercancel", stop2);
+      move2(e);
+    });
+    const step = (d) => set(active, (active === "a" ? a : b) + d);
+    mount(
+      sheet,
+      h(
+        "div",
+        { class: "ed-pre-head" },
+        button("undo", "Restablecer", () => choose(mode)),
+        ...tabs,
+        button("check", "Aplicar", () => {
+          const pick = [mode, a, b];
+          close();
+          apply(...pick);
+        })
+      ),
+      h("div", { class: "ed-pre-times" }, from, to),
+      bar,
+      sum,
+      h("div", { class: "ed-pre-steps" }, button("prev", "Fotograma anterior", () => step(-1), "Fotograma ant."), button("next", "Fotograma siguiente", () => step(1), "Fotograma sig."))
+    );
+    host.append(sheet);
+    choose("trim");
+  }
+
+  // src/features/editor/ui/order.js
+  function orderScreen(host, { clips, selected, sourceOf, done }) {
+    let list = clips, chosen = selected;
+    const grid = h("div", { class: "ed-order-grid" });
+    const sheet = h("section", { class: "ed-sheet", "aria-label": "Ordenar bloques" });
+    const close = window.Visor.router.openLayer(() => {
+      sheet.remove();
+      done(list, chosen);
+    });
+    const erase = h("button", { type: "button", onclick: () => {
+      const i = list.findIndex((c) => c.id === chosen);
+      list = remove(list, chosen);
+      chosen = list[Math.min(i, list.length - 1)].id;
+      draw2();
+    } }, "Borrar");
+    function draw2() {
+      erase.disabled = list.length < 2;
+      mount(grid, list.map((c, i) => {
+        const { thumbs, step } = sourceOf(c), img = thumbs[Math.floor(c.in / step)];
+        const el = h(
+          "button",
+          { type: "button", "data-id": c.id, "aria-pressed": String(c.id === chosen), "aria-label": `Bloque ${i + 1}` },
+          h("b", {}, String(i + 1)),
+          h("small", {}, lengthOf(c).toFixed(1) + " s")
+        );
+        if (img) el.style.backgroundImage = `url(${img})`;
+        el.addEventListener("pointerdown", (e) => grab(e, el, c.id));
+        return el;
+      }));
+    }
+    function grab(e, el, id) {
+      e.preventDefault();
+      const x = e.clientX, y = e.clientY;
+      let moved = false;
+      const moving = (ev) => {
+        moved ||= Math.hypot(ev.clientX - x, ev.clientY - y) > 8;
+        if (moved) {
+          el.style.transform = `translate(${ev.clientX - x}px,${ev.clientY - y}px) scale(1.1)`;
+          el.classList.add("held");
+        }
+      };
+      const stop2 = (ev) => {
+        removeEventListener("pointermove", moving);
+        removeEventListener("pointerup", stop2);
+        removeEventListener("pointercancel", stop2);
+        const over = moved && ev.type === "pointerup" && document.elementsFromPoint(ev.clientX, ev.clientY).find((t) => t !== el && t.parentNode === grid);
+        if (over) list = move(list, id, list.findIndex((c) => c.id === +over.dataset.id));
+        chosen = id;
+        draw2();
+      };
+      addEventListener("pointermove", moving);
+      addEventListener("pointerup", stop2);
+      addEventListener("pointercancel", stop2);
+    }
+    mount(
+      sheet,
+      h("p", {}, "Arrastra para cambiar"),
+      grid,
+      h("div", { class: "ed-out-row" }, erase, h("button", { type: "button", class: "main", onclick: () => close() }, "Listo"))
+    );
+    host.append(sheet);
+    draw2();
   }
 
   // src/shared/format.js
@@ -44879,7 +45096,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         tape.draw(list2, pps, (c) => {
           const block = h("div", {
             class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
-            onclick: () => pick(c.id)
+            onpointerdown: (e) => {
+              held = false;
+              hold(e, c.id);
+            },
+            oncontextmenu: (e) => e.preventDefault(),
+            onclick: () => {
+              if (!held) pick(c.id);
+            }
           });
           if (c.id === selected) block.dataset.length = lengthOf(c).toFixed(1) + " s";
           if (c.id === selected) for (const edge of ["in", "out"])
@@ -44973,6 +45197,51 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           console.error(e);
           pause2();
         });
+      }, choose = function(list2, id) {
+        selected = id;
+        commit2(list2);
+        go(startOf(clips(), clips().findIndex((c) => c.id === id)) + 1e-4);
+      }, precut2 = function() {
+        pause2();
+        const c = current(), i = clips().indexOf(c), bounds = boundsFor(c);
+        selected = c.id;
+        draw2();
+        precutScreen(dialog2, {
+          clip: c,
+          source: sourceOf(c),
+          fmt,
+          preview: (f) => player.seek((bounds[f] + bounds[f + 1]) / 2, history.now, i),
+          apply: (mode, a, b) => {
+            const r = precut(clips(), c.id, mode, a, b, bounds);
+            choose(r.clips, r.select);
+          },
+          closed: () => show2()
+        });
+      }, order = function() {
+        pause2();
+        orderScreen(dialog2, {
+          clips: clips(),
+          selected: current().id,
+          sourceOf,
+          done: (list2, id) => {
+            if (!ending.signal.aborted) choose(list2, id);
+          }
+        });
+      }, hold = function(e, id) {
+        const x = e.clientX;
+        const cancel = (ev) => {
+          if (ev?.type === "pointermove" && Math.abs(ev.clientX - x) < 8) return;
+          clearTimeout(timer);
+          ["pointermove", "pointerup", "pointercancel"].forEach((t) => removeEventListener(t, cancel));
+        };
+        const timer = setTimeout(() => {
+          cancel();
+          held = true;
+          selected = id;
+          draw2();
+          order();
+        }, 450);
+        ["pointermove", "pointerup", "pointercancel"].forEach((t) => addEventListener(t, cancel));
       }, loadStrip = function(source) {
         strips = strips.then(() => loadThumbs(
           source,
@@ -45059,7 +45328,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
       player = createPlayer(video, sources);
       let history = start({ format: saved?.format || FORMAT, clips: list });
-      let pos = 0, selected = null, pps = 26, undo2, redo2, scrolled = 0, dragging = false;
+      let pos = 0, selected = null, pps = 26, undo2, redo2, scrolled = 0, dragging = false, held = false;
       const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
       let strips = Promise.resolve();
       const clips = () => history.now.clips;
@@ -45089,12 +45358,16 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         if (!frame || ending.signal.aborted) return;
         const [w, h_] = turned(source, c);
         const detect = async () => {
-          const boxes = [];
+          const frames2 = [];
+          let size2;
           for (let n2 = 0; n2 < 7; n2++) {
             const f = await oriented(c.in + (c.out - c.in) * (n2 + 0.5) / 7);
-            if (f) boxes.push(contentBox(f.getContext("2d").getImageData(0, 0, f.width, f.height).data, f.width, f.height));
+            if (f) {
+              size2 = [f.width, f.height];
+              frames2.push(f.getContext("2d").getImageData(0, 0, ...size2).data);
+            }
           }
-          return union(boxes);
+          return size2 && { box: contentBox(frames2, ...size2), more: contentBox(frames2, ...size2, { text: true }) };
         };
         const view2 = h("canvas", { width: Math.round(w), height: Math.round(h_) });
         view2.getContext("2d").drawImage(frame, 0, 0, view2.width, view2.height);
@@ -45138,7 +45411,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         selected = c.id;
         commit2(change(c), c.id);
       };
-      const shift = (n2) => edit((c) => move(clips(), c.id, clips().indexOf(c) + n2));
       const set = (change) => edit((c) => clips().map((o) => o === c ? { ...c, ...change(c) } : o));
       const choice = (text, on, fn) => {
         const b = button(text, fn);
@@ -45152,8 +45424,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const split2 = () => {
         pause2();
         const { i, frame } = here(), c = clips()[i];
-        selected = null;
-        commit2(split(clips(), c.id, boundsFor(c)[frame], boundsFor(c)));
+        const next2 = split(clips(), c.id, boundsFor(c)[frame], boundsFor(c));
+        if (next2 !== clips()) choose(next2, next2[i + 1].id);
       };
       async function addVideos(b) {
         pause2();
@@ -45189,8 +45461,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         },
         cut: () => [
           tool("split", "Dividir", split2),
-          tool("left", "Mover antes", () => shift(-1)),
-          tool("right", "Mover después", () => shift(1))
+          tool("crop", "Corte previo", precut2),
+          tool("format", "Ordenar", order)
         ],
         speed: () => [0.5, 1, 1.5, 2].map((v) => choice(v + "×", speedOf(current()) === v, () => {
           set(() => ({ speed: v }));
@@ -48969,7 +49241,7 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/visor/compare/compare.js
-  var MODES = [["side", "Lado a lado"], ["curtain", "Cortina"], ["flip", "Alternar"], ["diff", "Diferencia"]];
+  var MODES2 = [["side", "Lado a lado"], ["curtain", "Cortina"], ["flip", "Alternar"], ["diff", "Diferencia"]];
   var HINTS = { diff: "Lo negro es idéntico; lo que brilla es distinto.", side: "", curtain: "Arrastra el divisor.", flip: "Toca la imagen para cambiar de archivo." };
   var SURE = 0.97;
   var GOOD = 0.9;
@@ -49006,7 +49278,7 @@ ${failed.join("\n")}` : ""));
         status.textContent = text;
         if (retry2) status.append(" ", h("button", { type: "button", class: "cmpv-btn", text: "Reintentar", onclick: retry2 }));
       };
-      const tabs = MODES.map(([mode, text]) => btn(text, () => setMode(mode)));
+      const tabs = MODES2.map(([mode, text]) => btn(text, () => setMode(mode)));
       const panel = h("aside", { class: "cmpv-panel", "aria-label": "Datos de la comparación" });
       const panelBtn = iconBtn("info", "Datos y acciones (I)", () => showPanel(panel.hidden));
       function showPanel(on) {
@@ -49324,7 +49596,7 @@ ${failed.join("\n")}` : ""));
       function setMode(mode) {
         stage.set({ mode, held: false });
         stage.screen.refresh();
-        tabs.forEach((t, i) => t.setAttribute("aria-pressed", String(MODES[i][0] === mode)));
+        tabs.forEach((t, i) => t.setAttribute("aria-pressed", String(MODES2[i][0] === mode)));
         pair.hidden = L.length === 2 || mode === "side";
         say(HINTS[mode]);
       }
@@ -49507,7 +49779,7 @@ ${failed.join("\n")}` : ""));
           const d = k === "arrowleft" ? -1 : 1;
           if (e.shiftKey) s.player.seek(s.player.time + d);
           else s.step(d);
-        } else if ("1234".includes(k) && k) s.setMode(MODES[+k - 1][0]);
+        } else if ("1234".includes(k) && k) s.setMode(MODES2[+k - 1][0]);
         else if (k === "b") s.setHeld(true);
         else if (k === "i") s.showPanel(s.panel.hidden);
         else return;
