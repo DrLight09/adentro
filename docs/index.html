@@ -37534,6 +37534,45 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       return this._encoder.flushAndClose(forceClose);
     }
   };
+  var CanvasSource = class extends VideoSource {
+    /**
+     * Creates a new {@link CanvasSource} from a canvas element or `OffscreenCanvas` whose samples are encoded
+     * according to the specified {@link VideoEncodingConfig}.
+     */
+    constructor(canvas2, encodingConfig) {
+      if (!(typeof HTMLCanvasElement !== "undefined" && canvas2 instanceof HTMLCanvasElement) && !(typeof OffscreenCanvas !== "undefined" && canvas2 instanceof OffscreenCanvas)) {
+        throw new TypeError("canvas must be an HTMLCanvasElement or OffscreenCanvas.");
+      }
+      validateVideoEncodingConfig(encodingConfig);
+      super(encodingConfig.codec);
+      this._encoder = new VideoEncoderWrapper(this, encodingConfig);
+      this._canvas = canvas2;
+    }
+    /**
+     * Captures the current canvas state as a video sample (frame), encodes it and adds it to the output.
+     *
+     * @param timestamp - The timestamp of the sample, in seconds.
+     * @param duration - The duration of the sample, in seconds.
+     *
+     * @returns A Promise that resolves once the output is ready to receive more samples. You should await this Promise
+     * to respect writer and encoder backpressure.
+     */
+    add(timestamp, duration2 = 0, encodeOptions) {
+      if (!Number.isFinite(timestamp)) {
+        throw new TypeError("timestamp must be a finite number.");
+      }
+      if (!Number.isFinite(duration2) || duration2 < 0) {
+        throw new TypeError("duration must be a non-negative number.");
+      }
+      this._ensureValidAdd();
+      const sample = new VideoSample(this._canvas, { timestamp, duration: duration2 });
+      return this._encoder.add(sample, true, encodeOptions);
+    }
+    /** @internal */
+    _flushAndClose(forceClose) {
+      return this._encoder.flushAndClose(forceClose);
+    }
+  };
   var AudioSource = class extends MediaSource {
     /** Internal constructor. */
     constructor(codec) {
@@ -46765,6 +46804,65 @@ ${failed.join("\n")}` : ""));
     });
   }
 
+  // src/features/editor/export/combine.js
+  var even = (n) => 2 * Math.round(n / 2);
+  var outputSize = (base, piece, at2) => ({
+    width: even(Math.max(base.width, piece.width / at2.w)),
+    height: even(Math.max(base.height, piece.height / at2.h))
+  });
+  async function combine(baseFile, pieceFile, at2, shift, progress) {
+    const inputs = [baseFile, pieceFile].map((f) => new Input({ source: new BlobSource(f), formats: ALL_FORMATS }));
+    let output;
+    try {
+      const [base, piece] = await Promise.all(inputs.map((i) => i.getPrimaryVideoTrack()));
+      const [z0, z1] = await Promise.all([base, piece].map((t) => t.getFirstTimestamp()));
+      const measure2 = async (t) => ({ width: await t.getDisplayWidth(), height: await t.getDisplayHeight() });
+      const size2 = outputSize(await measure2(base), await measure2(piece), at2);
+      const codec = await getFirstEncodableVideoCodec(["avc", "vp9"], size2);
+      if (!codec) throw new Error(`Este dispositivo no puede codificar ${size2.width} × ${size2.height}.`);
+      const audio = await inputs[0].getPrimaryAudioTrack();
+      const acodec = audio && await getFirstEncodableAudioCodec(
+        ["aac", "opus"],
+        { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate }
+      );
+      if (audio && (!acodec || !await audio.canDecode())) throw new Error("No se puede conservar el audio.");
+      output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
+      const canvas2 = new OffscreenCanvas(size2.width, size2.height), g = canvas2.getContext("2d");
+      g.imageSmoothingQuality = "high";
+      const video = new CanvasSource(canvas2, { codec, bitrate: QUALITY_VERY_HIGH });
+      output.addVideoTrack(video);
+      const sound = audio && new AudioBufferSource({ codec: acodec, bitrate: QUALITY_VERY_HIGH });
+      if (sound) output.addAudioTrack(sound);
+      await output.start();
+      const total = await base.computeDuration() - z0;
+      const pictures = async () => {
+        const top = new CanvasSink(piece, { poolSize: 2 });
+        for await (const frame of new CanvasSink(base, { poolSize: 2 }).canvases()) {
+          const t = frame.timestamp - z0;
+          g.drawImage(frame.canvas, 0, 0, size2.width, size2.height);
+          const over = t + shift >= 0 ? await top.getCanvas(z1 + t + shift) : null;
+          if (over && z1 + t + shift < over.timestamp + over.duration + 0.05)
+            g.drawImage(over.canvas, at2.x * size2.width, at2.y * size2.height, at2.w * size2.width, at2.h * size2.height);
+          await video.add(Math.max(0, t), frame.duration);
+          progress(t / total);
+        }
+      };
+      const copy = async () => {
+        if (!sound) return;
+        for await (const { buffer } of new AudioBufferSink(audio).buffers()) await sound.add(buffer);
+      };
+      await Promise.all([pictures(), copy()]);
+      await output.finalize();
+      return new Blob([output.target.buffer], { type: "video/mp4" });
+    } catch (e) {
+      await output?.cancel().catch(() => {
+      });
+      throw e;
+    } finally {
+      inputs.forEach((i) => i.dispose());
+    }
+  }
+
   // src/features/visor/analysis/place.js
   function score(full, piece, r, n) {
     let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
@@ -47541,9 +47639,9 @@ ${failed.join("\n")}` : ""));
       async function autoAlign(k, force) {
         try {
           const name = letter(k);
-          const saved = await store2()?.get(key(k)).catch(() => null);
+          const saved2 = await store2()?.get(key(k)).catch(() => null);
           if (!s.alive || !force && touched.has(k)) return;
-          let r = saved && !(force && saved.manual) ? saved : null;
+          let r = saved2 && !(force && saved2.manual) ? saved2 : null;
           if (!r) say(`Buscando el mismo momento de ${name}…`);
           r ||= await sameMoment(L[0], L[k], { force: force && weak.has(k), progress: (p) => {
             if (s.alive) say(`Buscando el mismo momento de ${name}… ${Math.round(p * 100)} %`);
@@ -47558,7 +47656,7 @@ ${failed.join("\n")}` : ""));
           }
           weak.delete(k);
           if (!r || r.quality < GOOD) weak.add(k);
-          else if (!saved?.manual || force) remember2(k, r.offset, false);
+          else if (!saved2?.manual || force) remember2(k, r.offset, false);
           if (!r || r.quality < GOOD) return say(`No encontré el mismo momento en ${name}. Puedes reintentar o usar «Desfase».`, () => autoAlign(k, true));
           offsetInputs[k].value = r.offset;
           player.setOffset(k, r.offset);
@@ -47755,8 +47853,31 @@ ${failed.join("\n")}` : ""));
         return { w: c.width, h: c.height, d: Float64Array.from({ length: c.width * c.height }, (_, i) => 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2]) };
       };
       const fine = h("div", { class: "cmpv-fine" }), note = h("span", { role: "status" });
+      let link;
+      const saved = h("span", { role: "status" });
+      const joinButton = h("button", { type: "button", class: "cmpv-btn", hidden: true, text: "Guardar combinado", onclick: async () => {
+        const at2 = stage.view.place, shift = player.offsets[at2.k] - player.offsets[at2.base];
+        player.pause();
+        joinButton.disabled = true;
+        saved.textContent = "Combinando…";
+        try {
+          const blob = await combine(L[at2.base].file, L[at2.k].file, at2, shift, (p) => {
+            saved.textContent = `Combinando… ${Math.round(p * 100)} %`;
+          });
+          if (link) URL.revokeObjectURL(link);
+          link = URL.createObjectURL(blob);
+          const name = L[at2.k].file.name.replace(/\.[^.]+$/, "") + "-combinado.mp4";
+          saved.replaceChildren(h("a", { class: "cmpv-btn", href: link, download: name }, "Descargar combinado"));
+        } catch (e) {
+          console.error(e);
+          saved.textContent = "No se pudo combinar: " + e.message;
+        }
+        joinButton.disabled = false;
+      } });
       function setPlace(place) {
         stage.set({ place });
+        joinButton.hidden = !place || !L[place.base].video || !L[place.k].video;
+        saved.replaceChildren();
         fine.replaceChildren(...place ? [["x", "Izquierda"], ["y", "Arriba"], ["w", "Ancho"], ["h", "Alto"]].map(([k, text]) => h("label", {}, text, h("input", { type: "range", min: 0, max: 1, step: 2e-3, value: place[k], oninput: (e) => stage.set({ place: { ...stage.view.place, [k]: +e.target.value } }) }))) : []);
       }
       const fitButton = h("button", { type: "button", class: "cmpv-btn", text: "Encajar recorte", onclick: () => {
@@ -47820,6 +47941,8 @@ ${failed.join("\n")}` : ""));
               h("label", { class: "cmpv-zoom" }, "Zoom", zoom, zoomTxt),
               ...turnButtons,
               fitButton,
+              joinButton,
+              saved,
               note,
               ...others
             ),

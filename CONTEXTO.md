@@ -277,8 +277,10 @@ El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, lo
 
 - 27 dic: botón «Encajar recorte» en el comparador (`analysis/place.js`): coloca el pedazo en su sitio en todos los modos y el SSIM usa la zona común. Sin probar en APK.
 
+- 27 dic: «Guardar combinado» (`editor/export/combine.js`), aparece tras «Encajar recorte»: recorte encima, audio del completo, recomprime en memoria. Sin probar en APK.
+
 **Falta**
-- Guardar un video combinado: poner el pedazo recortado (mejor calidad) sobre el completo (etapas 2 y 3 del plan).
+- Combinado: elegir de cuál sale el audio, suavizar bordes e igualar color, respetar el volteo, fondo negro/borroso cuando ninguno cubre todo.
 - Casos donde a los dos les falta algo (el encaje solo cubre uno dentro de otro). Que los duplicados reconozcan recortes.
 - Nitidez y demás medidas aún se calculan sobre el cuadro entero.
 - Confirmar en el APK que la carpeta con los dos videos da 1 grupo. Si no, revisar firmas (`probe.js`) y parejas descartadas.

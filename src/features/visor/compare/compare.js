@@ -1,4 +1,5 @@
 /* Comparador unificado: cabecera con modos, escenario, transporte y panel de datos. */
+import { combine } from '../../editor/export/combine.js';
 import { findPlace } from '../analysis/place.js';
 import { h, icon, mount } from '../../../shared/dom.js';
 import * as fmt from '../../../shared/format.js';
@@ -310,8 +311,24 @@ export function createCompare({ onClose }) {
       return { w: c.width, h: c.height, d: Float64Array.from({ length: c.width * c.height }, (_, i) => .3 * p[4 * i] + .59 * p[4 * i + 1] + .11 * p[4 * i + 2]) };
     };
     const fine = h('div', { class: 'cmpv-fine' }), note = h('span', { role: 'status' });
+    let link;
+    const saved = h('span', { role: 'status' });
+    const joinButton = h('button', { type: 'button', class: 'cmpv-btn', hidden: true, text: 'Guardar combinado', onclick: async () => {
+      const at = stage.view.place, shift = player.offsets[at.k] - player.offsets[at.base];
+      player.pause(); joinButton.disabled = true; saved.textContent = 'Combinando…';
+      try {
+        const blob = await combine(L[at.base].file, L[at.k].file, at, shift, p => { saved.textContent = `Combinando… ${Math.round(p * 100)} %`; });
+        if (link) URL.revokeObjectURL(link);
+        link = URL.createObjectURL(blob);
+        const name = L[at.k].file.name.replace(/\.[^.]+$/, '') + '-combinado.mp4';
+        saved.replaceChildren(h('a', { class: 'cmpv-btn', href: link, download: name }, 'Descargar combinado'));
+      } catch (e) { console.error(e); saved.textContent = 'No se pudo combinar: ' + e.message; }
+      joinButton.disabled = false;
+    } });
     function setPlace(place) {
       stage.set({ place });
+      joinButton.hidden = !place || !L[place.base].video || !L[place.k].video;
+      saved.replaceChildren();
       fine.replaceChildren(...(place ? [['x', 'Izquierda'], ['y', 'Arriba'], ['w', 'Ancho'], ['h', 'Alto']].map(([k, text]) =>
         h('label', {}, text, h('input', { type: 'range', min: 0, max: 1, step: .002, value: place[k], oninput: e => stage.set({ place: { ...stage.view.place, [k]: +e.target.value } }) }))) : []));
     }
@@ -342,7 +359,7 @@ export function createCompare({ onClose }) {
         h('div', { class: 'cmpv-center' }, pair, stage.root, status, offsets,
           h('div', { class: 'cmpv-transport' },
             videos ? [play, stepper('back', 'Cuadro anterior', -1), stepper('next', 'Cuadro siguiente', 1), h('div', { class: 'cmpv-time' }, seek, clock), sound, offsetBtn] : null,
-            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons, fitButton, note, ...others), fine),
+            h('label', { class: 'cmpv-zoom' }, 'Zoom', zoom, zoomTxt), ...turnButtons, fitButton, joinButton, saved, note, ...others), fine),
         panel));
 
     Object.assign(s, { setMode, setZoom, step, showPanel, panel, setHeld: held => { if (stage.view.mode === 'flip') stage.set({ held }); }, refill });
