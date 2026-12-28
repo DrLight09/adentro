@@ -1,5 +1,14 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: privacidad (27 dic)
+- Ver `INFORME-PRIVACIDAD.md`. El APK ya no pide INTERNET; `apk.yml` falla si reaparece y genera `privacidad.txt`. **Sin compilar ni probar.** No añadir nada que necesite red sin avisar al usuario.
+
+## LEER PRIMERO: tras la primera prueba en el teléfono (27 dic)
+- El usuario compiló la primera versión nativa. Fallos vistos: barra arriba y hueco gris (cuerpo en GONE), sin iconos, permiso con toque extra. Corregidos, **sin probar en el teléfono**.
+- Galería: filtros, carpetas, deslizar, altavoz, barra de avance, acceso parcial. Barra: añadida «Herramientas».
+- Privacidad: CSP sin red externa; `apk.yml` pone `allowBackup=false` y sin métricas de WebView. La plantilla conserva el permiso INTERNET.
+- **Pendiente pedido:** rediseñar Ajustes, Proyectos y Herramientas en nativo; zoom; transición desde la miniatura; elegir varios y borrar. Si la web cierra una sección o importa un proyecto, el menú puede no marcar bien.
+
 ## LEER PRIMERO: pantalla principal y galería nativas (27 dic, lo más nuevo)
 - `apk/java/NativeShell.java`: Inicio, menú inferior (Inicio, Galería, Proyectos, Ajustes), galería (MediaStore) y visor. `MainActivity` la conecta con la web; el `.appnav` web se oculta en el APK.
 - Herramientas, duplicados, Proyectos y Ajustes siguen en la web. «Herramientas» en el visor manda el archivo a la web.

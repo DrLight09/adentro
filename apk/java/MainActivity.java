@@ -30,6 +30,12 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (shell != null) shell.resume();
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String action = intent.getAction();
@@ -43,15 +49,15 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
     }
 
     @Override
-    public void web(String id) {
+    public void web(String id, Runnable ready) {
         getBridge().getWebView().evaluateJavascript("(()=>{window.Visor.router.closeFrom(5);"
             + "[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close());"
-            + "document.querySelector('.appnav [data-id=\"" + id + "\"]')?.click()})()", null);
+            + "document.querySelector('.appnav [data-id=\"" + id + "\"]')?.click()})()", r -> ready.run());
     }
 
     @Override
     public void openInTools(Uri uri, String mime) {
-        web("home");
+        web("home", () -> {});
         onNewIntent(new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri));
     }
 
@@ -63,5 +69,5 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
     }
 
     @Override
-    public void nativeShown(String tab) { back.setEnabled(tab.equals("gallery")); }
+    public void nativeShown(String tab) { back.setEnabled(!tab.equals("home") && !tab.equals("web")); }
 }

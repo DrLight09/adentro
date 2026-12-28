@@ -111,7 +111,7 @@ public class ExportService extends Service {
         }
         Composition composition = new Composition.Builder(new EditedMediaItemSequence.Builder(items).build())
             .experimentalSetForceAudioTrack(!j.optBoolean("whole")).build();
-        Transformer.Builder builder = new Transformer.Builder(this);
+        Transformer.Builder builder = new Transformer.Builder(this).setUsePlatformDiagnostics(false);   // sin métricas al sistema
         if (j.optInt("videoBitrate") > 0) builder.setEncoderFactory(new DefaultEncoderFactory.Builder(this)
             .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(j.getInt("videoBitrate")).build()).build());
         transformer = builder.setVideoMimeType(MimeTypes.VIDEO_H264)
