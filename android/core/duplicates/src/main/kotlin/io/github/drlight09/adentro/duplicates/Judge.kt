@@ -8,7 +8,8 @@ import kotlin.math.sqrt
 
 enum class Category { IDENTICAL, SAME_CAPTURE, FRAGMENT, SIMILAR, DISTINCT }
 
-data class Verdict(val category: Category, val reasons: List<String>)
+/** [offsetMs]: en un fragmento, dónde empieza el video corto dentro del largo. */
+data class Verdict(val category: Category, val reasons: List<String>, val offsetMs: Long? = null)
 
 /** Umbrales. Provisionales hasta medirlos con casos reales. */
 object Limits {
@@ -163,7 +164,7 @@ fun judgeClips(first: Clip, second: Clip, pause: () -> Unit = {}): Verdict {
     if ((sa == null || sb == null) && !seen.varied) {
         return Verdict(Category.SIMILAR, listOf("Imagen casi fija sin audio en ambos: no hay prueba suficiente", frames))
     }
-    return Verdict(Category.FRAGMENT, listOf("El video corto entero está dentro del largo", frames))
+    return Verdict(Category.FRAGMENT, listOf("El video corto entero está dentro del largo", frames), offset)
 }
 
 private fun partial(seen: Coverage, detail: String) =

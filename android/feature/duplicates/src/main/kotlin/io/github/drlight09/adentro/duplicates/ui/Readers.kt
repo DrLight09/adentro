@@ -35,7 +35,7 @@ fun sha256(context: Context, uri: Uri, pause: () -> Unit): String {
 }
 
 /** La transparencia se pinta sobre un tablero gris para que ningún dibujo quede invisible. */
-private fun picture(bitmap: Bitmap): Picture {
+internal fun picture(bitmap: Bitmap): Picture {
     val w = bitmap.width
     val h = bitmap.height
     val pixels = IntArray(w * h)

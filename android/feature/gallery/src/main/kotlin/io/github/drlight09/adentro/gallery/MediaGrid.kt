@@ -3,6 +3,7 @@ package io.github.drlight09.adentro.gallery
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -37,7 +38,13 @@ import java.util.Locale
 private const val THUMBNAIL_PX = 384
 
 @Composable
-internal fun MediaGrid(items: List<Media>, state: LazyGridState, onOpen: (Media) -> Unit) {
+internal fun MediaGrid(
+    items: List<Media>,
+    state: LazyGridState,
+    selected: Set<Long>,
+    onOpen: (Media) -> Unit,
+    onSelect: (Media) -> Unit,
+) {
     val months = remember(items) { groupByMonth(items, ZoneId.systemDefault()) { it.dateMillis } }
     val format = remember { DateTimeFormatter.ofPattern("LLLL 'de' yyyy", Locale.forLanguageTag("es-CO")) }
     LazyVerticalGrid(
@@ -56,8 +63,16 @@ internal fun MediaGrid(items: List<Media>, state: LazyGridState, onOpen: (Media)
                 )
             }
             items(list, key = { it.id }, contentType = { "media" }) { media ->
-                Box(Modifier.aspectRatio(1f).clickable { onOpen(media) }) {
+                Box(
+                    Modifier.aspectRatio(1f).combinedClickable(
+                        onClick = { if (selected.isEmpty()) onOpen(media) else onSelect(media) },
+                        onLongClick = { onSelect(media) },
+                    ),
+                ) {
                     Thumbnail(media, Modifier.fillMaxSize())
+                    if (media.id in selected) Box(Modifier.fillMaxSize().background(Color(0x80000000))) {
+                        Text("✓", Modifier.align(Alignment.Center), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    }
                     if (media.isVideo) Text(
                         duration(media.durationMs),
                         Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000)).padding(horizontal = 4.dp),

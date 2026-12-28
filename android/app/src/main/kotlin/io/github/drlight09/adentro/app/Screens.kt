@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.github.drlight09.adentro.ui.ThemeMode
 
 private val tools = listOf(
-    "Liberar espacio" to "Probar el detector de duplicados",
+    "Liberar espacio" to "Buscar y revisar duplicados",
     "Editar video" to "Cortar, unir, combinar, comprimir y convertir (etapas 4 a 6)",
     "Editar imagen" to "Recortar, mejorar y convertir (etapa 6)",
     "Privacidad" to "Ver y quitar metadatos (etapa 6)",

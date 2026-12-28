@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.gallery
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import io.github.drlight09.adentro.media.LibraryViewModel
 import io.github.drlight09.adentro.media.Media
 import io.github.drlight09.adentro.media.MediaAccess
 import io.github.drlight09.adentro.media.mediaPermissions
+import io.github.drlight09.adentro.media.trashRequest
 
 @Composable
 fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewModel()) {
@@ -52,6 +55,13 @@ fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewMo
     var albums by rememberSaveable { mutableStateOf(false) }
     var album by rememberSaveable { mutableStateOf<Long?>(null) }
     val photosGrid = rememberLazyGridState()
+    var selection by remember { mutableStateOf(emptySet<Long>()) }
+    val chosen = state.items.filter { it.id in selection }
+    val toggle = { media: Media -> selection = if (media.id in selection) selection - media.id else selection + media.id }
+    val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) selection = emptySet()
+        library.refresh()
+    }
 
     // Al volver a la app: el permiso o los archivos pueden haber cambiado.
     LifecycleResumeEffect(Unit) {
@@ -59,6 +69,7 @@ fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewMo
         onPauseOrDispose { }
     }
     BackHandler(enabled = album != null) { album = null }
+    BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -66,6 +77,15 @@ fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewMo
             FilterChip(selected = albums, onClick = { albums = true; album = null }, label = { Text("Álbumes") })
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             TextButton(onClick = onOpenSettings) { Text("Ajustes") }
+        }
+        if (chosen.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${chosen.size} elegidos", Modifier.weight(1f))
+            TextButton(onClick = { share(context, chosen) }) { Text("Compartir") }
+            TextButton(onClick = {
+                val uris = chosen.take(500).map { it.uri }
+                trash.launch(IntentSenderRequest.Builder(trashRequest(context.contentResolver, uris, true)).build())
+            }) { Text("Papelera") }
+            TextButton(onClick = { selection = emptySet() }) { Text("Cancelar") }
         }
         if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { Message(it, "Reintentar") { library.refresh() } }
@@ -92,10 +112,10 @@ fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewMo
             selected != null -> {
                 val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
                 TextButton(onClick = { album = null }) { Text("← ${items.firstOrNull()?.albumName ?: "Álbumes"}") }
-                MediaGrid(items, rememberLazyGridState(), onOpen = { open(context, it) })
+                MediaGrid(items, rememberLazyGridState(), selection, onOpen = { open(context, it) }, onSelect = toggle)
             }
             albums -> AlbumList(state.items) { album = it }
-            else -> MediaGrid(state.items, photosGrid, onOpen = { open(context, it) })
+            else -> MediaGrid(state.items, photosGrid, selection, onOpen = { open(context, it) }, onSelect = toggle)
         }
     }
 }
@@ -133,6 +153,15 @@ private fun open(context: Context, media: Media) {
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(context, "No hay ninguna app que abra este archivo.", Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun share(context: Context, items: List<Media>) {
+    val uris = ArrayList(items.take(100).map { it.uri })
+    val send = Intent(Intent.ACTION_SEND_MULTIPLE)
+        .setType(if (items.all { it.isVideo }) "video/*" else if (items.none { it.isVideo }) "image/*" else "*/*")
+        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, "Compartir"))
 }
 
 private fun openAppSettings(context: Context) {

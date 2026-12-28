@@ -1,14 +1,23 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.text.format.Formatter
 import android.util.Size
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +29,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,22 +40,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.drlight09.adentro.duplicates.Category
+import io.github.drlight09.adentro.media.Media
+import io.github.drlight09.adentro.media.MediaAccess
+import io.github.drlight09.adentro.media.mediaAccess
+import io.github.drlight09.adentro.media.queryMedia
+import io.github.drlight09.adentro.media.trashRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private fun label(category: Category) = when (category) {
+private const val MAX_TRASH = 500
+
+internal fun label(category: Category) = when (category) {
     Category.IDENTICAL -> "Idénticos"
     Category.SAME_CAPTURE -> "Misma toma"
     Category.FRAGMENT -> "Comparten un fragmento"
@@ -52,10 +72,10 @@ private fun label(category: Category) = when (category) {
     Category.DISTINCT -> "Distintos"
 }
 
-private fun report(state: RunState, version: String) = buildString {
+private fun report(state: ScanState, version: String) = buildString {
     appendLine("Adentro $version · detector de duplicados")
-    appendLine("${state.step}: ${state.done}/${state.total} parejas, ${state.distinct} distintas, ${state.seconds} s")
-    state.results.forEach {
+    appendLine("${state.step}: ${state.files} archivos, ${state.done}/${state.total} comparaciones, ${state.seconds} s")
+    state.relations.filter { it.primary }.forEach {
         appendLine()
         appendLine("[${it.verdict.category}] ${it.a.name} (${it.a.size}) | ${it.b.name} (${it.b.size})")
         it.verdict.reasons.forEach { reason -> appendLine("  $reason") }
@@ -63,74 +83,236 @@ private fun report(state: RunState, version: String) = buildString {
     state.errors.forEach { appendLine("ERROR $it") }
 }
 
-@Composable
-fun DuplicatesScreen(onBack: () -> Unit, model: DuplicatesViewModel = viewModel()) {
-    val state by model.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val view = LocalView.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.start(it) }
+/** Descarta lo que cambió después del análisis. */
+private fun unchanged(context: Context, item: Item): Boolean = runCatching {
+    context.contentResolver.query(
+        item.uri, arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED), null, null, null,
+    )!!.use { it.moveToFirst() && item.key.endsWith(":${it.getLong(0)}:${it.getLong(1)}") }
+}.getOrDefault(false)
 
-    // La pantalla no se apaga mientras analiza: en esta etapa no hay servicio en segundo plano.
-    DisposableEffect(state.running) {
-        view.keepScreenOn = state.running
-        onDispose { view.keepScreenOn = false }
+@Composable
+fun DuplicatesScreen(onBack: () -> Unit) {
+    val state by Scanner.state.collectAsStateWithLifecycle()
+    var setup by rememberSaveable { mutableStateOf(!Scanner.state.value.running && Scanner.state.value.step.isEmpty()) }
+    var left by rememberSaveable { mutableStateOf<String?>(null) }
+    var right by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val pair = state.relations.firstOrNull { it.a.uri.toString() == left && it.b.uri.toString() == right }
+    when {
+        pair != null -> {
+            BackHandler { left = null }
+            CompareScreen(pair, state.marked, onBack = { left = null })
+        }
+        setup -> SetupScreen(onBack = onBack, onStarted = { setup = false }, hasResults = state.step.isNotEmpty())
+        else -> Results(state, onBack, onNew = { setup = true }, onCompare = { a, b -> left = a.uri.toString(); right = b.uri.toString() })
     }
+}
+
+@Composable
+private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: Boolean) {
+    val context = LocalContext.current
+    val access = mediaAccess(context)
+    val media by produceState<List<Media>?>(null) {
+        value = withContext(Dispatchers.IO) { runCatching { queryMedia(context.contentResolver) }.getOrDefault(emptyList()) }
+    }
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    var fragments by rememberSaveable { mutableStateOf(false) }
+
+    fun begin(source: () -> List<Item>) {
+        Scanner.start(context, fragments, source)
+        onStarted()
+    }
+    fun beginAlbums() {
+        val chosen = media.orEmpty().filter { it.albumId in selected }.map { it.toItem() }
+        begin { chosen }
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { beginAlbums() }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) begin { Scanner.picked(context.applicationContext, uris) }
+    }
+    val albums = remember(media) { media.orEmpty().groupBy { it.albumId }.values.sortedByDescending { it.size } }
 
     Surface(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
             item {
                 TextButton(onClick = onBack) { Text("Volver") }
-                Text("Probar detector", style = MaterialTheme.typography.headlineMedium)
-                Text("Elige hasta $MAX_FILES fotos o videos. Solo analiza: no borra ni cambia nada.")
+                Text("Duplicados", style = MaterialTheme.typography.headlineMedium)
+                if (hasResults) TextButton(onClick = onStarted) { Text("Ver los últimos resultados") }
+                if (access == MediaAccess.NONE) Text("Da permiso a tus archivos desde la pestaña Galería.")
+                if (access == MediaAccess.PARTIAL) Text("Acceso parcial: solo se analiza lo que autorizaste.")
+                CheckRow("Buscar también fragmentos de video (lento)", fragments) { fragments = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = selected.isNotEmpty(), onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else beginAlbums()
+                    }) { Text("Analizar ${albums.filter { it.first().albumId in selected }.sumOf { it.size }}") }
+                    OutlinedButton(onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Archivos sueltos") }
+                }
+                if (media == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    selected = if (selected.size == albums.size) emptySet() else albums.map { it.first().albumId }.toSet()
+                }) { Text("Marcar o desmarcar todos los álbumes") }
             }
-            item {
-                if (state.running) OutlinedButton(onClick = model::cancel) { Text("Cancelar") }
-                else Button(onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Elegir archivos") }
-            }
-            if (state.step.isNotEmpty()) item {
-                Text(state.step)
-                if (state.running && state.total > 0) LinearProgressIndicator(
-                    progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth(),
-                )
-                else if (state.running) LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            if (!state.running && state.step == "Terminado") item {
-                Text("${state.files} archivos, ${state.results.size} parejas con relación, ${state.distinct} distintas, ${state.seconds} s")
-            }
-            if (!state.running && state.step.isNotEmpty()) item {
-                OutlinedButton(onClick = {
-                    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Informe", report(state, version)))
-                    Toast.makeText(context, "Informe copiado (incluye nombres de archivo)", Toast.LENGTH_SHORT).show()
-                }) { Text("Copiar informe") }
-            }
-            items(state.results) { result ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider()
-                    Text(label(result.verdict.category), style = MaterialTheme.typography.titleMedium)
-                    listOf(result.a, result.b).forEach { entry ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Preview(context, entry)
-                            Text(entry.name, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    result.verdict.reasons.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            items(albums, key = { it.first().albumId }) { list ->
+                val id = list.first().albumId
+                CheckRow("${list.first().albumName} (${list.size})", id in selected) {
+                    selected = if (it) selected + id else selected - id
                 }
             }
-            items(state.errors) { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 }
 
 @Composable
-private fun Preview(context: Context, entry: Entry) {
-    val bitmap by produceState<Bitmap?>(null, entry.uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(entry.uri, Size(256, 256), null) }.getOrNull()
+internal fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        Text(text)
+    }
+}
+
+@Composable
+private fun Results(state: ScanState, onBack: () -> Unit, onNew: () -> Unit, onCompare: (Item, Item) -> Unit) {
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
+    val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            Scanner.removed(Scanner.pending.toSet())
+        }
+        Scanner.pending = emptyList()
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            Scanner.restored()
+            Toast.makeText(context, "Recuperados. Analiza de nuevo para verlos.", Toast.LENGTH_LONG).show()
         }
     }
-    Box(Modifier.size(96.dp)) {
-        bitmap?.let { Image(it.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+
+    val byUri = remember(state.relations) { state.relations.flatMap { listOf(it.a, it.b) }.associateBy { it.uri } }
+    val marked = state.marked.mapNotNull { byUri[it] }
+    val emptied = state.groups.count { (keeper, members) -> (members.map { it.first } + keeper).all { it.uri in state.marked } }
+    val bothSimilar = state.relations.count {
+        it.primary && it.a.uri in state.marked && it.b.uri in state.marked &&
+            (it.verdict.category == Category.SIMILAR || it.verdict.category == Category.FRAGMENT)
+    }
+    val identical = state.groups.flatMap { g -> g.second.filter { it.second == Category.IDENTICAL }.map { it.first } }
+        .filter { it.trashable }
+    val loose = state.relations.filter {
+        it.primary && (it.verdict.category == Category.SIMILAR || it.verdict.category == Category.FRAGMENT)
+    }.sortedBy { it.verdict.category }
+
+    fun send() {
+        val safe = marked.filter { it.trashable && unchanged(context, it) }.take(MAX_TRASH)
+        if (safe.size < minOf(marked.size, MAX_TRASH)) {
+            Toast.makeText(context, "Algunos archivos cambiaron y no se enviarán.", Toast.LENGTH_LONG).show()
+        }
+        if (safe.isEmpty()) return
+        Scanner.pending = safe.map { it.uri }
+        trash.launch(IntentSenderRequest.Builder(trashRequest(context.contentResolver, Scanner.pending, true)).build())
+    }
+
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Parejas que no son duplicados seguros") },
+        text = { Text("Marcaste los dos archivos en $bothSimilar parejas parecidas o con un fragmento común. Perderías ambos.") },
+        confirmButton = { TextButton(onClick = { confirm = false; send() }) { Text("Enviar igualmente") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Revisar") } },
+    )
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding()) {
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Row {
+                        TextButton(onClick = onBack) { Text("Volver") }
+                        if (state.running) TextButton(onClick = Scanner::cancel) { Text("Cancelar") }
+                        else TextButton(onClick = onNew) { Text("Nuevo análisis") }
+                        TextButton(onClick = {
+                            val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Informe", report(state, version)))
+                            Toast.makeText(context, "Informe copiado (incluye nombres de archivo)", Toast.LENGTH_SHORT).show()
+                        }) { Text("Copiar informe") }
+                    }
+                    Text(state.step)
+                    if (state.running) {
+                        if (state.total > 0) LinearProgressIndicator(
+                            progress = { state.done.toFloat() / state.total }, modifier = Modifier.fillMaxWidth(),
+                        ) else LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Puedes salir: el análisis sigue en segundo plano.", style = MaterialTheme.typography.bodySmall)
+                    } else Text("${state.files} archivos · ${state.groups.size} grupos · ${loose.size} parejas para mirar · ${state.seconds} s")
+                    if (identical.isNotEmpty() && !state.running) OutlinedButton(onClick = { Scanner.mark(identical.map { it.uri }) }) {
+                        Text("Marcar ${identical.size} copias idénticas")
+                    }
+                }
+                items(state.groups, key = { "g" + it.first.uri }) { (keeper, members) ->
+                    Column {
+                        HorizontalDivider()
+                        val allIdentical = members.all { it.second == Category.IDENTICAL }
+                        Text(if (allIdentical) "Idénticos" else "Misma toma", style = MaterialTheme.typography.titleMedium)
+                        FileRow(keeper, "Conservar (propuesta)", state.marked) { onCompareIn(state, keeper, members.first().first, onCompare) }
+                        members.forEach { (item, category) ->
+                            FileRow(item, label(category), state.marked) { onCompareIn(state, keeper, item, onCompare) }
+                        }
+                        if (!state.running && members.any { it.first.trashable }) TextButton(onClick = {
+                            Scanner.mark(members.map { it.first }.filter { it.trashable }.map { it.uri })
+                        }) { Text("Marcar las demás") }
+                    }
+                }
+                items(loose, key = { "p" + it.a.uri + it.b.uri }) { relation ->
+                    Column(Modifier.clickable { onCompare(relation.a, relation.b) }) {
+                        HorizontalDivider()
+                        Text(label(relation.verdict.category), style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Preview(relation.a)
+                            Preview(relation.b)
+                        }
+                        Text(relation.verdict.reasons.first(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                items(state.errors) { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            if (!state.running && (marked.isNotEmpty() || state.trashed.isNotEmpty())) Column(Modifier.padding(16.dp)) {
+                if (emptied > 0) Text("En $emptied grupos marcaste todas las copias. Deja al menos una.", color = MaterialTheme.colorScheme.error)
+                if (marked.isNotEmpty()) Button(enabled = emptied == 0, onClick = { if (bothSimilar > 0) confirm = true else send() }) {
+                    val bytes = Formatter.formatShortFileSize(context, marked.sumOf { it.size })
+                    Text("Mover ${marked.size} a la papelera ($bytes)")
+                }
+                if (state.trashed.isNotEmpty()) TextButton(onClick = {
+                    restore.launch(IntentSenderRequest.Builder(trashRequest(context.contentResolver, state.trashed, false)).build())
+                }) { Text("Deshacer: recuperar ${state.trashed.size}") }
+            }
+        }
+    }
+}
+
+private fun onCompareIn(state: ScanState, keeper: Item, other: Item, open: (Item, Item) -> Unit) {
+    state.relations.firstOrNull { setOf(it.a.uri, it.b.uri) == setOf(keeper.uri, other.uri) }?.let { open(it.a, it.b) }
+}
+
+@Composable
+private fun FileRow(item: Item, note: String, marked: Set<Uri>, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (item.trashable) Checkbox(checked = item.uri in marked, onCheckedChange = { Scanner.toggle(item.uri) })
+        Preview(item)
+        Column {
+            Text(item.name, style = MaterialTheme.typography.bodyMedium)
+            Text("${Formatter.formatShortFileSize(context, item.size)} · ${item.album}", style = MaterialTheme.typography.bodySmall)
+            Text(note, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun Preview(item: Item) {
+    val resolver = LocalContext.current.contentResolver
+    val bitmap by produceState<Bitmap?>(null, item.uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { resolver.loadThumbnail(item.uri, Size(256, 256), null) }.getOrNull()
+        }
+    }
+    Box(Modifier.size(88.dp)) {
+        bitmap?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest.permission
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,8 @@ data class Media(
     val albumName: String,
     val mimeType: String,
     val name: String,
+    val size: Long,
+    val pixels: Long,
 )
 
 enum class MediaAccess { FULL, PARTIAL, NONE }
@@ -50,6 +53,7 @@ fun queryMedia(resolver: ContentResolver): List<Media> {
         FileColumns._ID, FileColumns.MEDIA_TYPE, FileColumns.DATE_TAKEN, FileColumns.DATE_ADDED,
         FileColumns.DATE_MODIFIED, FileColumns.DURATION, FileColumns.BUCKET_ID,
         FileColumns.BUCKET_DISPLAY_NAME, FileColumns.MIME_TYPE, FileColumns.DISPLAY_NAME,
+        FileColumns.SIZE, FileColumns.WIDTH, FileColumns.HEIGHT,
     )
     val selection = "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})"
     val result = ArrayList<Media>()
@@ -69,9 +73,15 @@ fun queryMedia(resolver: ContentResolver): List<Media> {
                 albumName = c.getString(7) ?: "Sin álbum",
                 mimeType = c.getString(8) ?: if (video) "video/*" else "image/*",
                 name = c.getString(9).orEmpty(),
+                size = c.getLong(10),
+                pixels = c.getLong(11) * c.getLong(12),
             )
         }
     } ?: error("Android no devolvió la lista de archivos")
     result.sortByDescending { it.dateMillis }
     return result
 }
+
+/** Mueve a la papelera de Android (o recupera). Android siempre pide confirmación. */
+fun trashRequest(resolver: ContentResolver, uris: List<Uri>, trashed: Boolean): IntentSender =
+    MediaStore.createTrashRequest(resolver, uris, trashed).intentSender
