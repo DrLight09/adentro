@@ -1,5 +1,16 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: vista previa, reanudar y bordes (27 dic). Sin probar en el teléfono
+- `scrub.js` dibuja mientras el dedo se mueve; `player.prepare` al pausar; bordes medidos a resolución original y sin orla.
+- Pruebas: `node --test tests/preview.test.mjs tests/level.test.mjs` (no entran en `npm test`).
+- Borradores: SIGUEN pendientes.
+
+## LEER PRIMERO: selección inmediata y 3 secciones (27 dic). Sin probar en el teléfono
+- Aprobado el prototipo (claude.ai/artifact/NSdoGsGtdSdY2xgPydaARL): Galería, Herramientas, Proyectos; Ajustes desde Galería.
+- Hecho: elegir ya no reconstruye la galería.
+- **Siguiente pedido:** Proyectos como borradores (varios, autoguardado, retomar exactamente). Hoy `keep()` en editor.js guarda el montaje por video en localStorage, sin lista, ni posición, ni deshacer, ni ubicación del archivo.
+- Falta: Herramientas, Proyectos, PDF y Ajustes nativos; revisar fluidez de todos los controles.
+
 ## LEER PRIMERO: nivel H.264, menú y galería (27 dic). Sin probar en el teléfono
 - Video que no abría: declaraba avc1.640003; `media/level.js` corrige el nivel (prueba en tests/level.test.mjs).
 - Visor: «Volver», deslizar siguiendo el dedo. Galería: duración, elegir con pulsación larga, compartir, borrar.

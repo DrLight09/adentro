@@ -32,9 +32,10 @@ class NativeShell {
     private final LruCache<Long, Bitmap> cache = new LruCache<Long, Bitmap>(48 * 1024 * 1024) {
         protected int sizeOf(Long k, Bitmap b) { return b.getByteCount(); }
     };
-    private String tab = "home", folder = null;
+    private String tab = "gallery", folder = null;
     private int kind = -1;                 // -1 todo, 0 fotos, 1 videos
-    private boolean waitingPermission, stale;
+    private boolean waitingPermission, dirty = true;
+    private LinearLayout tools;
     private final java.util.LinkedHashSet<Long> picked = new java.util.LinkedHashSet<>();
     private final Map<Long, String> times = new HashMap<>();
     private final List<long[]> all = new ArrayList<>();
@@ -48,7 +49,7 @@ class NativeShell {
         body.setClickable(true);
         bar = new LinearLayout(a);
         bar.setBackgroundColor(CARD);
-        item("home", "Inicio"); item("gallery", "Galería"); item("web", "Herramientas"); item("projects", "Proyectos"); item("settings", "Ajustes");
+        item("gallery", "Galería"); item("web", "Herramientas"); item("projects", "Proyectos");
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         root.setOnApplyWindowInsetsListener((v, i) -> {
@@ -72,7 +73,10 @@ class NativeShell {
         t.setCompoundDrawablesWithIntrinsicBounds(null, new Icon(id, MUTED), null, null);
         t.setCompoundDrawablePadding(dp(4)); t.setPadding(0, dp(10), 0, dp(6));
         t.setTag(id); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(60));
-        t.setOnClickListener(v -> show(id));
+        android.util.TypedValue touch = new android.util.TypedValue();
+        a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, touch, true);
+        t.setBackgroundResource(touch.resourceId);   // respuesta visible al tocar
+        t.setOnClickListener(v -> { picked.clear(); dirty = true; show(id); });
         bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
     }
     private void mark(String id) {
@@ -88,12 +92,12 @@ class NativeShell {
     void show(String id) {
         tab = id;
         mark(id);
-        boolean own = id.equals("home") || id.equals("gallery");
+        boolean own = id.equals("gallery");
         if (own) {
             // nunca GONE: sin el cuerpo la barra sube arriba del todo
             body.setVisibility(View.VISIBLE);
             body.removeAllViews();
-            if (id.equals("home")) home(); else gallery();
+            gallery();
         } else {
             // la pantalla anterior se queda hasta que la web esté lista: sin destello negro
             host.web(id.equals("web") ? "home" : id, () -> body.postDelayed(() -> {
@@ -106,21 +110,9 @@ class NativeShell {
     }
 
     void refresh() { if (tab.equals("gallery")) show("gallery"); }
-    void resume() { if (waitingPermission || stale) { stale = false; refresh(); } }
+    void resume() { if (waitingPermission || dirty) refresh(); }
     private boolean granted(String p) { return a.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
-    private void home() {
-        LinearLayout list = column();
-        list.setPadding(dp(20), dp(20), dp(20), dp(20));
-        list.addView(text("Adentro", 28, INK));
-        card(list, "Galería", "Tus fotos y videos", () -> show("gallery"));
-        card(list, "Herramientas", "Abrir archivos: datos ocultos, PDF, video…", () -> show("web"));
-        card(list, "Duplicados y comparar", "Buscar repetidos en una carpeta", () -> { show("web"); host.web("folder", () -> {}); });
-        ScrollView s = new ScrollView(a);
-        s.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        s.addView(list);
-        body.addView(s);
-    }
     private void card(LinearLayout list, String title, String sub, Runnable run) {
         LinearLayout c = column();
         c.setPadding(dp(18), dp(16), dp(18), dp(16));
@@ -148,6 +140,8 @@ class NativeShell {
     }
 
     private void load() {
+        if (!dirty) return;
+        dirty = false;
         all.clear(); folders.clear();
         String[] cols = { "_id", "media_type", "_data" };
         try (Cursor c = a.getContentResolver().query(MediaStore.Files.getContentUri("external"), cols,
@@ -216,15 +210,13 @@ class NativeShell {
         chip(chips, folder == null ? "Carpetas" : folder, folder != null, this::pickFolder);
         HorizontalScrollView scroll = new HorizontalScrollView(a);
         scroll.addView(chips);
+        chip(chips, "Duplicados", false, () -> { show("web"); host.web("folder", () -> {}); });
+        chip(chips, "Ajustes", false, () -> show("settings"));
         page.addView(scroll);
         if (partial) chip(page, "Acceso parcial: elegir más", false, () -> a.requestPermissions(permissions(), 71));
-        if (!picked.isEmpty()) {
-            LinearLayout tools = new LinearLayout(a);
-            chip(tools, "Cancelar", false, () -> { picked.clear(); show("gallery"); });
-            chip(tools, "Compartir (" + picked.size() + ")", true, this::sharePicked);
-            if (Build.VERSION.SDK_INT >= 30) chip(tools, "Borrar", false, this::deletePicked);
-            page.addView(tools);
-        }
+        tools = new LinearLayout(a);
+        page.addView(tools);
+        selectionBar();
         body.addView(page);
         if (media.isEmpty()) {
             TextView t = text("No hay nada que mostrar", 16, MUTED);
@@ -272,10 +264,16 @@ class NativeShell {
     private void pick(int i, GridView grid) {
         long id = media.get(i)[0];
         if (!picked.remove(id)) picked.add(id);
-        int at = grid.getFirstVisiblePosition();
-        show("gallery");
-        ViewGroup page = (ViewGroup) body.getChildAt(0);
-        ((GridView) page.getChildAt(page.getChildCount() - 1)).setSelection(at);
+        ((BaseAdapter) grid.getAdapter()).notifyDataSetChanged();
+        selectionBar();
+    }
+    private void selectionBar() {
+        tools.removeAllViews();
+        tools.setVisibility(picked.isEmpty() ? View.GONE : View.VISIBLE);
+        if (picked.isEmpty()) return;
+        chip(tools, "Cancelar", false, () -> { picked.clear(); show("gallery"); });
+        chip(tools, "Compartir (" + picked.size() + ")", true, this::sharePicked);
+        if (Build.VERSION.SDK_INT >= 30) chip(tools, "Borrar", false, this::deletePicked);
     }
     private java.util.ArrayList<Uri> pickedUris() {
         java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
@@ -291,8 +289,8 @@ class NativeShell {
             android.app.PendingIntent ask = (android.app.PendingIntent) MediaStore.class
                 .getMethod("createDeleteRequest", ContentResolver.class, java.util.Collection.class)
                 .invoke(null, a.getContentResolver(), pickedUris());
-            stale = true;
             picked.clear();
+            dirty = true;
             a.startIntentSenderForResult(ask.getIntentSender(), 72, null, 0, 0, 0);
         } catch (Exception e) { android.util.Log.e("Adentro", "No pude borrar", e); }
     }

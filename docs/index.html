@@ -43892,7 +43892,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
               if (wanted === target) wanted = null;
               break;
             }
-            if ((shown === null || Math.abs(target.t - shown) > 0.5) && (fresh2 || performance.now() - drawn > 60)) show2(value, target.meta);
+            const moving = performance.now() - used < 150, useful = shown === null || value.timestamp > shown || target.t - value.timestamp < 0.5;
+            if (shown === null || moving && useful && performance.now() - drawn > 60) show2(value, target.meta);
             fresh2 = false;
           }
         }
@@ -43966,7 +43967,29 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
     const pictures2 = (s) => sinkOf(video, s, () => new CanvasSink(s.video, small(s)));
     const sounds = (s) => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
-    let session = 0, ctx, nodes = /* @__PURE__ */ new Set();
+    let session = 0, ctx, nodes = /* @__PURE__ */ new Set(), ready = null;
+    const keyOf2 = (r) => [r.input, r.in, r.out].join("|");
+    const rest = (clips, from) => runs(clips).filter((r) => r.at + lengthOf(r) > from + 1e-3).map((r) => {
+      const skip = Math.max(0, from - r.at);
+      return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
+    });
+    const start2 = (r) => {
+      const source = sources.get(r.input), it = pictures2(source).canvases(source.zero + r.in, source.zero + r.out);
+      return { it, source, first: it.next(), key: keyOf2(r) };
+    };
+    const drop3 = () => {
+      ready?.it.return();
+      ready = null;
+    };
+    function prepare2({ clips }, from) {
+      drop3();
+      const [r] = rest(clips, from);
+      if (r) {
+        ready = start2(r);
+        ready.first.catch(() => {
+        });
+      }
+    }
     function draw2(image, { clips, format }, c) {
       const [w, h2] = limitSize(outputSize(clips, (x) => sources.get(x.input), format), PREVIEW);
       if (canvas2.width !== w || canvas2.height !== h2) Object.assign(canvas2, { width: w, height: h2 });
@@ -43981,6 +44004,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }, (image, { project, clip }) => draw2(image, project, clip));
     function seek2(t, project, i) {
       const clip = project.clips[i], source = sources.get(clip.input);
+      drop3();
       scrub.seek(source, source.zero + t, { project, clip });
     }
     function stop2() {
@@ -43994,18 +44018,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const me = session, { clips } = state2, total = startOf(clips, clips.length);
       ctx ||= new AudioContext();
       await ctx.resume();
-      const list = runs(clips).filter((r) => r.at + lengthOf(r) > from + 1e-3).map((r) => {
-        const skip = Math.max(0, from - r.at);
-        return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
-      });
-      const open2 = (r) => {
-        const source = sources.get(r.input), it = pictures2(source).canvases(source.zero + r.in, source.zero + r.out);
-        return { it, source, first: it.next() };
-      };
-      let now = open2(list[0]);
+      const list = rest(clips, from), open2 = start2;
+      const prepared = ready?.key === keyOf2(list[0]) ? ready : null;
+      if (prepared) ready = null;
+      else drop3();
+      let now = prepared || open2(list[0]);
       await now.first;
       if (me !== session) return now.it.return();
-      const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
+      const base = ctx.currentTime + 0.03 - from, clock = () => ctx.currentTime - base;
       const listen = async () => {
         for (const r of list) {
           const source = sources.get(r.input);
@@ -44050,8 +44070,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         onEnd();
       }
     }
-    return { seek: seek2, play, stop: stop2, busy: scrub.busy, close() {
+    return { seek: seek2, play, stop: stop2, prepare: prepare2, busy: scrub.busy, close() {
       stop2();
+      drop3();
       scrub.stop();
       ctx?.close();
     } };
@@ -44469,7 +44490,23 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         const at2 = line(start2), seen2 = [0, 1, 2].map((c) => Array.from({ length: size2 }, (_, k) => first2[at2(k) * 4 + c]).sort((a, b) => a - b)[size2 >> 1]);
         let n2 = start2;
         while (n2 < count2 && bar(line(n2), size2, seen2)) n2++;
-        if (n2 > start2) return n2;
+        const far = (i) => {
+          const at3 = line(i);
+          let sum = 0;
+          for (const f of frames2) for (let k = 0; k < size2; k++) {
+            const p = at3(k) * 4;
+            sum += Math.abs(f[p] - seen2[0]) + Math.abs(f[p + 1] - seen2[1]) + Math.abs(f[p + 2] - seen2[2]);
+          }
+          return sum / (size2 * frames2.length * 3);
+        };
+        if (n2 > start2) {
+          for (let extra = 0; extra < 4 && n2 + 6 < count2; extra++) {
+            const inside = far(n2 + 5);
+            if (inside < 12 || far(n2) > inside * 0.6) break;
+            n2++;
+          }
+          return n2;
+        }
       }
       return 0;
     };
@@ -45281,8 +45318,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         addEventListener("pointerup", stop2);
         addEventListener("pointercancel", stop2);
       }, pause2 = function() {
+        const was = playing2;
         player2?.stop();
         playing2 = false;
+        if (was && !document.hidden) player2?.prepare(history.now, pos);
         play.innerHTML = svg("play");
         window.Visor.awake("editor", false);
       }, toggle = function() {
@@ -45461,8 +45500,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         const c = current(), source = sourceOf(c), bounds = boundsFor(c);
         const at2 = here().i === clips().indexOf(c) ? bounds[here().frame] : c.in;
         const sink = new CanvasSink(source.video, { height: Math.min(960, source.height) });
-        const oriented = async (t) => {
-          const shot = await sink.getCanvas(source.zero + t);
+        const oriented = async (t, from = sink) => {
+          const shot = await from.getCanvas(source.zero + t);
           if (!shot) return null;
           const [w2, h_2] = turned(source, c), k = shot.canvas.height / source.height;
           const frame2 = h("canvas", { width: Math.round(w2 * k), height: Math.round(h_2 * k) }), g = frame2.getContext("2d", { willReadFrequently: true });
@@ -45476,10 +45515,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         if (!frame || ending.signal.aborted) return;
         const [w, h_] = turned(source, c);
         const detect = async () => {
-          const frames2 = [];
+          const frames2 = [], exact = new CanvasSink(source.video);
           let size2;
           for (let n2 = 0; n2 < 7; n2++) {
-            const f = await oriented(c.in + (c.out - c.in) * (n2 + 0.5) / 7);
+            const f = await oriented(c.in + (c.out - c.in) * (n2 + 0.5) / 7, exact);
             if (f) {
               size2 = [f.width, f.height];
               frames2.push(f.getContext("2d").getImageData(0, 0, ...size2).data);

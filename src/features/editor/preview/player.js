@@ -14,7 +14,22 @@ export function createPlayer(canvas, sources) {
   const sinkOf = (map, source, make) => map.get(source) || map.set(source, make()).get(source);
   const pictures = s => sinkOf(video, s, () => new CanvasSink(s.video, small(s)));
   const sounds = s => sinkOf(audio, s, () => new AudioBufferSink(s.audio));
-  let session = 0, ctx, nodes = new Set();
+  let session = 0, ctx, nodes = new Set(), ready = null;
+  const keyOf = r => [r.input, r.in, r.out].join('|');
+  const rest = (clips, from) => runs(clips).filter(r => r.at + lengthOf(r) > from + 1e-3).map(r => {
+    const skip = Math.max(0, from - r.at);
+    return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
+  });
+  const start = r => {
+    const source = sources.get(r.input), it = pictures(source).canvases(source.zero + r.in, source.zero + r.out);
+    return { it, source, first: it.next(), key: keyOf(r) };
+  };
+  const drop = () => { ready?.it.return(); ready = null; };
+  function prepare({ clips }, from) {
+    drop();
+    const [r] = rest(clips, from);
+    if (r) { ready = start(r); ready.first.catch(() => {}); }
+  }
 
   function draw(image, { clips, format }, c) {
     const [w, h] = limitSize(outputSize(clips, x => sources.get(x.input), format), PREVIEW);
@@ -31,6 +46,7 @@ export function createPlayer(canvas, sources) {
   /* t es un instante del archivo del segmento i */
   function seek(t, project, i) {
     const clip = project.clips[i], source = sources.get(clip.input);
+    drop();
     scrub.seek(source, source.zero + t, { project, clip });
   }
   function stop() { session++; for (const n of nodes) n.stop(); nodes.clear(); }
@@ -39,18 +55,13 @@ export function createPlayer(canvas, sources) {
     stop(); scrub.stop();
     const me = session, { clips } = state, total = startOf(clips, clips.length);
     ctx ||= new AudioContext(); await ctx.resume();
-    const list = runs(clips).filter(r => r.at + lengthOf(r) > from + 1e-3).map(r => {
-      const skip = Math.max(0, from - r.at);
-      return { ...r, in: r.in + skip * r.speed, at: r.at + skip };
-    });
-    const open = r => {
-      const source = sources.get(r.input), it = pictures(source).canvases(source.zero + r.in, source.zero + r.out);
-      return { it, source, first: it.next() };
-    };
-    let now = open(list[0]);
+    const list = rest(clips, from), open = start;
+    const prepared = ready?.key === keyOf(list[0]) ? ready : null;
+    if (prepared) ready = null; else drop();
+    let now = prepared || open(list[0]);
     await now.first;
     if (me !== session) return now.it.return();
-    const base = ctx.currentTime + 0.1 - from, clock = () => ctx.currentTime - base;
+    const base = ctx.currentTime + 0.03 - from, clock = () => ctx.currentTime - base;
     const listen = async () => {
       for (const r of list) {
         const source = sources.get(r.input);
@@ -84,5 +95,5 @@ export function createPlayer(canvas, sources) {
     while (me === session && clock() < total) await nextPaint();
     if (me === session) { onTime(total); onEnd(); }
   }
-  return { seek, play, stop, busy: scrub.busy, close() { stop(); scrub.stop(); ctx?.close(); } };
+  return { seek, play, stop, prepare, busy: scrub.busy, close() { stop(); drop(); scrub.stop(); ctx?.close(); } };
 }

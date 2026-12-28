@@ -176,8 +176,8 @@ async function run(files, montage) {
     const at = here().i === clips().indexOf(c) ? bounds[here().frame] : c.in;
     const sink = new CanvasSink(source.video, { height: Math.min(960, source.height) });
     /* el cuadro en t, ya girado y volteado como se verá */
-    const oriented = async t => {
-      const shot = await sink.getCanvas(source.zero + t);
+    const oriented = async (t, from = sink) => {
+      const shot = await from.getCanvas(source.zero + t);
       if (!shot) return null;
       const [w, h_] = turned(source, c), k = shot.canvas.height / source.height;
       const frame = h('canvas', { width: Math.round(w * k), height: Math.round(h_ * k) }), g = frame.getContext('2d', { willReadFrequently: true });
@@ -190,10 +190,10 @@ async function run(files, montage) {
     const [w, h_] = turned(source, c);
     /* varios momentos del segmento, para no tomar por borde una escena oscura */
     const detect = async () => {
-      const frames = [];
+      const frames = [], exact = new CanvasSink(source.video);
       let size;
       for (let n = 0; n < 7; n++) {
-        const f = await oriented(c.in + (c.out - c.in) * (n + .5) / 7);
+        const f = await oriented(c.in + (c.out - c.in) * (n + .5) / 7, exact);
         if (f) { size = [f.width, f.height]; frames.push(f.getContext('2d').getImageData(0, 0, ...size).data); }
       }
       return size && { box: contentBox(frames, ...size), more: contentBox(frames, ...size, { text: true }) };
@@ -277,7 +277,9 @@ async function run(files, montage) {
   strip.addEventListener('pointerdown', () => pause());
 
   function pause() {
-    player?.stop(); playing = false; play.innerHTML = svg('play'); window.Visor.awake('editor', false);
+    const was = playing;
+    player?.stop(); playing = false;
+    if (was && !document.hidden) player?.prepare(history.now, pos); play.innerHTML = svg('play'); window.Visor.awake('editor', false);
   }
   function toggle() {
     if (playing) return pause();

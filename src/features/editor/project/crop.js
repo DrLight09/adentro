@@ -59,7 +59,21 @@ export function contentBox(frames, W, H, { text = false } = {}) {
       const at = line(start), seen = [0, 1, 2].map(c => Array.from({ length: size }, (_, k) => first[at(k) * 4 + c]).sort((a, b) => a - b)[size >> 1]);
       let n = start;
       while (n < count && bar(line(n), size, seen)) n++;
-      if (n > start) return n;
+      /* orla: líneas pegadas a la franja que aún son mezcla de ella con la imagen (máximo 4) */
+      const far = i => {
+        const at = line(i);
+        let sum = 0;
+        for (const f of frames) for (let k = 0; k < size; k++) { const p = at(k) * 4; sum += Math.abs(f[p] - seen[0]) + Math.abs(f[p + 1] - seen[1]) + Math.abs(f[p + 2] - seen[2]); }
+        return sum / (size * frames.length * 3);
+      };
+      if (n > start) {
+        for (let extra = 0; extra < 4 && n + 6 < count; extra++) {
+          const inside = far(n + 5);
+          if (inside < 12 || far(n) > inside * .6) break;
+          n++;
+        }
+        return n;
+      }
     }
     return 0;
   };

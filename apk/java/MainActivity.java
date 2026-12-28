@@ -22,12 +22,12 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
         getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
         getBridge().getWebView().setVerticalScrollBarEnabled(false);
         back = new OnBackPressedCallback(false) {
-            @Override public void handleOnBackPressed() { shell.show("home"); }
+            @Override public void handleOnBackPressed() { shell.show("gallery"); }
         };
         getOnBackPressedDispatcher().addCallback(this, back);
         shell = new NativeShell(this, this);
         String action = getIntent().getAction();
-        shell.show(Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action) ? "web" : "home");
+        shell.show(Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action) ? "web" : "gallery");
     }
 
     @Override
@@ -71,5 +71,5 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
     }
 
     @Override
-    public void nativeShown(String tab) { back.setEnabled(!tab.equals("home") && !tab.equals("web")); }
+    public void nativeShown(String tab) { back.setEnabled(tab.equals("settings")); }
 }

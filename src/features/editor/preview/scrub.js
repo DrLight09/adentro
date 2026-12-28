@@ -58,7 +58,8 @@ export function createScrubber(open, draw, memory = MEMORY) {
           }
           if (covers(value, target.t)) { show(value, target.meta); if (wanted === target) wanted = null; break; }
           /* salto largo: se ve movimiento desde el primer cuadro mientras se llega */
-          if ((shown === null || Math.abs(target.t - shown) > 0.5) && (fresh || performance.now() - drawn > 60)) show(value, target.meta);
+          const moving = performance.now() - used < 150, useful = shown === null || value.timestamp > shown || target.t - value.timestamp < 0.5;
+          if (shown === null || (moving && useful && performance.now() - drawn > 60)) show(value, target.meta);
           fresh = false;
         }
       }
