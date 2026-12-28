@@ -22,7 +22,7 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
         getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
         getBridge().getWebView().setVerticalScrollBarEnabled(false);
         back = new OnBackPressedCallback(false) {
-            @Override public void handleOnBackPressed() { shell.show("gallery"); }
+            @Override public void handleOnBackPressed() { shell.back(); }
         };
         getOnBackPressedDispatcher().addCallback(this, back);
         shell = new NativeShell(this, this);
@@ -56,6 +56,16 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
             + "[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close());"
             + "document.querySelector('.appnav [data-id=\"" + id + "\"]')?.click()})()", r -> ready.run());
     }
+
+    @Override
+    public void js(String code) { getBridge().getWebView().evaluateJavascript(code, null); }
+
+    void projects(org.json.JSONObject data) { runOnUiThread(() -> shell.projects(data)); }
+
+    void settings(org.json.JSONObject data) { runOnUiThread(() -> shell.settings(data)); }
+
+    @Override
+    public void canBack(boolean yes) { back.setEnabled(yes); }
 
     @Override
     public void openInTools(Uri uri, String mime) {

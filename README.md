@@ -86,3 +86,7 @@ Ver [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **Sin ventanas del navegador:** confirmaciones y preguntas usan diálogos propios. La única excepción es el aviso del navegador al cerrar la pestaña con cambios sin guardar (no se puede personalizar); se apaga en Ajustes.
 
 - **Crear archivo:** botón «Crear archivo» (o el enlace de la pantalla inicial) para escribir o pegar el código de un SVG o Markdown; se agrega a la bandeja y se abre en su editor. Pegar con Ctrl+V código SVG copiado también crea el archivo.
+
+## Galería (APK)
+
+Dos pestañas: «Fotos» (todo, por mes) y «Álbumes» (los del teléfono, sin copiar archivos). Duplicados está en Álbumes → Utilidades; Ajustes, en el icono ⚙.

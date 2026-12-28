@@ -18,6 +18,8 @@ import java.util.concurrent.*;
 class NativeShell {
     interface Host {
         void web(String buttonId, Runnable ready);
+        void js(String code);
+        void canBack(boolean yes);
         void openInTools(Uri uri, String mime);
         void insetBottom(int px);
         void nativeShown(String tab);
@@ -25,6 +27,7 @@ class NativeShell {
     private static final int BG = 0xFF110F14, CARD = 0xFF1C1922, INK = 0xFFF4F1EA, MUTED = 0xFFB9B4C4, ACCENT = 0xFFFF6B4A;
     private final Activity a;
     private final Host host;
+    private final Gallery lib;
     private final LinearLayout root, bar;
     private final FrameLayout body;
     private final List<long[]> media = new ArrayList<>();   // {id, es video}
@@ -44,6 +47,12 @@ class NativeShell {
     NativeShell(Activity activity, Host h) {
         a = activity; host = h;
         root = column();
+        lib = new Gallery(a, new Gallery.Host() {
+            public void open(java.util.List<long[]> items, int index) { media.clear(); media.addAll(items); view(index); }
+            public void settings() { show("settings"); }
+            public void duplicates() { show("web"); host.web("folder", () -> {}); }
+            public void canBack(boolean yes) { host.canBack(yes); }
+        });
         body = new FrameLayout(a);
         body.setBackgroundColor(BG);
         body.setClickable(true);
@@ -76,7 +85,7 @@ class NativeShell {
         android.util.TypedValue touch = new android.util.TypedValue();
         a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, touch, true);
         t.setBackgroundResource(touch.resourceId);   // respuesta visible al tocar
-        t.setOnClickListener(v -> { picked.clear(); dirty = true; show(id); });
+        t.setOnClickListener(v -> { lib.reset(); show(id); });
         bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
     }
     private void mark(String id) {
@@ -92,8 +101,15 @@ class NativeShell {
     void show(String id) {
         tab = id;
         mark(id);
-        boolean own = id.equals("gallery");
-        if (own) {
+        if (id.equals("settings")) {
+            body.setVisibility(View.VISIBLE);
+            settings(null);
+            host.js("window.Visor.nativeSettings()");
+        } else if (id.equals("projects")) {
+            body.setVisibility(View.VISIBLE);
+            projects(null);
+            host.js("window.Visor.nativeProjects()");
+        } else if (id.equals("gallery")) {
             // nunca GONE: sin el cuerpo la barra sube arriba del todo
             body.setVisibility(View.VISIBLE);
             body.removeAllViews();
@@ -109,8 +125,151 @@ class NativeShell {
         host.nativeShown(id);
     }
 
+    /* Proyectos: data == null mientras la web lee lo guardado */
+    void projects(org.json.JSONObject data) {
+        if (!tab.equals("projects")) return;
+        body.setVisibility(View.VISIBLE);
+        body.removeAllViews();
+        LinearLayout list = column();
+        list.setPadding(dp(16), dp(12), dp(16), dp(24));
+        list.addView(text("Proyectos", 28, INK));
+        org.json.JSONArray items = data == null ? null : data.optJSONArray("items");
+        if (items == null) list.addView(text("Leyendo…", 14, MUTED));
+        else if (data.has("error")) list.addView(text("No pude leer los proyectos: " + data.optString("error"), 14, ACCENT));
+        else if (items.length() == 0) list.addView(text("Lo que edites o guardes aparecerá aquí.", 14, MUTED));
+        for (int i = 0; items != null && i < items.length(); i++) row(list, items.optJSONObject(i));
+        card(list, "Importar o guardar archivos", "Carpetas, archivos .adentro y la bandeja actual", () -> {
+            host.web("projects", () -> { body.setVisibility(View.INVISIBLE); body.removeAllViews(); });
+        });
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.addView(list);
+        body.addView(scroll);
+    }
+
+    private void row(LinearLayout list, org.json.JSONObject o) {
+        LinearLayout r = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(12), 0, 0);
+        android.widget.ImageView img = new android.widget.ImageView(a);
+        img.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        img.setBackgroundColor(CARD);
+        String thumb = o.optString("thumb");
+        if (thumb.contains(",")) {
+            byte[] b = android.util.Base64.decode(thumb.substring(thumb.indexOf(',') + 1), android.util.Base64.DEFAULT);
+            img.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length));
+        }
+        r.addView(img, new LinearLayout.LayoutParams(dp(64), dp(80)));
+        LinearLayout c = column();
+        c.setPadding(dp(14), 0, dp(8), 0);
+        c.addView(text(o.optString("name"), 17, INK));
+        c.addView(text(o.optString("sub"), 13, MUTED));
+        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView more = text("⋮", 24, MUTED);
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription("Opciones");
+        r.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        r.setOnClickListener(v -> {
+            boolean draft = o.optString("kind").equals("draft");
+            if (!draft) mark("web");
+            act("open", o, "");
+            body.setVisibility(View.INVISIBLE);
+        });
+        more.setOnClickListener(v -> options(o));
+        list.addView(r);
+    }
+
+    private void options(org.json.JSONObject o) {
+        String[] names = o.optString("kind").equals("draft")
+            ? new String[] { "Renombrar", "Borrar", "Duplicar" } : new String[] { "Renombrar", "Borrar" };
+        new android.app.AlertDialog.Builder(a).setTitle(o.optString("name")).setItems(names, (d, w) -> {
+            if (w == 2) act("copy", o, "");
+            else if (w == 1) new android.app.AlertDialog.Builder(a).setMessage("¿Borrar «" + o.optString("name") + "»? No se puede deshacer.")
+                .setPositiveButton("Borrar", (x, y) -> act("delete", o, "")).setNegativeButton("Cancelar", null).show();
+            else {
+                android.widget.EditText in = new android.widget.EditText(a);
+                in.setText(o.optString("name"));
+                new android.app.AlertDialog.Builder(a).setTitle("Renombrar").setView(in)
+                    .setPositiveButton("Guardar", (x, y) -> {
+                        String v = in.getText().toString().trim();
+                        if (!v.isEmpty()) act("rename", o, v);
+                    }).setNegativeButton("Cancelar", null).show();
+            }
+        }).show();
+    }
+
+    private void act(String action, org.json.JSONObject o, String value) {
+        String q = org.json.JSONObject.quote(value);
+        host.js("window.Visor.nativeProjects('" + action + "'," + org.json.JSONObject.quote(o.optString("kind")) + ","
+            + org.json.JSONObject.quote(o.optString("id")) + "," + q + ")");
+    }
+
+    /* Ajustes: data == null mientras la web lee los valores */
+    void settings(org.json.JSONObject data) {
+        if (!tab.equals("settings")) return;
+        body.removeAllViews();
+        LinearLayout list = column();
+        list.setPadding(dp(16), dp(12), dp(16), dp(24));
+        list.addView(text("Ajustes", 28, INK));
+        org.json.JSONArray items = data == null ? null : data.optJSONArray("items");
+        if (items == null) list.addView(text("Leyendo…", 14, MUTED));
+        else if (!data.optString("error").isEmpty()) list.addView(text(data.optString("error"), 14, ACCENT));
+        for (int i = 0; items != null && i < items.length(); i++) setting(list, items.optJSONObject(i));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.addView(list);
+        body.addView(scroll);
+    }
+
+    private void setting(LinearLayout list, org.json.JSONObject o) {
+        String type = o.optString("type"), id = o.optString("id"), title = o.optString("title");
+        if (type.equals("group")) {
+            TextView t = text(title, 14, ACCENT);
+            t.setPadding(0, dp(24), 0, dp(4));
+            list.addView(t);
+            return;
+        }
+        LinearLayout r = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(12), 0, dp(12));
+        r.setMinimumHeight(dp(56));
+        LinearLayout c = column();
+        c.addView(text(title, 17, INK));
+        c.addView(text(o.optString("sub"), 13, MUTED));
+        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+        if (type.equals("switch")) {
+            android.widget.Switch s = new android.widget.Switch(a);
+            s.setChecked(o.optBoolean("on"));
+            s.setOnCheckedChangeListener((v, on) -> set(id, String.valueOf(on)));
+            r.addView(s);
+            r.setOnClickListener(v -> s.toggle());
+        } else if (type.equals("choice")) {
+            org.json.JSONArray options = o.optJSONArray("options");
+            String[] names = new String[options.length()];
+            for (int i = 0; i < names.length; i++) names[i] = options.optString(i);
+            r.setOnClickListener(v -> new android.app.AlertDialog.Builder(a).setTitle(title)
+                .setItems(names, (d, w) -> set(id, names[w])).show());
+        } else if (id.equals("projects")) {
+            r.setOnClickListener(v -> show("projects"));
+        } else if (!id.isEmpty()) {
+            String ask = o.optString("ask");
+            r.setOnClickListener(v -> {
+                if (ask.isEmpty()) set(id, "");
+                else new android.app.AlertDialog.Builder(a).setTitle(title).setMessage(ask)
+                    .setPositiveButton("Borrar", (d, w) -> set(id, "")).setNegativeButton("Cancelar", null).show();
+            });
+        }
+        list.addView(r);
+    }
+
+    private void set(String id, String value) {
+        host.js("window.Visor.nativeSettings(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(value) + ")");
+    }
+
     void refresh() { if (tab.equals("gallery")) show("gallery"); }
-    void resume() { if (waitingPermission || dirty) refresh(); }
+    void resume() {
+        if (waitingPermission) refresh();
+        else if (tab.equals("gallery")) lib.reload();
+    }
+    void back() { if (!tab.equals("gallery") || !lib.back()) show("gallery"); }
     private boolean granted(String p) { return a.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
     private void card(LinearLayout list, String title, String sub, Runnable run) {
@@ -139,24 +298,6 @@ class NativeShell {
             : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, m[0]);
     }
 
-    private void load() {
-        if (!dirty) return;
-        dirty = false;
-        all.clear(); folders.clear();
-        String[] cols = { "_id", "media_type", "_data" };
-        try (Cursor c = a.getContentResolver().query(MediaStore.Files.getContentUri("external"), cols,
-                "media_type IN (1,3)", null, "date_modified DESC")) {
-            while (c != null && c.moveToNext()) {
-                all.add(new long[] { c.getLong(0), c.getInt(1) == 3 ? 1 : 0 });
-                String path = c.getString(2);
-                java.io.File up = path == null ? null : new java.io.File(path).getParentFile();
-                folders.put(c.getLong(0), up == null ? "Otros" : up.getName());
-            }
-        } catch (Exception e) {
-            android.util.Log.e("Adentro", "No pude leer la galería", e);
-        }
-    }
-
     private TextView chip(LinearLayout row, String label, boolean on, Runnable run) {
         TextView t = text(label, 14, on ? BG : INK);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
@@ -170,12 +311,7 @@ class NativeShell {
         return t;
     }
 
-    private void pickFolder() {
-        List<String> names = new ArrayList<>(new TreeSet<>(folders.values()));
-        names.add(0, "Todas las carpetas");
-        new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setItems(names.toArray(new String[0]), (d, i) -> { folder = i == 0 ? null : names.get(i); show("gallery"); }).show();
-    }
+    private void thumb(ImageView img, long[] m) { lib.thumb(img, m); }
 
     private void gallery() {
         boolean full = granted(permissions()[0]) || (Build.VERSION.SDK_INT >= 33 && granted(permissions()[1]));
@@ -183,13 +319,12 @@ class NativeShell {
         waitingPermission = !full && !partial;
         SharedPreferences prefs = a.getSharedPreferences("galeria", 0);
         if (waitingPermission) {
-            boolean asked = prefs.getBoolean("asked", false);
             Runnable ask = () -> a.requestPermissions(permissions(), 71);
-            if (!asked) { prefs.edit().putBoolean("asked", true).apply(); ask.run(); }
+            if (!prefs.getBoolean("asked", false)) { prefs.edit().putBoolean("asked", true).apply(); ask.run(); }
             TextView t = text("Para mostrar tus fotos y videos, Adentro necesita tu permiso. No salen del teléfono.\n\nPermitir acceso", 16, INK);
             t.setGravity(Gravity.CENTER); t.setPadding(dp(32), 0, dp(32), 0);
             t.setOnClickListener(v -> {   // si Android ya no muestra la pregunta, solo quedan sus ajustes
-                if (prefs.getBoolean("asked", false) && !a.shouldShowRequestPermissionRationale(permissions()[0]))
+                if (!a.shouldShowRequestPermissionRationale(permissions()[0]))
                     a.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:" + a.getPackageName())));
                 else ask.run();
@@ -197,132 +332,7 @@ class NativeShell {
             body.addView(t, new FrameLayout.LayoutParams(-1, -1));
             return;
         }
-        load();
-        media.clear();
-        for (long[] m : all)
-            if ((kind < 0 || kind == m[1]) && (folder == null || folder.equals(folders.get(m[0])))) media.add(m);
-        LinearLayout page = column(), chips = new LinearLayout(a);
-        String[] names = { "Todo", "Fotos", "Videos" };
-        for (int i = 0; i < 3; i++) {
-            int k = i - 1;
-            chip(chips, names[i], kind == k, () -> { kind = k; show("gallery"); });
-        }
-        chip(chips, folder == null ? "Carpetas" : folder, folder != null, this::pickFolder);
-        HorizontalScrollView scroll = new HorizontalScrollView(a);
-        scroll.addView(chips);
-        chip(chips, "Duplicados", false, () -> { show("web"); host.web("folder", () -> {}); });
-        chip(chips, "Ajustes", false, () -> show("settings"));
-        page.addView(scroll);
-        if (partial) chip(page, "Acceso parcial: elegir más", false, () -> a.requestPermissions(permissions(), 71));
-        tools = new LinearLayout(a);
-        page.addView(tools);
-        selectionBar();
-        body.addView(page);
-        if (media.isEmpty()) {
-            TextView t = text("No hay nada que mostrar", 16, MUTED);
-            t.setGravity(Gravity.CENTER);
-            page.addView(t, new LinearLayout.LayoutParams(-1, -1));
-            return;
-        }
-        GridView grid = new GridView(a);
-        grid.setNumColumns(3);
-        grid.setHorizontalSpacing(dp(2)); grid.setVerticalSpacing(dp(2));
-        grid.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        int side = a.getResources().getDisplayMetrics().widthPixels / 3;
-        grid.setAdapter(new BaseAdapter() {
-            public int getCount() { return media.size(); }
-            public Object getItem(int i) { return media.get(i); }
-            public long getItemId(int i) { return media.get(i)[0]; }
-            public View getView(int i, View old, ViewGroup parent) {
-                FrameLayout cell = (FrameLayout) old;
-                if (cell == null) {
-                    cell = new FrameLayout(a);
-                    cell.setLayoutParams(new AbsListView.LayoutParams(-1, side));
-                    ImageView img = new ImageView(a);
-                    img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    img.setBackgroundColor(CARD);
-                    cell.addView(img, new FrameLayout.LayoutParams(-1, -1));
-                    TextView play = text("▶", 14, Color.WHITE);
-                    play.setPadding(dp(6), 0, 0, dp(4));
-                    cell.addView(play, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM));
-                }
-                long[] m = media.get(i);
-                cell.getChildAt(1).setVisibility(m[1] == 1 ? View.VISIBLE : View.GONE);
-                ((TextView) cell.getChildAt(1)).setText("▶ " + time(m[0]));
-                if (picked.contains(m[0])) cell.getChildAt(1).setVisibility(View.VISIBLE);
-                if (picked.contains(m[0])) ((TextView) cell.getChildAt(1)).setText("✓ Elegido");
-                cell.setAlpha(picked.contains(m[0]) ? .5f : 1);
-                thumb((ImageView) cell.getChildAt(0), m);
-                return cell;
-            }
-        });
-        grid.setOnItemClickListener((g, v, i, id) -> { if (picked.isEmpty()) view(i); else pick(i, grid); });
-        grid.setOnItemLongClickListener((g, v, i, id) -> { pick(i, grid); return true; });
-        page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
-    }
-
-    private void pick(int i, GridView grid) {
-        long id = media.get(i)[0];
-        if (!picked.remove(id)) picked.add(id);
-        ((BaseAdapter) grid.getAdapter()).notifyDataSetChanged();
-        selectionBar();
-    }
-    private void selectionBar() {
-        tools.removeAllViews();
-        tools.setVisibility(picked.isEmpty() ? View.GONE : View.VISIBLE);
-        if (picked.isEmpty()) return;
-        chip(tools, "Cancelar", false, () -> { picked.clear(); show("gallery"); });
-        chip(tools, "Compartir (" + picked.size() + ")", true, this::sharePicked);
-        if (Build.VERSION.SDK_INT >= 30) chip(tools, "Borrar", false, this::deletePicked);
-    }
-    private java.util.ArrayList<Uri> pickedUris() {
-        java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
-        for (long[] m : all) if (picked.contains(m[0])) out.add(uri(m));
-        return out;
-    }
-    private void sharePicked() {
-        a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
-            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, pickedUris()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir"));
-    }
-    private void deletePicked() {   // Android pide la confirmación
-        try {
-            android.app.PendingIntent ask = (android.app.PendingIntent) MediaStore.class
-                .getMethod("createDeleteRequest", ContentResolver.class, java.util.Collection.class)
-                .invoke(null, a.getContentResolver(), pickedUris());
-            picked.clear();
-            dirty = true;
-            a.startIntentSenderForResult(ask.getIntentSender(), 72, null, 0, 0, 0);
-        } catch (Exception e) { android.util.Log.e("Adentro", "No pude borrar", e); }
-    }
-    private String time(long id) {
-        if (!times.containsKey(id)) {
-            try (Cursor c = a.getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    new String[] { "_id", "duration" }, null, null, null)) {
-                while (c != null && c.moveToNext()) {
-                    long s = c.getLong(1) / 1000;
-                    times.put(c.getLong(0), s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60);
-                }
-            }
-        }
-        String t = times.get(id);
-        return t == null ? "" : t;
-    }
-
-    private void thumb(ImageView img, long[] m) {
-        img.setTag(m[0]);
-        Bitmap hit = cache.get(m[0]);
-        img.setImageBitmap(hit);
-        if (hit != null) return;
-        io.execute(() -> {
-            if (!Long.valueOf(m[0]).equals(img.getTag())) return;   // la casilla ya muestra otra
-            ContentResolver r = a.getContentResolver();
-            Bitmap b = m[1] == 1
-                ? MediaStore.Video.Thumbnails.getThumbnail(r, m[0], MediaStore.Video.Thumbnails.MINI_KIND, null)
-                : MediaStore.Images.Thumbnails.getThumbnail(r, m[0], MediaStore.Images.Thumbnails.MINI_KIND, null);
-            if (b == null) return;
-            cache.put(m[0], b);
-            img.post(() -> { if (Long.valueOf(m[0]).equals(img.getTag())) img.setImageBitmap(b); });
-        });
+        body.addView(lib.view(partial, () -> a.requestPermissions(permissions(), 71)));
     }
 
     /* visor a pantalla completa */

@@ -268,6 +268,18 @@ public class AdentroPlugin extends Plugin {
 
     /* Vuelve a abrir, sin copiarlos, los archivos que siguen iguales y con permiso. */
     @PluginMethod
+    public void projects(PluginCall call) {
+        ((MainActivity) getActivity()).projects(call.getData());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void settings(PluginCall call) {
+        ((MainActivity) getActivity()).settings(call.getData());
+        call.resolve();
+    }
+
+    @PluginMethod
     public void restore(PluginCall call) {
         JSArray files = call.getArray("files");
         new Thread(() -> {

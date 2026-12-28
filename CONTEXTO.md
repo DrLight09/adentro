@@ -1,5 +1,19 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: galería nueva (27 dic, lo más nuevo). Java sin compilar ni probar
+- `apk/java/Gallery.java`: pestañas «Fotos» (fotos y videos por mes) y «Álbumes» (Cámara = DCIM/Camera, Videos, Favoritos, y un álbum por carpeta del teléfono; Utilidades → Duplicados). Ajustes es el icono ⚙.
+- Lectura en segundo plano, listas que reciclan filas, miniaturas (lo visible primero). Selección larga: compartir y borrar. Sin chips Todo/Fotos/Videos/Carpetas.
+- `NativeShell` conserva permisos y visor. «Atrás»: selección → álbum → galería.
+- Falta: deslizar entre pestañas, pellizcar para cambiar columnas, buscar, crear o mover álbumes.
+
+## LEER PRIMERO: borradores del editor (27 dic, lo más nuevo). Sin compilar ni probar en navegador o teléfono
+- `project/drafts.js` (IndexedDB `adentro-borradores`): varios borradores con montaje, historial, posición y miniatura. Videos: ubicación en el APK; sin ella, copia hasta 100 MB.
+- `ui/drafts-list.js`: «Videos en edición» dentro de Proyectos (seguir, renombrar, duplicar, borrar). La pantalla sigue siendo web.
+- Abrir un video suelto retoma su borrador más reciente. Lo de localStorage se migra al abrirlo.
+- Proyectos ya tiene pantalla nativa (`NativeShell.projects`, datos por `nativeProjects` en `ui/drafts-list.js`). Importar y guardar la bandeja siguen en el diálogo web. Java sin compilar.
+- Ajustes ya tiene pantalla nativa (`NativeShell.settings`, datos por `Visor.nativeSettings` en `core/15-ajustes.js`). El tema no cambia las pantallas nativas (siempre oscuras). Java sin compilar.
+- Falta: Herramientas y PDF nativos, por partes.
+
 ## LEER PRIMERO: vista previa, reanudar y bordes (27 dic). Sin probar en el teléfono
 - `scrub.js` dibuja mientras el dedo se mueve; `player.prepare` al pausar; bordes medidos a resolución original y sin orla.
 - Pruebas: `node --test tests/preview.test.mjs tests/level.test.mjs` (no entran en `npm test`).

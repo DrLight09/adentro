@@ -1,3 +1,5 @@
+import * as D from '../project/drafts.js';
+import { draftsSection, nativeProjects } from './drafts-list.js';
 import { diagnose } from '../media/diagnose.js';
 /* Pantalla de cortes al estilo InShot: cursor fijo y la tira se desliza. Vista previa en lienzo; los segmentos pueden venir de varios videos. */
 import { h, mount } from '../../../shared/dom.js';
@@ -31,11 +33,11 @@ const pickVideos = () => new Promise(ok => {
 });
 
 /* montage: segmentos { which, in, out } ya decididos sobre `files` (la unión del comparador) */
-async function run(files, montage) {
-  const first = files[0];
+async function run(files, montage, draft, closed) {
+  const first = files[0] || { ...draft.sources[0], lastModified: draft.sources[0].mtime };
   const video = h('canvas', { class: 'ed-view' });
   const sources = new Map(), ending = new AbortController();
-  let player, playing = false;
+  let player, playing = false, flush = () => {};
   const time = h('span', { class: 'ed-time' }, 'Leyendo…');
   const track = h('div', { class: 'ed-track' }), strip = h('div', { class: 'ed-strip' }, track);
   const result = h('div', { class: 'ed-result' });
@@ -51,7 +53,7 @@ async function run(files, montage) {
   const open = () => {
     dialog.showModal();
     close = window.Visor.router.openLayer(() => {
-      ending.abort(); player?.close(); sources.forEach(s => s.close());
+      Promise.resolve(flush()).then(closed); ending.abort(); player?.close(); sources.forEach(s => s.close());
       window.Visor.awake('editor', false); dialog.close(); dialog.remove();
     });
   };
@@ -84,7 +86,9 @@ async function run(files, montage) {
   /* lo guardado puede usar otros videos: se buscan entre lo elegido y «Mis archivos» y, si faltan, se piden */
   const key = `ed1|${first.name}|${first.size}|${first.lastModified}` + (montage ? '|unido' : '');
   let saved;
-  try { if (!montage) saved = P.load(JSON.parse(localStorage.getItem(key)), first); } catch {}
+  /* un solo video ya trabajado retoma su borrador más reciente */
+  if (!draft && !montage && files.length === 1) draft = (await D.list().catch(() => [])).find(d => P.findFile(d.sources[0], files));
+  try { if (!montage) saved = P.load(draft ? { v: 2, ...draft } : JSON.parse(localStorage.getItem(key)), first); } catch {}
   let available = [...files, ...window.Visor.workspace.entries.map(e => e.file)];
   while (saved) {
     const missing = [];
@@ -109,7 +113,7 @@ async function run(files, montage) {
   /* lo elegido que el montaje no traía se añade al final */
   let list = saved?.clips || [];
   const failed = [];
-  for (const file of saved && files.length === 1 ? [] : files) {
+  for (const file of saved && (draft || files.length === 1) ? [] : files) {
     if (ending.signal.aborted) return;
     const source = await addSource(file);
     if (!source) failed.push(file.name);
@@ -140,6 +144,8 @@ async function run(files, montage) {
   player = createPlayer(video, sources);
 
   let history = H.start({ format: saved?.format || P.FORMAT, clips: list });
+  const fits = st => st.clips.every(c => c.out <= sources.get(c.input)?.end + 0.001);
+  if (saved && draft) history = { ...history, past: draft.past.filter(fits), future: draft.future.filter(fits) };
   let pos = 0, selected = null, pps = 26, undo, redo, scrolled = 0, dragging = false, held = false;
   const sourceOf = c => sources.get(c.input), boundsFor = c => sourceOf(c).bounds;
   let strips = Promise.resolve();
@@ -214,10 +220,30 @@ async function run(files, montage) {
       return block;
     });
   }
-  const keep = () => {
-    const refs = [...sources.values()].map(s => P.refOf(s.id, s.file));
-    try { localStorage.setItem(key, JSON.stringify(P.save(history.now, refs))); } catch {}
+  /* borrador: se escribe poco después de cada cambio o movimiento, y al salir */
+  const id = draft?.id || crypto.randomUUID(), born = draft?.created || Date.now();
+  let timer, writing = Promise.resolve();
+  const write = () => {
+    clearTimeout(timer);
+    const { past, now, future } = history, length = total(), at = pos;
+    const used = new Set([...past, now, ...future].flatMap(st => st.clips.map(c => c.input)));
+    const open = [...sources.values()].filter(s => used.has(s.id));
+    let thumb;
+    if (video.width) {
+      const small = h('canvas', { width: 144, height: Math.round(144 * video.height / video.width) });
+      small.getContext('2d').drawImage(video, 0, 0, small.width, small.height);
+      thumb = small.toDataURL('image/jpeg', .7);
+    }
+    writing = writing.then(async () => {
+      const refs = [];
+      for (const s of open) refs.push(await D.remember(P.refOf(s.id, s.file), s.file));
+      const name = (await D.list()).find(d => d.id === id)?.name || first.name.replace(/\.[^.]+$/, '');
+      await D.put({ id, name, created: born, updated: Date.now(), sources: refs, format: now.format, clips: now.clips, past, future, pos: at, length, thumb });
+      localStorage.removeItem(key);
+    }).catch(e => { console.error(e); result.textContent = 'No se pudo guardar el borrador.'; });
+    return writing;
   };
+  const keep = () => { clearTimeout(timer); timer = setTimeout(write, 400); };
   /* focus: segmento que el cursor debe seguir; sin él, el cursor no cambia de instante */
   function apply(next, focus) {
     pause();
@@ -228,7 +254,7 @@ async function run(files, montage) {
     const j = clips().findIndex(c => c.id === focus);
     if (j >= 0) pos = startOf(clips(), j) + Math.min(offset, lengthOf(clips()[j]) - 1e-3);
     if (!clips().some(c => c.id === selected)) selected = null;
-    draw(); go(pos);
+    draw(); go(pos); keep();
   }
   const commit = (list, focus) => apply(H.commit(history, list === clips() ? history.now : { ...history.now, clips: list }), focus);
   /* arrastrar un borde del bloque elegido; se confirma al soltar */
@@ -272,14 +298,14 @@ async function run(files, montage) {
   strip.addEventListener('scroll', () => {
     tape.view();
     if (dragging || playing || Math.abs(strip.scrollLeft - scrolled) < 1) return;
-    scrolled = strip.scrollLeft; pos = Math.min(total(), scrolled / pps); show();
+    scrolled = strip.scrollLeft; pos = Math.min(total(), scrolled / pps); show(); keep();
   });
   strip.addEventListener('pointerdown', () => pause());
 
   function pause() {
     const was = playing;
     player?.stop(); playing = false;
-    if (was && !document.hidden) player?.prepare(history.now, pos); play.innerHTML = svg('play'); window.Visor.awake('editor', false);
+    if (was && !document.hidden) player?.prepare(history.now, pos); play.innerHTML = svg('play'); if (was) keep(); window.Visor.awake('editor', false);
   }
   function toggle() {
     if (playing) return pause();
@@ -288,7 +314,7 @@ async function run(files, montage) {
     player.play(history.now, pos, t => { pos = t; place(); show(false); }, pause).catch(e => { console.error(e); pause(); });
   }
   const play = iconButton('play', toggle, 'Reproducir o pausar');
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, { signal: ending.signal });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); write(); } }, { signal: ending.signal });
 
   const frameStep = n => {
     pause();
@@ -417,7 +443,7 @@ async function run(files, montage) {
   plus.className = 'ed-add';
   undo = iconButton('undo', () => { apply(H.undo(history)); menu(shown); }, 'Deshacer');
   redo = iconButton('redo', () => { apply(H.redo(history)); menu(shown); }, 'Rehacer');
-  undo.disabled = redo.disabled = true;
+  undo.disabled = !history.past.length; redo.disabled = !history.future.length;
   time.before(
     h('div', { class: 'ed-bar' },
       undo, redo,
@@ -425,14 +451,14 @@ async function run(files, montage) {
       iconButton('zoomout', () => zoom(0.5), 'Alejar la tira'), iconButton('zoomin', () => zoom(2), 'Acercar la tira')),
     nav,
     h('div', { class: 'ed-line' }, strip, plus));
-  draw(); go(0);
+  draw(); go(draft?.pos || 0); flush = write; keep();
 
   /* de una en una, para no abrir varios decodificadores a la vez */
   function loadStrip(source) {
     strips = strips.then(() => loadThumbs(source, () => !ending.signal.aborted,
       () => tape.view(), () => playing || player.busy())).catch(e => console.error(e));
   }
-    new Set(clips().map(sourceOf)).forEach(loadStrip);
+    sources.forEach(loadStrip);
   } catch (e) {
     console.error('[editor]', e);
     dialog.classList.remove('loading');
@@ -441,6 +467,9 @@ async function run(files, montage) {
 }
 
 export const openMontage = (files, montage) => run(files, montage);
+const resume = async (d, closed) => run(await D.filesOf(d), null, d, closed);
+window.Visor.drafts = { section: () => draftsSection(resume) };
+window.Visor.nativeProjects = (...args) => nativeProjects(resume, ...args);
 window.Visor.actions.register({
   id: 'video-cortar', order: 24, auto: false,
   label: 'Editar video', desc: 'Cortar, unir, girar, cambiar velocidad y formato.',

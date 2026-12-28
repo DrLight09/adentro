@@ -1410,6 +1410,11 @@ html.apk body.has-files:not(.mode-host){padding-bottom:0}
 .ed-block{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
 .ed-report{width:100%;box-sizing:border-box;font-size:.75rem!important;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.ed-drafts article { display: flex; gap: .75rem; padding: .6rem 0; }
+.ed-drafts article > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.ed-drafts input, .ed-drafts small { width: 100%; }
+.ed-thumb { width: 72px; height: 96px; flex: none; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #0004; }
+.ed-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -8922,6 +8927,44 @@ window.Visor = (() => {
     dlg.addEventListener('close', () => close());
     document.body.append(dlg); dlg.showModal();
   }
+  /* En el APK la pantalla es nativa: aquí solo están los datos y lo que hace cada control. */
+  Visor.nativeSettings = async (action, value) => {
+    const V = window.Visor, plugin = window.Capacitor.Plugins.Adentro, saver = window.AdentroSave;
+    const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+    const sum = l => size(l.reduce((t, r) => t + (r.bytes || 0), 0));
+    const dropAutos = async () => { for (const r of (await V.projects.list()).filter(r => r.auto)) await V.projects.remove(r.id); };
+    let error = '';
+    try {
+      if (!action) { V.router.closeFrom(5); [...document.querySelectorAll('dialog[open]')].reverse().forEach(d => d.close()); }
+      else if (action === 'theme') window.Tema.set(value);
+      else if (['autoOpen', 'hideTray', 'zipDate'].includes(action)) prefs.set(action, value === 'true');
+      else if (action === 'autoDraft') { prefs.set('autoDraft', value === 'true'); if (value !== 'true') await dropAutos(); }
+      else if (action === 'folder') await saver.choose();
+      else if (action === 'documents') saver.reset();
+      else if (action === 'copies') await dropAutos();
+      else if (action === 'analysis') await V.analysis.clear();
+    } catch (e) { error = e.message || String(e); }
+    try {
+      const all = await V.projects.list(), stats = await V.analysis.stats(), used = await navigator.storage?.estimate?.();
+      const head = title => ({ type: 'group', title });
+      const toggle = (id, title, sub, on) => ({ type: 'switch', id, title, sub, on: !!on });
+      const button = (id, title, sub, ask = '') => ({ type: 'button', id, title, sub, ask });
+      await plugin.settings({ error, items: [
+        head('Apariencia'), { type: 'choice', id: 'theme', title: 'Tema', sub: window.Tema.get(), options: ['oscuro', 'claro', 'sistema'] },
+        head('Al usar la app'),
+        toggle('autoOpen', 'Abrir al añadir', 'Ejecuta la primera acción al subir un archivo.', P.autoOpen),
+        toggle('hideTray', 'Ocultar la lista al editar', 'Deja más espacio para el contenido.', P.hideTray),
+        toggle('zipDate', 'Conservar la fecha original', 'Entrega el archivo dentro de un .zip.', P.zipDate),
+        ...(saver ? [head('Guardado'), button('folder', 'Carpeta de guardado', saver.where()), button('documents', 'Usar Documentos', 'Volver a la carpeta inicial')] : []),
+        head('Almacenamiento'),
+        button('', 'Espacio usado por la app', used ? size(used.usage || 0) : 'No disponible'),
+        button('projects', 'Proyectos', `${all.filter(r => !r.auto).length} guardados, ${sum(all.filter(r => !r.auto))}`),
+        toggle('autoDraft', 'Copia automática', 'Permite recuperar el trabajo y sus análisis.', P.autoDraft !== false),
+        button('copies', 'Borrar copias automáticas', sum(all.filter(r => r.auto)), 'El trabajo sin guardar ya no se podrá recuperar.'),
+        button('analysis', 'Limpiar análisis guardados', `${stats.count} archivos, ${size(stats.bytes)}`, 'Se volverán a calcular cuando hagan falta.'),
+      ] });
+    } catch (e) { await plugin.settings({ items: [], error: e.message || String(e) }); }
+  };
   apply();
 })();
 </script>
@@ -9364,6 +9407,7 @@ window.Visor = (() => {
       t('div', { class: 'cfg-row' }, draft, t('label', { htmlFor: 'pj-draft' }, t('b', { text: 'Copia automática de seguridad' }), t('small', { text: 'Guarda sola, en ' + window.Visor.here + ', lo que tienes abierto (con tus ediciones y la referencia) por si el PC se reinicia o se cierra la pestaña. Al volver a abrir la app te ofrece recuperarlo.' }))),
       t('div', { class: 'cfg-row' }, auto, t('label', { htmlFor: 'pj-auto' }, t('b', { text: 'Guardado automático de este proyecto' }), t('small', { text: 'Mientras lo tengas activo, los cambios se guardan solos cada pocos segundos y al cerrar la pestaña.' }))));
     dlg.append(t('div', { class: 'pj-head' }, t('h2', { text: 'Proyectos' }), t('p', { class: 'md-info', text: 'Todo se guarda solo en ' + window.Visor.here + '; no se sube nada. Tú decides qué guardar y puedes borrarlo cuando quieras.' })),
+      V.drafts ? V.drafts.section() : '',
       t('section', { class: 'pj-sec' }, t('div', { class: 'pj-sech' }, t('h3', { text: 'Mis proyectos', class: 'pj-h' }), t('div', { class: 'pj-tools' },
         t('button', { type: 'button', class: 'btn sm', text: 'Subir carpeta…', title: 'Cada carpeta se guarda como un proyecto (también puedes arrastrar una o varias carpetas a la página)', onclick: () => { dlg.close(); pickFolder(); } }),
         t('button', { type: 'button', class: 'btn sm', text: 'Importar…', title: 'Abrir un archivo .adentro', onclick: () => imp.click() }), imp)), listBox),
@@ -9382,7 +9426,7 @@ window.Visor = (() => {
       dlg.querySelector('.pj-list').before(box);
     });
   }
-  V.projects = { save: saveProject, list: dbAll, open: openProject, openDialog, remove: dbDel, removeItems: async (id, names) => { const rec = (await dbAll()).find(r => r.id === id); if (!rec) return; rec.items = rec.items.filter(i => !names.includes(i.name)); rec.bytes = rec.items.reduce((a, i) => a + i.blob.size, 0); rec.updated = Date.now(); await dbPut(rec); }, activeId: () => active.id, clearActive: () => { active.id = ''; } };
+  V.projects = { rename: (r, name) => dbPut({ ...r, name }), save: saveProject, list: dbAll, open: openProject, openDialog, remove: dbDel, removeItems: async (id, names) => { const rec = (await dbAll()).find(r => r.id === id); if (!rec) return; rec.items = rec.items.filter(i => !names.includes(i.name)); rec.bytes = rec.items.reduce((a, i) => a + i.blob.size, 0); rec.updated = Date.now(); await dbPut(rec); }, activeId: () => active.id, clearActive: () => { active.id = ''; } };
 })();
 </script>
 <script>/* Otras formas de entrada y atajos: pegar (Ctrl+V), abrir desde el sistema (app instalada) y la lista de atajos (tecla «?»).
@@ -9562,6 +9606,167 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 })();
 </script>
 <script>(() => {
+  // src/features/editor/project/drafts.js
+  var LIMIT = 100 * 1024 * 1024;
+  var db;
+  var open = () => db ||= new Promise((ok, no) => {
+    const r = indexedDB.open("adentro-borradores", 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore("d", { keyPath: "id" });
+      r.result.createObjectStore("f");
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => {
+      db = null;
+      no(r.error);
+    };
+  });
+  var tx = async (store2, mode, fn) => {
+    const t = (await open()).transaction(store2, mode), r = fn(t.objectStore(store2));
+    return new Promise((ok, no) => {
+      t.oncomplete = () => ok(r.result);
+      t.onabort = () => no(t.error);
+    });
+  };
+  var fileKey = (r) => `${r.name}|${r.size}|${r.mtime}`;
+  var list = async () => (await tx("d", "readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
+  var put = (d) => tx("d", "readwrite", (s) => s.put(d));
+  async function remember(ref, file) {
+    const at2 = window.Visor.phone?.ref(file);
+    if (at2) return { ...ref, native: { ...at2, name: file.name, size: file.size } };
+    if (file.size <= LIMIT && !await tx("f", "readonly", (s) => s.count(fileKey(ref))))
+      await tx("f", "readwrite", (s) => s.put(file, fileKey(ref)));
+    return ref;
+  }
+  async function filesOf(draft) {
+    const far = draft.sources.filter((r) => r.native);
+    const got = far.length && window.Visor.phone ? await window.Visor.phone.restore(far.map((r) => r.native)).catch(() => /* @__PURE__ */ new Map()) : /* @__PURE__ */ new Map();
+    const files = await Promise.all(draft.sources.map(async (r) => got.get(r.native?.uri) || tx("f", "readonly", (s) => s.get(fileKey(r)))));
+    return files.filter(Boolean);
+  }
+  async function remove(id) {
+    await tx("d", "readwrite", (s) => s.delete(id));
+    const used = new Set((await list()).flatMap((d) => d.sources.map(fileKey)));
+    for (const k of await tx("f", "readonly", (s) => s.getAllKeys())) if (!used.has(k)) await tx("f", "readwrite", (s) => s.delete(k));
+  }
+
+  // src/shared/dom.js
+  function h(tag, attrs = {}, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else if (k in node && !k.startsWith("aria")) node[k] = v;
+      else node.setAttribute(k, v);
+    }
+    node.append(...clean(kids));
+    return node;
+  }
+  var clean = (kids) => kids.flat(Infinity).filter((c) => c != null && c !== false && c !== "");
+  function mount(node, ...kids) {
+    node.replaceChildren(...clean(kids));
+    return node;
+  }
+  var PATHS = {
+    back: "M15 18l-6-6 6-6",
+    next: "M9 18l6-6-6-6",
+    plus: "M12 5v14M5 12h14",
+    check: "M5 12l5 5 9-10",
+    filter: "M3 5h18l-7 8v6l-4-2v-4z",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+    pause: "M8 5v14M16 5v14",
+    volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
+    muted: "M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6",
+    expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+    info: "M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+    play: "M8 5l11 7-11 7z",
+    close: "M6 6l12 12M18 6L6 18"
+  };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg2 = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg2.setAttribute(k, v);
+    path2.setAttribute("d", PATHS[name]);
+    svg2.append(path2);
+    return svg2;
+  }
+
+  // src/features/editor/ui/drafts-list.js
+  function draftsSection(resume2) {
+    const box2 = h("section", { class: "ed-drafts" });
+    const button = (text, fn) => h("button", { type: "button", class: "btn sm", onclick: fn }, text);
+    async function fill() {
+      const all = await list();
+      mount(
+        box2,
+        h("h3", {}, "Videos en edición"),
+        all.length ? null : h("p", {}, "Lo que edites aparecerá aquí para seguir donde lo dejaste."),
+        ...all.map((d) => h(
+          "article",
+          {},
+          h(
+            "button",
+            { type: "button", class: "ed-thumb", "aria-label": "Abrir " + d.name, onclick: () => resume2(d, fill) },
+            d.thumb ? h("img", { src: d.thumb, alt: "" }) : null
+          ),
+          h(
+            "div",
+            {},
+            h("input", { value: d.name, "aria-label": "Nombre", onchange: (e) => put(Object.assign(d, { name: e.target.value.trim() || d.name })) }),
+            h("small", {}, `${Math.round(d.length)} s · ${new Date(d.updated).toLocaleString("es")}`),
+            button("Seguir", () => resume2(d, fill)),
+            button("Duplicar", async () => {
+              await put({ ...d, id: crypto.randomUUID(), name: d.name + " (copia)", updated: Date.now() });
+              fill();
+            }),
+            button("Borrar", async () => {
+              if (await window.Visor.ui.confirm(`¿Borrar el borrador «${d.name}»? El video original no se toca.`)) {
+                await remove(d.id);
+                fill();
+              }
+            })
+          )
+        ))
+      );
+    }
+    fill().catch((e) => mount(box2, "No pude leer los borradores: " + e.message));
+    return box2;
+  }
+  async function nativeProjects(resume2, action, kind, id, value) {
+    const V4 = window.Visor, plugin = window.Capacitor.Plugins.Adentro;
+    const send = async () => {
+      const drafts = await list(), saved = (await V4.projects.list()).filter((r) => !r.auto).sort((a, b) => b.updated - a.updated);
+      const when = (t) => new Date(t).toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
+      await plugin.projects({ items: [
+        ...drafts.map((d) => ({ kind: "draft", id: d.id, name: d.name, thumb: d.thumb || "", sub: `Video · ${Math.round(d.length)} s · ${when(d.updated)}` })),
+        ...saved.map((r) => ({ kind: "saved", id: r.id, name: r.name, thumb: "", sub: `${r.items.length} archivos · ${when(r.updated)}` }))
+      ] });
+    };
+    try {
+      if (!action) {
+        V4.router.closeFrom(5);
+        [...document.querySelectorAll("dialog[open]")].reverse().forEach((d) => d.close());
+        return await send();
+      }
+      const list2 = kind === "draft" ? await list() : await V4.projects.list(), it = list2.find((x) => x.id === id);
+      if (!it) return await send();
+      if (action === "open") {
+        if (kind === "draft") return await resume2(it, send);
+        return await V4.projects.open(it, "replace");
+      }
+      if (action === "delete") await (kind === "draft" ? remove(id) : V4.projects.remove(id));
+      if (action === "rename") await (kind === "draft" ? put({ ...it, name: value }) : V4.projects.rename(it, value));
+      if (action === "copy") await put({ ...it, id: crypto.randomUUID(), name: it.name + " (copia)", updated: Date.now() });
+      await send();
+    } catch (e) {
+      console.error(e);
+      await plugin.projects({ items: [], error: e.message || String(e) });
+    }
+  }
+
   // node_modules/mediabunny/dist/modules/src/misc.js
   function assert(x) {
     if (!x) {
@@ -12595,43 +12800,43 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         removedNalUnits.add(loc.offset);
         continue;
       }
-      let remove2 = false;
+      let remove3 = false;
       if (type === 35) {
         if (orderState > HevcNaluOrderState.audAllowed) {
-          remove2 = true;
+          remove3 = true;
         } else {
           orderState = HevcNaluOrderState.beforeFirstVcl;
         }
       } else if (type <= 31) {
         if (orderState > HevcNaluOrderState.afterFirstVcl) {
-          remove2 = true;
+          remove3 = true;
         } else {
           orderState = HevcNaluOrderState.afterFirstVcl;
         }
       } else if (type === 36) {
         if (orderState !== HevcNaluOrderState.afterFirstVcl) {
-          remove2 = true;
+          remove3 = true;
         } else {
           orderState = HevcNaluOrderState.eoBitstreamAllowed;
         }
       } else if (type === 37) {
         if (orderState < HevcNaluOrderState.afterFirstVcl) {
-          remove2 = true;
+          remove3 = true;
         } else {
           orderState = HevcNaluOrderState.noMoreDataAllowed;
         }
       } else if (type === 32 || type === 33 || type === 34 || type === 39 || type >= 41 && type <= 44 || type >= 48 && type <= 55) {
         if (orderState > HevcNaluOrderState.beforeFirstVcl) {
-          remove2 = true;
+          remove3 = true;
         } else {
           orderState = HevcNaluOrderState.beforeFirstVcl;
         }
       } else if (type === 38 || type === 40 || type >= 45 && type <= 47 || type >= 56 && type <= 63) {
         if (orderState < HevcNaluOrderState.afterFirstVcl) {
-          remove2 = true;
+          remove3 = true;
         }
       }
-      if (remove2) {
+      if (remove3) {
         removedNalUnits.add(loc.offset);
       }
     }
@@ -43697,50 +43902,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return lines.join("\n");
   }
 
-  // src/shared/dom.js
-  function h(tag, attrs = {}, ...kids) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v == null || v === false) continue;
-      if (k === "class") node.className = v;
-      else if (k === "text") node.textContent = v;
-      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-      else if (k in node && !k.startsWith("aria")) node[k] = v;
-      else node.setAttribute(k, v);
-    }
-    node.append(...clean(kids));
-    return node;
-  }
-  var clean = (kids) => kids.flat(Infinity).filter((c) => c != null && c !== false && c !== "");
-  function mount(node, ...kids) {
-    node.replaceChildren(...clean(kids));
-    return node;
-  }
-  var PATHS = {
-    back: "M15 18l-6-6 6-6",
-    next: "M9 18l6-6-6-6",
-    plus: "M12 5v14M5 12h14",
-    check: "M5 12l5 5 9-10",
-    filter: "M3 5h18l-7 8v6l-4-2v-4z",
-    more: "M5 12h.01M12 12h.01M19 12h.01",
-    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
-    pause: "M8 5v14M16 5v14",
-    volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
-    muted: "M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6",
-    expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
-    info: "M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
-    play: "M8 5l11 7-11 7z",
-    close: "M6 6l12 12M18 6L6 18"
-  };
-  function icon(name) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg2 = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
-    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg2.setAttribute(k, v);
-    path2.setAttribute("d", PATHS[name]);
-    svg2.append(path2);
-    return svg2;
-  }
-
   // src/features/editor/timing/frames.js
   function boundsOf(times2, duration2) {
     const n2 = times2.length, last3 = times2[n2 - 1];
@@ -43776,7 +43937,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
     return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
   }
-  var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
+  var remove2 = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
   function move(clips, id, to) {
     const i = at(clips, id);
     const j = Math.min(clips.length - 1, Math.max(0, to));
@@ -43808,11 +43969,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     if (bounds[f] > src + 1e-6) f--;
     return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
   }
-  var runs = (clips) => clips.reduce((list, c) => {
-    const p = list.at(-1);
+  var runs = (clips) => clips.reduce((list2, c) => {
+    const p = list2.at(-1);
     if (p && p.input === c.input && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
-    else list.push({ input: c.input, in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
-    return list;
+    else list2.push({ input: c.input, in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
+    return list2;
   }, []);
 
   // src/features/editor/project/history.js
@@ -43825,7 +43986,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   var AHEAD = 1.5;
   var MEMORY = 128 << 20;
   var covers = (f, t) => f.timestamp + f.duration > t + 1e-4;
-  function createScrubber(open2, draw2, memory = MEMORY) {
+  function createScrubber(open3, draw2, memory = MEMORY) {
     const cache2 = [], readers = /* @__PURE__ */ new Map();
     let bytes2 = 0, wanted = null, current = null, running3 = false, turn = 0, used = 0;
     const size2 = (f) => f.canvas.width * f.canvas.height * 4;
@@ -43861,7 +44022,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           let fresh2 = false;
           if (!near(job.source, job.t)) {
             release();
-            const reader = readers.get(job.source) || readers.set(job.source, open2(job.source)).get(job.source);
+            const reader = readers.get(job.source) || readers.set(job.source, open3(job.source)).get(job.source);
             const key = await reader.keyBefore(job.t);
             if (me !== turn) return;
             current = { source: job.source, it: reader.frames(key), at: key };
@@ -44018,16 +44179,16 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const me = session, { clips } = state2, total = startOf(clips, clips.length);
       ctx ||= new AudioContext();
       await ctx.resume();
-      const list = rest(clips, from), open2 = start2;
-      const prepared = ready?.key === keyOf2(list[0]) ? ready : null;
+      const list2 = rest(clips, from), open3 = start2;
+      const prepared = ready?.key === keyOf2(list2[0]) ? ready : null;
       if (prepared) ready = null;
       else drop3();
-      let now = prepared || open2(list[0]);
+      let now = prepared || open3(list2[0]);
       await now.first;
       if (me !== session) return now.it.return();
       const base = ctx.currentTime + 0.03 - from, clock = () => ctx.currentTime - base;
       const listen = async () => {
-        for (const r of list) {
+        for (const r of list2) {
           const source = sources.get(r.input);
           if (!source.canHear || r.mute) continue;
           for await (const { buffer, timestamp } of sounds(source).buffers(source.zero + r.in, source.zero + r.out)) {
@@ -44046,8 +44207,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       };
       listen().catch(console.error);
       let shown = 0;
-      for (let k = 0; k < list.length; k++) {
-        const r = list[k], next2 = list[k + 1] && open2(list[k + 1]);
+      for (let k = 0; k < list2.length; k++) {
+        const r = list2[k], next2 = list2[k + 1] && open3(list2[k + 1]);
         for (let s = await now.first; !s.done; s = await now.it.next()) {
           const t = r.at + Math.max(0, s.value.timestamp - now.source.zero - r.in) / r.speed;
           while (me === session && clock() < t) await nextPaint();
@@ -44311,10 +44472,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     clips: [clip],
     format: { ratio: 0, fill: true }
   }));
-  function save(state2, refs) {
-    const used = new Set(state2.clips.map((c) => c.input));
-    return { v: 2, sources: refs.filter((r) => used.has(r.id)), format: state2.format, clips: state2.clips };
-  }
   function load(raw, first2) {
     const old = Array.isArray(raw);
     if (!raw || !(old || raw.v === 2)) return null;
@@ -44733,22 +44890,22 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 
   // src/features/editor/ui/order.js
   function orderScreen(host, { clips, selected, sourceOf, done }) {
-    let list = clips, chosen = selected;
+    let list2 = clips, chosen = selected;
     const grid = h("div", { class: "ed-order-grid" });
     const sheet = h("section", { class: "ed-sheet", "aria-label": "Ordenar bloques" });
     const close = window.Visor.router.openLayer(() => {
       sheet.remove();
-      done(list, chosen);
+      done(list2, chosen);
     });
     const erase = h("button", { type: "button", onclick: () => {
-      const i = list.findIndex((c) => c.id === chosen);
-      list = remove(list, chosen);
-      chosen = list[Math.min(i, list.length - 1)].id;
+      const i = list2.findIndex((c) => c.id === chosen);
+      list2 = remove2(list2, chosen);
+      chosen = list2[Math.min(i, list2.length - 1)].id;
       draw2();
     } }, "Borrar");
     function draw2() {
-      erase.disabled = list.length < 2;
-      mount(grid, list.map((c, i) => {
+      erase.disabled = list2.length < 2;
+      mount(grid, list2.map((c, i) => {
         const { thumbs, step } = sourceOf(c), img = thumbs[Math.floor(c.in / step)];
         const el = h(
           "button",
@@ -44777,7 +44934,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         removeEventListener("pointerup", stop2);
         removeEventListener("pointercancel", stop2);
         const over = moved && ev.type === "pointerup" && document.elementsFromPoint(ev.clientX, ev.clientY).find((t) => t !== el && t.parentNode === grid);
-        if (over) list = move(list, id, list.findIndex((c) => c.id === +over.dataset.id));
+        if (over) list2 = move(list2, id, list2.findIndex((c) => c.id === +over.dataset.id));
         chosen = id;
         draw2();
       };
@@ -44927,9 +45084,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       }
       quality2.apart = false;
       const summary = h("p", { role: "status" });
-      const chips = (title, key, list) => {
+      const chips = (title, key, list2) => {
         const row2 = h("div", { class: "ed-chips", role: "group", "aria-label": title });
-        const draw2 = () => mount(row2, list.map(([text, value]) => h("button", {
+        const draw2 = () => mount(row2, list2.map(([text, value]) => h("button", {
           type: "button",
           "aria-pressed": String(quality2[key] === value),
           onclick: () => {
@@ -45167,11 +45324,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     input.oncancel = () => ok([]);
     input.click();
   });
-  async function run2(files, montage) {
-    const first2 = files[0];
+  async function run2(files, montage, draft, closed) {
+    const first2 = files[0] || { ...draft.sources[0], lastModified: draft.sources[0].mtime };
     const video = h("canvas", { class: "ed-view" });
     const sources = /* @__PURE__ */ new Map(), ending = new AbortController();
-    let player2, playing2 = false;
+    let player2, playing2 = false, flush = () => {
+    };
     const time = h("span", { class: "ed-time" }, "Leyendo…");
     const track = h("div", { class: "ed-track" }), strip = h("div", { class: "ed-strip" }, track);
     const result = h("div", { class: "ed-result" });
@@ -45189,9 +45347,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       b.innerHTML = svg(name);
       return b;
     };
-    const open2 = () => {
+    const open3 = () => {
       dialog2.showModal();
       close = window.Visor.router.openLayer(() => {
+        Promise.resolve(flush()).then(closed);
         ending.abort();
         player2?.close();
         sources.forEach((s) => s.close());
@@ -45223,16 +45382,16 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         pos = Math.min(total(), Math.max(0, t));
         place();
         show2();
-      }, pick = function(id) {
-        selected = selected === id ? null : id;
-        const list2 = clips(), i = list2.findIndex((c2) => c2.id === id), from = here().i;
+      }, pick = function(id2) {
+        selected = selected === id2 ? null : id2;
+        const list3 = clips(), i = list3.findIndex((c2) => c2.id === id2), from = here().i;
         draw2();
         if (selected === null || i === from) return;
-        const c = list2[i], bounds = boundsFor(c), last3 = (bounds[boundAt(bounds, c.out) - 1] - c.in) / speedOf(c);
+        const c = list3[i], bounds = boundsFor(c), last3 = (bounds[boundAt(bounds, c.out) - 1] - c.in) / speedOf(c);
         pause2();
-        go(startOf(list2, i) + (i < from ? last3 : 0) + 1e-4);
-      }, draw2 = function(list2 = clips()) {
-        tape.draw(list2, pps, (c) => {
+        go(startOf(list3, i) + (i < from ? last3 : 0) + 1e-4);
+      }, draw2 = function(list3 = clips()) {
+        tape.draw(list3, pps, (c) => {
           const block = h("div", {
             class: "ed-block" + (c.id === selected ? " on" : "") + (c.mute ? " mute" : ""),
             onpointerdown: (e) => {
@@ -45263,19 +45422,20 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         if (!clips().some((c) => c.id === selected)) selected = null;
         draw2();
         go(pos);
-      }, drag2 = function(e, id, edge) {
+        keep();
+      }, drag2 = function(e, id2, edge) {
         e.preventDefault();
         e.stopPropagation();
         pause2();
-        const before = clips(), c = before.find((x) => x.id === id), bounds = boundsFor(c), x0 = e.clientX, first3 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
+        const before = clips(), c = before.find((x) => x.id === id2), bounds = boundsFor(c), x0 = e.clientX, first3 = boundAt(bounds, c[edge]), i0 = before.indexOf(c);
         let next2 = before, finger2 = x0, extra = 0, frame = 0;
         dragging = true;
         const box2 = strip.getBoundingClientRect(), low = Math.min(x0, box2.left + 34), high = Math.max(x0, box2.right - 34);
         const update = () => {
           const x = Math.min(high, Math.max(low, finger2));
           const n2 = boundAt(bounds, c[edge] + (x - x0 + extra) / pps * speedOf(c)) - first3;
-          next2 = nudge(before, id, edge, n2, bounds);
-          const now = next2.find((x2) => x2.id === id);
+          next2 = nudge(before, id2, edge, n2, bounds);
+          const now = next2.find((x2) => x2.id === id2);
           track.style.marginLeft = (edge === "in" ? (now.in - c.in) / speedOf(c) * pps : 0) - extra + "px";
           draw2(next2);
           const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
@@ -45288,10 +45448,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
             frame = 0;
             return;
           }
-          const was = next2.find((x) => x.id === id)[edge], step = Math.sign(beyond) * Math.min(6, 1 + Math.abs(beyond) / 8);
+          const was = next2.find((x) => x.id === id2)[edge], step = Math.sign(beyond) * Math.min(6, 1 + Math.abs(beyond) / 8);
           extra += step;
           update();
-          if (next2.find((x) => x.id === id)[edge] === was && Math.abs(step) >= pps / 20) {
+          if (next2.find((x) => x.id === id2)[edge] === was && Math.abs(step) >= pps / 20) {
             extra -= step;
             update();
           }
@@ -45309,7 +45469,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           cancelAnimationFrame(frame);
           dragging = false;
           track.style.marginLeft = "";
-          const i = next2.findIndex((x) => x.id === id), now = next2[i];
+          const i = next2.findIndex((x) => x.id === id2), now = next2[i];
           const t = startOf(next2, i) + (edge === "out" ? (bounds[boundAt(bounds, now.out) - 1] - now.in) / speedOf(now) : 0);
           pos = t;
           commit2(next2);
@@ -45323,6 +45483,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         playing2 = false;
         if (was && !document.hidden) player2?.prepare(history.now, pos);
         play.innerHTML = svg("play");
+        if (was) keep();
         window.Visor.awake("editor", false);
       }, toggle = function() {
         if (playing2) return pause2();
@@ -45338,10 +45499,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           console.error(e);
           pause2();
         });
-      }, choose = function(list2, id) {
-        selected = id;
-        commit2(list2);
-        go(startOf(clips(), clips().findIndex((c) => c.id === id)) + 1e-4);
+      }, choose = function(list3, id2) {
+        selected = id2;
+        commit2(list3);
+        go(startOf(clips(), clips().findIndex((c) => c.id === id2)) + 1e-4);
       }, precut2 = function() {
         pause2();
         const c = current(), i = clips().indexOf(c), bounds = boundsFor(c);
@@ -45364,21 +45525,21 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           clips: clips(),
           selected: current().id,
           sourceOf,
-          done: (list2, id) => {
-            if (!ending.signal.aborted) choose(list2, id);
+          done: (list3, id2) => {
+            if (!ending.signal.aborted) choose(list3, id2);
           }
         });
-      }, hold = function(e, id) {
+      }, hold = function(e, id2) {
         const x = e.clientX;
         const cancel = (ev) => {
           if (ev?.type === "pointermove" && Math.abs(ev.clientX - x) < 8) return;
-          clearTimeout(timer);
+          clearTimeout(timer2);
           ["pointermove", "pointerup", "pointercancel"].forEach((t) => removeEventListener(t, cancel));
         };
-        const timer = setTimeout(() => {
+        const timer2 = setTimeout(() => {
           cancel();
           held = true;
-          selected = id;
+          selected = id2;
           draw2();
           order();
         }, 450);
@@ -45391,9 +45552,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           () => playing2 || player2.busy()
         )).catch((e) => console.error(e));
       };
-      open2();
+      open3();
       let why2 = "";
-      const addSource = async (file, id = newSourceId(sources.keys())) => {
+      const addSource = async (file, id2 = newSourceId(sources.keys())) => {
         const known = [...sources.values()].find((s) => findFile(refOf(s.id, s.file), [file]));
         if (known) return known;
         time.textContent = `Abriendo ${file.name}…`;
@@ -45401,12 +45562,12 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           time.textContent = `Sigo abriendo ${file.name}. Si está en la nube, puede tardar.`;
         }, 6e3);
         try {
-          const source = await openSource(id, file);
+          const source = await openSource(id2, file);
           if (ending.signal.aborted) {
             source.close();
             return null;
           }
-          sources.set(id, source);
+          sources.set(id2, source);
           return source;
         } catch (e) {
           console.error(e);
@@ -45419,8 +45580,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const fullClip2 = (s) => fullClip(s.id, s.bounds);
       const key = `ed1|${first2.name}|${first2.size}|${first2.lastModified}` + (montage ? "|unido" : "");
       let saved;
+      if (!draft && !montage && files.length === 1) draft = (await list().catch(() => [])).find((d) => findFile(d.sources[0], files));
       try {
-        if (!montage) saved = load(JSON.parse(localStorage.getItem(key)), first2);
+        if (!montage) saved = load(draft ? { v: 2, ...draft } : JSON.parse(localStorage.getItem(key)), first2);
       } catch {
       }
       let available = [...files, ...window.Visor.workspace.entries.map((e) => e.file)];
@@ -45446,19 +45608,19 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         }
       }
       if (saved && !saved.clips.every((c) => c.out <= sources.get(c.input).end + 1e-3)) saved = null;
-      let list = saved?.clips || [];
+      let list2 = saved?.clips || [];
       const failed = [];
-      for (const file of saved && files.length === 1 ? [] : files) {
+      for (const file of saved && (draft || files.length === 1) ? [] : files) {
         if (ending.signal.aborted) return;
         const source = await addSource(file);
         if (!source) failed.push(file.name);
-        else if (!list.some((c) => c.input === source.id)) list = add(list, fullClip2(source));
+        else if (!list2.some((c) => c.input === source.id)) list2 = add(list2, fullClip2(source));
       }
       if (ending.signal.aborted) return;
       if (montage && !failed.length) {
         const opened = [];
         for (const file of files) opened.push(await addSource(file));
-        list = montage.reduce((all, p) => {
+        list2 = montage.reduce((all, p) => {
           const s = opened[p.which], out = Math.min(p.out, s.end);
           return out > p.in ? add(all, { ...fullClip2(s), in: p.in, out }) : all;
         }, []);
@@ -45476,7 +45638,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         mount(result, copy, box2);
       };
       const broken = files.filter((f) => failed.includes(f.name));
-      if (!list.length) {
+      if (!list2.length) {
         time.textContent = "No se puede editar este video: " + (why2 || "no se pudo leer") + ".";
         report(broken.length ? broken : files);
         return;
@@ -45484,7 +45646,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
       if (broken.length) report(broken);
       player2 = createPlayer(video, sources);
-      let history = start({ format: saved?.format || FORMAT, clips: list });
+      let history = start({ format: saved?.format || FORMAT, clips: list2 });
+      const fits = (st) => st.clips.every((c) => c.out <= sources.get(c.input)?.end + 1e-3);
+      if (saved && draft) history = { ...history, past: draft.past.filter(fits), future: draft.future.filter(fits) };
       let pos = 0, selected = null, pps = 26, undo2, redo2, scrolled = 0, dragging = false, held = false;
       const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
       let strips = Promise.resolve();
@@ -45530,25 +45694,51 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         view2.getContext("2d").drawImage(frame, 0, 0, view2.width, view2.height);
         cropScreen(dialog2, { frame: view2, crop: c.crop, detect, apply: (rect) => set((o) => ({ crop: rect || void 0 })) });
       }
-      const keep = () => {
-        const refs = [...sources.values()].map((s) => refOf(s.id, s.file));
-        try {
-          localStorage.setItem(key, JSON.stringify(save(history.now, refs)));
-        } catch {
+      const id = draft?.id || crypto.randomUUID(), born = draft?.created || Date.now();
+      let timer, writing = Promise.resolve();
+      const write2 = () => {
+        clearTimeout(timer);
+        const { past, now, future } = history, length = total(), at2 = pos;
+        const used = new Set([...past, now, ...future].flatMap((st) => st.clips.map((c) => c.input)));
+        const open4 = [...sources.values()].filter((s) => used.has(s.id));
+        let thumb;
+        if (video.width) {
+          const small2 = h("canvas", { width: 144, height: Math.round(144 * video.height / video.width) });
+          small2.getContext("2d").drawImage(video, 0, 0, small2.width, small2.height);
+          thumb = small2.toDataURL("image/jpeg", 0.7);
         }
+        writing = writing.then(async () => {
+          const refs = [];
+          for (const s of open4) refs.push(await remember(refOf(s.id, s.file), s.file));
+          const name = (await list()).find((d) => d.id === id)?.name || first2.name.replace(/\.[^.]+$/, "");
+          await put({ id, name, created: born, updated: Date.now(), sources: refs, format: now.format, clips: now.clips, past, future, pos: at2, length, thumb });
+          localStorage.removeItem(key);
+        }).catch((e) => {
+          console.error(e);
+          result.textContent = "No se pudo guardar el borrador.";
+        });
+        return writing;
       };
-      const commit2 = (list2, focus) => apply(commit(history, list2 === clips() ? history.now : { ...history.now, clips: list2 }), focus);
+      const keep = () => {
+        clearTimeout(timer);
+        timer = setTimeout(write2, 400);
+      };
+      const commit2 = (list3, focus) => apply(commit(history, list3 === clips() ? history.now : { ...history.now, clips: list3 }), focus);
       strip.addEventListener("scroll", () => {
         tape.view();
         if (dragging || playing2 || Math.abs(strip.scrollLeft - scrolled) < 1) return;
         scrolled = strip.scrollLeft;
         pos = Math.min(total(), scrolled / pps);
         show2();
+        keep();
       });
       strip.addEventListener("pointerdown", () => pause2());
       const play = iconButton("play", toggle, "Reproducir o pausar");
       document.addEventListener("visibilitychange", () => {
-        if (document.hidden) pause2();
+        if (document.hidden) {
+          pause2();
+          write2();
+        }
       }, { signal: ending.signal });
       const frameStep = (n2) => {
         pause2();
@@ -45614,7 +45804,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const nav = h("nav", { class: "ed-tools" });
       const menus = {
         "": () => {
-          return [tool("cut", "Cortar", () => menu("cut")), tool("crop", "Recortar", crop), tool("trash", "Borrar", () => commit2(remove(clips(), current().id))), tool("speed", "Velocidad", () => menu("speed")), tool("format", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
+          return [tool("cut", "Cortar", () => menu("cut")), tool("crop", "Recortar", crop), tool("trash", "Borrar", () => commit2(remove2(clips(), current().id))), tool("speed", "Velocidad", () => menu("speed")), tool("format", "Formato", () => menu("format")), tool("turn", "Imagen", () => menu("image")), tool("sound", "Sonido", () => menu("sound"))];
         },
         cut: () => [
           tool("split", "Dividir", split2),
@@ -45635,21 +45825,21 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         nav.replaceChildren(...name ? [tool("left", "Atrás", () => menu(""))] : [], ...menus[name]());
       };
       menu("");
-      const save2 = button("Exportar", () => {
+      const save = button("Exportar", () => {
         pause2();
         const project = history.now, used = new Set(project.clips.map((c) => c.input));
-        const files2 = new Map([...sources].map(([id, s]) => [id, s.file]));
+        const files2 = new Map([...sources].map(([id2, s]) => [id2, s.file]));
         const name = first2.name.replace(/\.[^.]+$/, "") + (used.size > 1 ? "-unido.mp4" : "-cortado.mp4");
         const parts = apart(project.clips, first2.name);
         const web = (p, options) => renderClips(files2, p, { ...options, plan: exportPlan(sources, p, options.quality) });
         const webApart = async (options) => {
-          const list2 = [];
+          const list3 = [];
           for (const [i, part] of parts.entries()) {
             options.phase(`Exportando video ${i + 1} de ${parts.length}`);
             const made = await web(part, { ...options, progress: (p) => options.progress((i + p) / parts.length) });
-            list2.push({ ...made, name: part.name });
+            list3.push({ ...made, name: part.name });
           }
-          return { list: list2 };
+          return { list: list3 };
         };
         exportScreen(dialog2, {
           name,
@@ -45664,8 +45854,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           }
         });
       });
-      save2.className = "ed-save";
-      head.append(save2);
+      save.className = "ed-save";
+      head.append(save);
       play.className = "ed-play";
       const plus = iconButton("add", () => addVideos(plus), "Añadir video");
       plus.className = "ed-add";
@@ -45677,7 +45867,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         apply(redo(history));
         menu(shown);
       }, "Rehacer");
-      undo2.disabled = redo2.disabled = true;
+      undo2.disabled = !history.past.length;
+      redo2.disabled = !history.future.length;
       time.before(
         h(
           "div",
@@ -45694,8 +45885,10 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         h("div", { class: "ed-line" }, strip, plus)
       );
       draw2();
-      go(0);
-      new Set(clips().map(sourceOf)).forEach(loadStrip);
+      go(draft?.pos || 0);
+      flush = write2;
+      keep();
+      sources.forEach(loadStrip);
     } catch (e) {
       console.error("[editor]", e);
       dialog2.classList.remove("loading");
@@ -45703,6 +45896,9 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     }
   }
   var openMontage = (files, montage) => run2(files, montage);
+  var resume = async (d, closed) => run2(await filesOf(d), null, d, closed);
+  window.Visor.drafts = { section: () => draftsSection(resume) };
+  window.Visor.nativeProjects = (...args) => nativeProjects(resume, ...args);
   window.Visor.actions.register({
     id: "video-cortar",
     order: 24,
@@ -45990,11 +46186,11 @@ ${names}${lost.length > 5 ? `
   };
   function align(a, b) {
     const out = [], byTime = new Map(b.s.map((x) => [x.t, x.f]));
-    const put = (kind, list, shared, shift) => out.push({ kind, shift, shared: Math.max(0, shared), pairs: list.filter(([x, y]) => x && y) });
-    put("mismos instantes", a.s.map((x) => [x.f, byTime.get(x.t)]), Math.min(a.duration, b.duration), 0);
+    const put2 = (kind, list2, shared, shift) => out.push({ kind, shift, shared: Math.max(0, shared), pairs: list2.filter(([x, y]) => x && y) });
+    put2("mismos instantes", a.s.map((x) => [x.f, byTime.get(x.t)]), Math.min(a.duration, b.duration), 0);
     if (a.video) {
-      for (let sh = -3; sh <= 3; sh++) if (sh) put("inicio desplazado", a.s.filter((x) => x.t < 8).map((x) => [x.f, byTime.get(x.t + sh)]), Math.min(a.duration, b.duration - sh) - Math.max(0, -sh), sh);
-      for (let sh = -2; sh <= 2; sh++) put("final", a.e.map((x) => [x.f, b.e[x.k + sh]?.f]), Math.min(a.duration, b.duration), sh);
+      for (let sh = -3; sh <= 3; sh++) if (sh) put2("inicio desplazado", a.s.filter((x) => x.t < 8).map((x) => [x.f, byTime.get(x.t + sh)]), Math.min(a.duration, b.duration - sh) - Math.max(0, -sh), sh);
+      for (let sh = -2; sh <= 2; sh++) put2("final", a.e.map((x) => [x.f, b.e[x.k + sh]?.f]), Math.min(a.duration, b.duration), sh);
     }
     return out;
   }
@@ -46054,7 +46250,7 @@ ${names}${lost.length > 5 ? `
   function sampler(file, pause2) {
     const known = get(frames, file, () => /* @__PURE__ */ new Map());
     let video, url2;
-    async function open2() {
+    async function open3() {
       video = Object.assign(document.createElement("video"), { muted: true, preload: "auto" });
       url2 = URL.createObjectURL(file);
       const ready = waitFor(video, "loadeddata");
@@ -46066,7 +46262,7 @@ ${names}${lost.length > 5 ? `
         const key = Math.round(t * 100) / 100;
         if (known.has(key)) return known.get(key);
         await pause2();
-        if (!video) await open2();
+        if (!video) await open3();
         await seekTo(video, Math.max(0, Math.min(key, video.duration - 0.1)));
         const f = signatureOf(video);
         known.set(key, f);
@@ -46673,7 +46869,7 @@ ${names}${lost.length > 5 ? `
   }
 
   // src/features/visor/media.js
-  var LIMIT = 4;
+  var LIMIT2 = 4;
   var pool = /* @__PURE__ */ new Map();
   var BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
   function sharpen(v) {
@@ -46719,7 +46915,7 @@ ${names}${lost.length > 5 ? `
       entry = { el, url: url2 };
     }
     pool.set(it, entry);
-    while (pool.size > LIMIT) drop(pool.keys().next().value);
+    while (pool.size > LIMIT2) drop(pool.keys().next().value);
     return entry;
   }
   var playing = /* @__PURE__ */ new Set();
@@ -46768,19 +46964,19 @@ ${names}${lost.length > 5 ? `
     }
   };
   async function idb(mode, fn) {
-    const db2 = await new Promise((ok, no) => {
+    const db3 = await new Promise((ok, no) => {
       const r = indexedDB.open("ad-mm", 1);
       r.onupgradeneeded = () => r.result.createObjectStore("a");
       r.onsuccess = () => ok(r.result);
       r.onerror = () => no(r.error);
     });
     return new Promise((ok, no) => {
-      const tx = db2.transaction("a", mode), rq = fn(tx.objectStore("a"));
-      tx.oncomplete = () => {
-        db2.close();
+      const tx2 = db3.transaction("a", mode), rq = fn(tx2.objectStore("a"));
+      tx2.oncomplete = () => {
+        db3.close();
         ok(rq?.result);
       };
-      tx.onerror = () => no(tx.error);
+      tx2.onerror = () => no(tx2.error);
     });
   }
   var savedStats = async () => {
@@ -46956,21 +47152,21 @@ ${names}${lost.length > 5 ? `
     const weight = (e) => isVideoFile(e.file) ? 12 : 1;
     const total = pending.reduce((t, e) => t + weight(e), 0);
     let done = 0;
-    for (const [label, list] of [["fotos y audios", pending.filter((e) => !isVideoFile(e.file))], ["videos", pending.filter((e) => isVideoFile(e.file))]]) {
+    for (const [label, list2] of [["fotos y audios", pending.filter((e) => !isVideoFile(e.file))], ["videos", pending.filter((e) => isVideoFile(e.file))]]) {
       const since = Date.now();
       let next2 = 0;
       const work = async () => {
-        while (next2 < list.length && !stop) {
-          const n2 = next2++, e = list[n2];
+        while (next2 < list2.length && !stop) {
+          const n2 = next2++, e = list2[n2];
           const gone = () => !V.workspace.entries.some((x) => x.id === e.id);
           if (gone()) {
             done += weight(e);
             continue;
           }
           const say = (part) => {
-            const left = timeLeft(Date.now() - since, n2 + part, list.length);
+            const left = timeLeft(Date.now() - since, n2 + part, list2.length);
             state.ratio = (done + part * weight(e)) / total;
-            state.progress = `${Math.floor(state.ratio * 100)} % · Analizando ${label}: ${n2 + 1} de ${list.length}${left ? ", " + left : ""}`;
+            state.progress = `${Math.floor(state.ratio * 100)} % · Analizando ${label}: ${n2 + 1} de ${list2.length}${left ? ", " + left : ""}`;
             emit();
           };
           say(0);
@@ -47111,11 +47307,11 @@ ${names}${lost.length > 5 ? `
       if (!duplicatesReady()) await computeDuplicates();
     }
   }
-  async function removeItems(list, what, peers = []) {
-    const entries = list.map((it) => V.workspace.entries.find((x) => x.id === it.id)).filter(Boolean);
+  async function removeItems(list2, what, peers = []) {
+    const entries = list2.map((it) => V.workspace.entries.find((x) => x.id === it.id)).filter(Boolean);
     if (!entries.length) return false;
-    const groups = [...liveGroups() || [], ...peers.length ? [{ g: [...list, ...peers] }] : []];
-    const warning = lengthWarning(lostContent(groups, new Set(list)), (seconds) => duration(seconds, "auto"));
+    const groups = [...liveGroups() || [], ...peers.length ? [{ g: [...list2, ...peers] }] : []];
+    const warning = lengthWarning(lostContent(groups, new Set(list2)), (seconds) => duration(seconds, "auto"));
     if (!await V.ui.confirm(`${warning}¿Quitar ${what} de «Mis archivos»? Los originales de tu equipo o celular NO se borran: tendrás que eliminarlos tú desde tu gestor de archivos.`, warning ? { ok: "Quitar de todos modos", danger: true } : void 0)) return false;
     const project = V.projects.activeId();
     if (project && await V.ui.confirm("¿Quitar también del proyecto guardado que tienes abierto? Libera espacio en el navegador y no se puede deshacer.")) {
@@ -47129,7 +47325,7 @@ ${names}${lost.length > 5 ? `
     entries.forEach((e) => V.workspace.remove(e.id));
     return true;
   }
-  function remember() {
+  function remember2() {
     setFlag("ad-mm-keep", true);
     for (const e of mediaEntries()) {
       const r = cache.get(e.id);
@@ -47225,11 +47421,11 @@ ${names}${lost.length > 5 ? `
     const parts = h("div", { class: "vzd-parts" });
     let searching = false, cancel = false, last3 = null;
     const paintParts = (note) => {
-      const list = (last3?.found || []).filter((p) => state.items.includes(p.x) && state.items.includes(p.y));
+      const list2 = (last3?.found || []).filter((p) => state.items.includes(p.x) && state.items.includes(p.y));
       parts.replaceChildren(
         btn(searching ? "Cancelar la búsqueda" : "Buscar partes repetidas en mis videos", () => searching ? cancel = true : searchParts()),
         note ? h("p", { class: "vzd-summary", role: "status", text: note }) : "",
-        ...list.map((p) => h(
+        ...list2.map((p) => h(
           "section",
           { class: "vz-group" },
           h("p", { text: `Comparten unos ${duration(p.length, "auto")}: ${pathOf(p.x)} desde ${duration(p.a, "auto")} y ${pathOf(p.y)} desde ${duration(p.b, "auto")}.${p.mirrored ? " Uno está volteado en espejo." : ""}` }),
@@ -47288,8 +47484,8 @@ ${names}${lost.length > 5 ? `
       group.g.forEach((i) => marks.set(i, i !== keep));
       changed();
     }
-    async function copy(list) {
-      const text = list.map(pathOf).join("\n");
+    async function copy(list2) {
+      const text = list2.map(pathOf).join("\n");
       try {
         await navigator.clipboard.writeText(text);
         bar.firstChild.textContent = "Lista copiada";
@@ -47300,18 +47496,18 @@ ${names}${lost.length > 5 ? `
     let erasing = false;
     async function erase(groups, total) {
       const V4 = window.Visor;
-      const list = deletable(groups, (i) => marks.get(i), V4.phone.ref).slice(0, 20);
-      if (!list.length) return V4.ui.alert("No puedo borrar estos archivos con seguridad. Vuelve a elegir su carpeta con «Subir carpeta», cárgala solo en «Mis archivos» y deja sin marcar una copia de esa carpeta en cada grupo.");
-      const names = list.map((x) => `• ${pathOf(x.item)} (${size(x.item.file.size)})`).join("\n");
-      const rest = total > list.length ? `
+      const list2 = deletable(groups, (i) => marks.get(i), V4.phone.ref).slice(0, 20);
+      if (!list2.length) return V4.ui.alert("No puedo borrar estos archivos con seguridad. Vuelve a elegir su carpeta con «Subir carpeta», cárgala solo en «Mis archivos» y deja sin marcar una copia de esa carpeta en cada grupo.");
+      const names = list2.map((x) => `• ${pathOf(x.item)} (${size(x.item.file.size)})`).join("\n");
+      const rest = total > list2.length ? `
 
-Quedan ${total - list.length} marcados que no entran en esta tanda.` : "";
-      if (!await V4.ui.confirm(`${lengthWarning(lostContent(groups, new Set(list.map((x) => x.item))), (s) => duration(s, "auto"))}¿Borrar para siempre del teléfono? No se puede deshacer.
+Quedan ${total - list2.length} marcados que no entran en esta tanda.` : "";
+      if (!await V4.ui.confirm(`${lengthWarning(lostContent(groups, new Set(list2.map((x) => x.item))), (s) => duration(s, "auto"))}¿Borrar para siempre del teléfono? No se puede deshacer.
 
-${names}${rest}`, { ok: `Borrar ${list.length}`, danger: true })) return;
+${names}${rest}`, { ok: `Borrar ${list2.length}`, danger: true })) return;
       erasing = true;
       const failed = [];
-      for (const { item, ref, keep } of list) {
+      for (const { item, ref, keep } of list2) {
         try {
           await V4.phone.remove({ uri: ref.uri, name: item.file.name, size: item.file.size, keepUri: keep.ref.uri, keepName: keep.item.file.name, keepSize: keep.item.file.size });
           marks.delete(item);
@@ -47322,7 +47518,7 @@ ${names}${rest}`, { ok: `Borrar ${list.length}`, danger: true })) return;
       }
       erasing = false;
       changed();
-      await V4.ui.alert(`Borrados: ${list.length - failed.length}.` + (failed.length ? `
+      await V4.ui.alert(`Borrados: ${list2.length - failed.length}.` + (failed.length ? `
 
 Sin borrar:
 ${failed.join("\n")}` : ""));
@@ -47610,15 +47806,15 @@ ${failed.join("\n")}` : ""));
     const selText = h("strong");
     const compareBtn = textBtn("Comparar", () => onCompare(state.items.filter((i) => selected.has(i.id))), "primary");
     const removeBtn = textBtn("Quitar", async () => {
-      const list = state.items.filter((i) => selected.has(i.id));
-      if (await removeItems(list, list.length === 1 ? "«" + list[0].file.name + "»" : list.length + " archivos")) selected.clear();
+      const list2 = state.items.filter((i) => selected.has(i.id));
+      if (await removeItems(list2, list2.length === 1 ? "«" + list2[0].file.name + "»" : list2.length + " archivos")) selected.clear();
       render();
     });
     const selBar = h("div", { class: "vz-selbar" }, selText, compareBtn, removeBtn, textBtn("Cancelar", () => {
       selected.clear();
       render();
     }));
-    const dups = createDuplicates({ onOpen, onCompare: (list, review) => onCompare(list, { review }), onChange: () => render() });
+    const dups = createDuplicates({ onOpen, onCompare: (list2, review) => onCompare(list2, { review }), onChange: () => render() });
     const folder = V2.folderPicker("Elegir carpeta para analizar", (files) => {
       const media = files.filter(isMediaFile);
       ui.note = media.length ? "" : "Esa carpeta no tiene fotos, videos ni audios.";
@@ -47631,7 +47827,7 @@ ${failed.join("\n")}` : ""));
       { class: "vz-status" },
       h("span", { text: "¿Recordar el análisis para no repetirlo la próxima vez? Si el teléfono cierra la app, al volver a elegir la carpeta no empieza de cero. Guarda miniaturas, no tus archivos." }),
       textBtn("Recordar", () => {
-        remember();
+        remember2();
         render();
       }, "vz-small")
     );
@@ -47675,10 +47871,10 @@ ${failed.join("\n")}` : ""));
       last3 = it;
       render();
     }
-    function card(it, list) {
+    function card(it, list2) {
       const on = selected.has(it.id);
       let timer, held = false;
-      const open2 = h("button", {
+      const open3 = h("button", {
         type: "button",
         class: "vz-thumb",
         "aria-label": "Abrir " + it.file.name,
@@ -47688,7 +47884,7 @@ ${failed.join("\n")}` : ""));
             return;
           }
           if (selected.size || e.ctrlKey || e.metaKey || e.shiftKey) toggle(it, e.shiftKey);
-          else onOpen(list, list.indexOf(it), { source: () => live() });
+          else onOpen(list2, list2.indexOf(it), { source: () => live() });
         },
         onpointerdown: (e) => {
           held = false;
@@ -47710,13 +47906,13 @@ ${failed.join("\n")}` : ""));
         },
         oncontextmenu: (e) => e.preventDefault()
       }, it.thumb ? h("img", { src: it.thumb, alt: "", loading: "lazy", decoding: "async" }) : h("span", { class: "vz-noimg", text: it.audio ? "♪" : (it.file.name.split(".").pop() || "?").toUpperCase() }), it.timed && it.duration ? h("span", { class: "vz-dur", text: duration(it.duration) }) : null);
-      for (const ev of ["pointerup", "pointerleave", "pointercancel"]) open2.addEventListener(ev, () => clearTimeout(timer));
+      for (const ev of ["pointerup", "pointerleave", "pointercancel"]) open3.addEventListener(ev, () => clearTimeout(timer));
       const check = button("vz-check", (on ? "Quitar de la selección " : "Seleccionar ") + it.file.name, (e) => toggle(it, e.shiftKey), icon("check"));
       check.setAttribute("aria-pressed", String(on));
       return h(
         "article",
         { class: "vz-card" + (on ? " on" : "") },
-        open2,
+        open3,
         check,
         h("p", { class: "vz-name", text: fullName(it), title: fullName(it) }),
         h("p", { class: "vz-meta", text: `${resName(it)}, ${size(it.file.size)}` })
@@ -47813,9 +48009,9 @@ ${failed.join("\n")}` : ""));
       root: root2,
       render,
       openFolder,
-      choose(list) {
+      choose(list2) {
         selected.clear();
-        list.slice(0, 4).forEach((i) => selected.add(i.id));
+        list2.slice(0, 4).forEach((i) => selected.add(i.id));
         ui.note = "Se comparan hasta cuatro a la vez: ajusta la selección.";
         render();
       },
@@ -47971,7 +48167,7 @@ ${failed.join("\n")}` : ""));
   var num2 = (n2, d = 0) => n2.toLocaleString("es-CO", { maximumFractionDigits: d });
   var kbps = (b) => b >= 1e6 ? num2(b / 1e6, 2) + " Mbps" : num2(b / 1e3) + " kbps";
   var hz = (f) => f >= 1e3 ? num2(f / 1e3, 1) + " kHz" : num2(f) + " Hz";
-  var db = (x) => x > 0 ? 20 * Math.log10(x) : -Infinity;
+  var db2 = (x) => x > 0 ? 20 * Math.log10(x) : -Infinity;
   var dbt = (v) => isFinite(v) ? num2(v, 1) + " dBFS" : "silencio total";
   var tick = () => new Promise((r) => setTimeout(r));
   var row = (R, sec, key, label, text, v, better2) => R.push({ sec, key, label, text, v, better: better2 || 0 });
@@ -48190,10 +48386,10 @@ ${failed.join("\n")}` : ""));
     return {
       channels: chs.length,
       secs: buf.duration,
-      peak: db(peak),
-      rms: db(Math.sqrt(sq / (len * chs.length || 1))),
+      peak: db2(peak),
+      rms: db2(Math.sqrt(sq / (len * chs.length || 1))),
       clips,
-      floor: levels.length ? db(levels[Math.floor(levels.length * 0.1)]) : -Infinity,
+      floor: levels.length ? db2(levels[Math.floor(levels.length * 0.1)]) : -Infinity,
       cut: count2 ? cut : null,
       same
     };
@@ -48418,7 +48614,7 @@ ${failed.join("\n")}` : ""));
   // src/features/visor/viewer/viewer.js
   var wide = () => matchMedia("(min-width: 800px)").matches;
   function createViewer({ onBack, onCompare }) {
-    let list = [], at2 = 0, shown = null, infoOpen = null, source = null;
+    let list2 = [], at2 = 0, shown = null, infoOpen = null, source = null;
     const button = (name2, label, onclick, cls = "") => h("button", { type: "button", class: "vz-dark " + cls, "aria-label": label, title: label, onclick }, icon(name2));
     const position = h("span", { class: "vz-pos" }), name = h("span", { class: "vz-vname" });
     const title = h("p", { class: "vz-vtitle", "aria-live": "polite" }, position, name);
@@ -48439,30 +48635,30 @@ ${failed.join("\n")}` : ""));
         button("back", "Volver a la galería", onBack),
         title,
         infoBtn,
-        button("trash", "Quitar de Mis archivos", () => remove2())
+        button("trash", "Quitar de Mis archivos", () => remove3())
       ),
       h("div", { class: "vz-vmain" }, wrap, info)
     );
     onSwipe(stage, {
-      enabled: () => list.length > 1 && !stage.classList.contains("actual"),
+      enabled: () => list2.length > 1 && !stage.classList.contains("actual"),
       target: () => stage.querySelector(":scope>.vz-on"),
       go: (step) => {
         go(at2 + step);
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches) stage.querySelector(":scope>.vz-on")?.animate([{ translate: `${step * 35}% 0`, opacity: 0 }, { translate: "0 0", opacity: 1 }], { duration: 180, easing: "ease-out" });
       }
     });
-    function setInfo(open2) {
-      infoOpen = open2;
-      info.hidden = !open2;
-      infoBtn.setAttribute("aria-pressed", String(open2));
-      if (open2) needFps();
+    function setInfo(open3) {
+      infoOpen = open3;
+      info.hidden = !open3;
+      infoBtn.setAttribute("aria-pressed", String(open3));
+      if (open3) needFps();
     }
     function needFps() {
-      const it = list[at2];
+      const it = list2[at2];
       if (!it?.video || it.fps != null || it.measuring || info.hidden) return;
       it.measuring = measureFps(it.file).then((f) => {
         it.fps = f;
-        if (list[at2] === it && !root2.hidden) fill(it);
+        if (list2[at2] === it && !root2.hidden) fill(it);
       });
     }
     function release() {
@@ -48474,9 +48670,9 @@ ${failed.join("\n")}` : ""));
       transport.bind(null);
     }
     const header = () => {
-      position.textContent = `${at2 + 1} de ${list.length}`;
-      name.textContent = list[at2].file.name;
-      prev.hidden = next2.hidden = list.length < 2;
+      position.textContent = `${at2 + 1} de ${list2.length}`;
+      name.textContent = list2[at2].file.name;
+      prev.hidden = next2.hidden = list2.length < 2;
     };
     function fill(it) {
       const rows = [
@@ -48518,8 +48714,8 @@ ${failed.join("\n")}` : ""));
     }
     function go(i) {
       release();
-      at2 = (i + list.length) % list.length;
-      const it = list[at2];
+      at2 = (i + list2.length) % list2.length;
+      const it = list2[at2];
       const { el: media } = acquire(it), gone = new AbortController();
       shown = { el: media, gone };
       const playable = media.tagName !== "IMG";
@@ -48553,9 +48749,9 @@ ${failed.join("\n")}` : ""));
       }
       header();
       fill(it);
-      if (list.length > 1) {
+      if (list2.length > 1) {
         for (const d of [1, -1]) {
-          const near = acquire(list[(at2 + d + list.length) % list.length]).el;
+          const near = acquire(list2[(at2 + d + list2.length) % list2.length]).el;
           if (near.tagName === "VIDEO" && near.parentElement !== stage) {
             near.controls = false;
             stage.append(near);
@@ -48567,19 +48763,19 @@ ${failed.join("\n")}` : ""));
     }
     function update() {
       if (root2.hidden || !source) return;
-      const it = list[at2], fresh2 = source();
+      const it = list2[at2], fresh2 = source();
       if (!fresh2.length) return;
       const i = fresh2.indexOf(it);
-      list = fresh2;
+      list2 = fresh2;
       if (i < 0) return go(Math.min(at2, fresh2.length - 1));
       at2 = i;
       header();
     }
-    async function remove2() {
-      const it = list[at2];
+    async function remove3() {
+      const it = list2[at2];
       if (!await removeItems([it], "«" + it.file.name + "»")) return;
-      list = list.filter((x) => x !== it);
-      if (list.length) go(at2);
+      list2 = list2.filter((x) => x !== it);
+      if (list2.length) go(at2);
       else onBack();
     }
     return {
@@ -48587,11 +48783,11 @@ ${failed.join("\n")}` : ""));
       update,
       open(items, i, options = {}) {
         source = options.source || null;
-        list = items.slice();
+        list2 = items.slice();
         root2.hidden = false;
         setInfo(!!options.measure || (infoOpen ?? wide()));
         go(i);
-        if (options.measure) list[at2].run();
+        if (options.measure) list2[at2].run();
       },
       pause() {
         shown?.el.pause?.();
@@ -48602,14 +48798,14 @@ ${failed.join("\n")}` : ""));
         root2.hidden = true;
       },
       refresh() {
-        if (!root2.hidden && list[at2]) fill(list[at2]);
+        if (!root2.hidden && list2[at2]) fill(list2[at2]);
       },
       key(e) {
         if (e.target.matches("input,select,textarea,video,audio")) return;
         if (e.key === "ArrowLeft") go(at2 - 1);
         else if (e.key === "ArrowRight") go(at2 + 1);
         else if (e.key.toLowerCase() === "i") setInfo(info.hidden);
-        else if (e.key === "Delete") remove2();
+        else if (e.key === "Delete") remove3();
         else if (e.key === " " && shown && shown.el.tagName !== "IMG" && !e.target.matches("button")) transport.toggle();
         else return;
         e.preventDefault();
@@ -49367,7 +49563,7 @@ ${failed.join("\n")}` : ""));
     ["Formato", (it) => (it.file.name.split(".").pop() || "?").toUpperCase()],
     ["Modificado", (it) => date(it.file.lastModified)]
   ];
-  function fillPanel(panel, items, { a, b }, { extra = [], actions = true, keep, remove: remove2 }) {
+  function fillPanel(panel, items, { a, b }, { extra = [], actions = true, keep, remove: remove3 }) {
     const values = ROWS.map(([, fn]) => items.map(fn));
     panel.replaceChildren(
       h("h3", { text: `Diferencias entre ${letter(a)} y ${letter(b)}` }),
@@ -49392,7 +49588,7 @@ ${failed.join("\n")}` : ""));
         h("b", { text: letter(k) }),
         h("p", { text: shortName(it.file) }),
         h("button", { type: "button", class: "btn primary", text: "Conservar", "aria-label": `Conservar ${letter(k)}`, onclick: () => keep(it) }),
-        h("button", { type: "button", class: "btn", text: "Quitar", "aria-label": `Quitar ${letter(k)}`, onclick: () => remove2(it) })
+        h("button", { type: "button", class: "btn", text: "Quitar", "aria-label": `Quitar ${letter(k)}`, onclick: () => remove3(it) })
       ))] : []
     );
   }
@@ -49408,13 +49604,13 @@ ${failed.join("\n")}` : ""));
   function createCompare({ onClose }) {
     const root2 = h("section", { class: "cmpv", hidden: true });
     let session = null;
-    function open2(items, options = {}) {
+    function open3(items, options = {}) {
       close();
       const L = options.shown || items.slice(0, 4), rest = items.filter((i) => !L.includes(i));
       const swap = (slot, file, pair2 = [0, slot === 0 ? 1 : slot]) => {
         const shown = L.slice();
         shown[slot] = file;
-        open2(items, { ...options, shown, pair: pair2, mode: stage.view.mode, measure: false });
+        open3(items, { ...options, shown, pair: pair2, mode: stage.view.mode, measure: false });
       };
       const bring = () => rest.map((it, j) => [L.length + j, `Traer: ${it.file.name}`]);
       let player2 = null;
@@ -49425,8 +49621,8 @@ ${failed.join("\n")}` : ""));
       player2 = s.player = createPlayer2(L, stage.media, () => tick2(), offsetsNow, { frames: frames2, onSettled: () => stage.screen.present(true) });
       const btn = (text, onclick, cls = "") => h("button", { type: "button", class: "cmpv-btn " + cls, text, onclick });
       const iconBtn = (name, label, onclick) => h("button", { type: "button", class: "vz-dark", "aria-label": label, title: label, onclick }, icon(name));
-      const pick = (label, list, value, onchange) => {
-        const el = h("select", { class: "cmpv-select", "aria-label": label, onchange: () => onchange(+el.value) }, list.map(([v, t]) => new Option(t, v)));
+      const pick = (label, list2, value, onchange) => {
+        const el = h("select", { class: "cmpv-select", "aria-label": label, onchange: () => onchange(+el.value) }, list2.map(([v, t]) => new Option(t, v)));
         el.value = value;
         return el;
       };
@@ -49459,8 +49655,8 @@ ${failed.join("\n")}` : ""));
       const step = (dir) => player2.step(dir);
       const sound = pick("Sonido", [[-1, "Sin sonido"]], -1, (k) => player2.listen(k));
       sound.disabled = true;
-      Promise.all(L.map((it) => it.audio ? true : it.timed ? hasAudio(it.file) : false)).then((list) => {
-        list.forEach((yes, k) => {
+      Promise.all(L.map((it) => it.audio ? true : it.timed ? hasAudio(it.file) : false)).then((list2) => {
+        list2.forEach((yes, k) => {
           if (L[k].timed && yes !== false) sound.add(new Option("Sonido de " + letter(k), k));
         });
         sound.disabled = sound.options.length < 2;
@@ -49487,13 +49683,13 @@ ${failed.join("\n")}` : ""));
           }
           touched.add(k);
           player2.setOffset(k, value);
-          remember2(k, value, true);
+          remember3(k, value, true);
         } });
         const nudge2 = (dir) => hold((dir > 0 ? "+" : "−") + "1 cuadro", () => {
           touched.add(k);
           input.value = Math.round((player2.offsets[k] + dir / (it.fps || 30)) * 1e3) / 1e3;
           player2.setOffset(k, +input.value);
-          remember2(k, +input.value, true);
+          remember3(k, +input.value, true);
         });
         return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge2(-1), input, nudge2(1), btn("Alinear solo", () => autoAlign(k, true)), btn("Buscar parte repetida", () => findPart(k)), btn("Unir lo mejor", () => {
           const plan = planJoin(L[0], L[k], player2.offsets[k]);
@@ -49563,7 +49759,7 @@ ${failed.join("\n")}` : ""));
         });
         return [b];
       });
-      const remember2 = (k, offset, manual) => store2()?.put(key(k), { offset, quality: 1, manual }).catch(() => {
+      const remember3 = (k, offset, manual) => store2()?.put(key(k), { offset, quality: 1, manual }).catch(() => {
       });
       async function autoAlign(k, force) {
         try {
@@ -49585,7 +49781,7 @@ ${failed.join("\n")}` : ""));
           }
           weak.delete(k);
           if (!r || r.quality < GOOD) weak.add(k);
-          else if (!saved2?.manual || force) remember2(k, r.offset, false);
+          else if (!saved2?.manual || force) remember3(k, r.offset, false);
           if (!r || r.quality < GOOD) return say(`No encontré el mismo momento en ${name}. Puedes reintentar o usar «Desfase».`, () => autoAlign(k, true));
           offsetInputs[k].value = r.offset;
           player2.setOffset(k, r.offset);
@@ -49611,7 +49807,7 @@ ${failed.join("\n")}` : ""));
           touched.add(k);
           offsetInputs[k].value = offset;
           player2.setOffset(k, offset);
-          remember2(k, offset, true);
+          remember3(k, offset, true);
           player2.seek(r.a);
           const [head, tail, join, from] = r.a >= r.b ? [A, B, r.a, r.b] : [B, A, r.b, r.a];
           say(`Se repite unos ${at2(r.length)}: ${A} ${at2(r.a)}–${at2(r.a + r.length)} = ${B} ${at2(r.b)}–${at2(r.b + r.length)}. Para unirlos: ${head} desde el inicio hasta ${at2(join)} y luego ${tail} desde ${at2(from)}.`);
@@ -49741,12 +49937,12 @@ ${failed.join("\n")}` : ""));
       });
       function setPair(a, b) {
         if (a === b) b = (a + 1) % L.length;
-        const list = (select, other, value) => {
+        const list2 = (select, other, value) => {
           select.replaceChildren(...[...names, ...bring()].filter(([v]) => v !== other).map(([v, text]) => new Option(text, v)));
           select.value = value;
         };
-        list(pairA, b, a);
-        list(pairB, a, b);
+        list2(pairA, b, a);
+        list2(pairB, a, b);
         stage.set({ a, b });
         refill();
       }
@@ -49919,7 +50115,7 @@ ${failed.join("\n")}` : ""));
     }
     return {
       root: root2,
-      open: open2,
+      open: open3,
       close,
       refresh() {
         session?.refill();
@@ -49964,11 +50160,11 @@ ${failed.join("\n")}` : ""));
     }
   });
   var comparator2 = createCompare({ onClose: () => closeCompare?.() });
-  function compare2(list, options) {
-    if (list.length < 2) return;
-    if (closeCompare) return comparator2.open(list, options);
+  function compare2(list2, options) {
+    if (list2.length < 2) return;
+    if (closeCompare) return comparator2.open(list2, options);
     gallery.root.hidden = true;
-    comparator2.open(list, options);
+    comparator2.open(list2, options);
     closeCompare = openLayer(() => {
       comparator2.close();
       closeCompare = null;
@@ -49976,13 +50172,13 @@ ${failed.join("\n")}` : ""));
       gallery.render();
     });
   }
-  function openViewer(list, i, options = {}) {
+  function openViewer(list2, i, options = {}) {
     gallery.root.hidden = true;
     const source = options.source || (() => {
       const here = new Set(state.items);
-      return list.filter((x) => here.has(x));
+      return list2.filter((x) => here.has(x));
     });
-    viewer.open(list, i, { ...options, source });
+    viewer.open(list2, i, { ...options, source });
     closeViewer = openLayer(() => {
       viewer.close();
       closeViewer = null;
@@ -50005,7 +50201,7 @@ ${failed.join("\n")}` : ""));
   dialog.append(gallery.root, viewer.root, comparator2.root);
   document.body.append(dialog);
   var places = [];
-  function open() {
+  function open2() {
     if (dialog.open) return;
     if (!state.items.length) gallery.reset();
     gallery.root.hidden = false;
@@ -50025,7 +50221,7 @@ ${failed.join("\n")}` : ""));
   async function show(files) {
     if (dialog.open) return;
     const ids = V3.workspace.add(files, { quiet: true }).map((e) => e.id);
-    open();
+    open2();
     await sync2();
     while (dialog.open && state.busy === "scan") await new Promise((r) => setTimeout(r, 100));
     if (!dialog.open || closeViewer || closeCompare) return;
@@ -50107,13 +50303,13 @@ ${failed.join("\n")}` : ""));
     }
   });
   startNotices();
-  var visorNav = V3.nav.add({ id: "visor", domId: "vz-open", order: 20, label: "Visor", bar: true, icon: "M8 5l11 7-11 7z", run: open });
+  var visorNav = V3.nav.add({ id: "visor", domId: "vz-open", order: 20, label: "Visor", bar: true, icon: "M8 5l11 7-11 7z", run: open2 });
   subscribe(() => {
     const label = state.busy ? "Analizando…" : "Visor";
     if (label !== visorNav.button.textContent) visorNav.update({ label });
   });
   V3.nav.add({ id: "folder", order: 25, label: "Carpeta", header: false, bar: true, icon: "M3 6h6l2 2h10v11H3z", run: () => {
-    open();
+    open2();
     gallery.openFolder();
   } });
 })();

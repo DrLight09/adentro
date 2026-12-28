@@ -316,6 +316,7 @@
       t('div', { class: 'cfg-row' }, draft, t('label', { htmlFor: 'pj-draft' }, t('b', { text: 'Copia automática de seguridad' }), t('small', { text: 'Guarda sola, en ' + window.Visor.here + ', lo que tienes abierto (con tus ediciones y la referencia) por si el PC se reinicia o se cierra la pestaña. Al volver a abrir la app te ofrece recuperarlo.' }))),
       t('div', { class: 'cfg-row' }, auto, t('label', { htmlFor: 'pj-auto' }, t('b', { text: 'Guardado automático de este proyecto' }), t('small', { text: 'Mientras lo tengas activo, los cambios se guardan solos cada pocos segundos y al cerrar la pestaña.' }))));
     dlg.append(t('div', { class: 'pj-head' }, t('h2', { text: 'Proyectos' }), t('p', { class: 'md-info', text: 'Todo se guarda solo en ' + window.Visor.here + '; no se sube nada. Tú decides qué guardar y puedes borrarlo cuando quieras.' })),
+      V.drafts ? V.drafts.section() : '',
       t('section', { class: 'pj-sec' }, t('div', { class: 'pj-sech' }, t('h3', { text: 'Mis proyectos', class: 'pj-h' }), t('div', { class: 'pj-tools' },
         t('button', { type: 'button', class: 'btn sm', text: 'Subir carpeta…', title: 'Cada carpeta se guarda como un proyecto (también puedes arrastrar una o varias carpetas a la página)', onclick: () => { dlg.close(); pickFolder(); } }),
         t('button', { type: 'button', class: 'btn sm', text: 'Importar…', title: 'Abrir un archivo .adentro', onclick: () => imp.click() }), imp)), listBox),
@@ -334,5 +335,5 @@
       dlg.querySelector('.pj-list').before(box);
     });
   }
-  V.projects = { save: saveProject, list: dbAll, open: openProject, openDialog, remove: dbDel, removeItems: async (id, names) => { const rec = (await dbAll()).find(r => r.id === id); if (!rec) return; rec.items = rec.items.filter(i => !names.includes(i.name)); rec.bytes = rec.items.reduce((a, i) => a + i.blob.size, 0); rec.updated = Date.now(); await dbPut(rec); }, activeId: () => active.id, clearActive: () => { active.id = ''; } };
+  V.projects = { rename: (r, name) => dbPut({ ...r, name }), save: saveProject, list: dbAll, open: openProject, openDialog, remove: dbDel, removeItems: async (id, names) => { const rec = (await dbAll()).find(r => r.id === id); if (!rec) return; rec.items = rec.items.filter(i => !names.includes(i.name)); rec.bytes = rec.items.reduce((a, i) => a + i.blob.size, 0); rec.updated = Date.now(); await dbPut(rec); }, activeId: () => active.id, clearActive: () => { active.id = ''; } };
 })();

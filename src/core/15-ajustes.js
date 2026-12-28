@@ -105,5 +105,43 @@
     dlg.addEventListener('close', () => close());
     document.body.append(dlg); dlg.showModal();
   }
+  /* En el APK la pantalla es nativa: aquí solo están los datos y lo que hace cada control. */
+  Visor.nativeSettings = async (action, value) => {
+    const V = window.Visor, plugin = window.Capacitor.Plugins.Adentro, saver = window.AdentroSave;
+    const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+    const sum = l => size(l.reduce((t, r) => t + (r.bytes || 0), 0));
+    const dropAutos = async () => { for (const r of (await V.projects.list()).filter(r => r.auto)) await V.projects.remove(r.id); };
+    let error = '';
+    try {
+      if (!action) { V.router.closeFrom(5); [...document.querySelectorAll('dialog[open]')].reverse().forEach(d => d.close()); }
+      else if (action === 'theme') window.Tema.set(value);
+      else if (['autoOpen', 'hideTray', 'zipDate'].includes(action)) prefs.set(action, value === 'true');
+      else if (action === 'autoDraft') { prefs.set('autoDraft', value === 'true'); if (value !== 'true') await dropAutos(); }
+      else if (action === 'folder') await saver.choose();
+      else if (action === 'documents') saver.reset();
+      else if (action === 'copies') await dropAutos();
+      else if (action === 'analysis') await V.analysis.clear();
+    } catch (e) { error = e.message || String(e); }
+    try {
+      const all = await V.projects.list(), stats = await V.analysis.stats(), used = await navigator.storage?.estimate?.();
+      const head = title => ({ type: 'group', title });
+      const toggle = (id, title, sub, on) => ({ type: 'switch', id, title, sub, on: !!on });
+      const button = (id, title, sub, ask = '') => ({ type: 'button', id, title, sub, ask });
+      await plugin.settings({ error, items: [
+        head('Apariencia'), { type: 'choice', id: 'theme', title: 'Tema', sub: window.Tema.get(), options: ['oscuro', 'claro', 'sistema'] },
+        head('Al usar la app'),
+        toggle('autoOpen', 'Abrir al añadir', 'Ejecuta la primera acción al subir un archivo.', P.autoOpen),
+        toggle('hideTray', 'Ocultar la lista al editar', 'Deja más espacio para el contenido.', P.hideTray),
+        toggle('zipDate', 'Conservar la fecha original', 'Entrega el archivo dentro de un .zip.', P.zipDate),
+        ...(saver ? [head('Guardado'), button('folder', 'Carpeta de guardado', saver.where()), button('documents', 'Usar Documentos', 'Volver a la carpeta inicial')] : []),
+        head('Almacenamiento'),
+        button('', 'Espacio usado por la app', used ? size(used.usage || 0) : 'No disponible'),
+        button('projects', 'Proyectos', `${all.filter(r => !r.auto).length} guardados, ${sum(all.filter(r => !r.auto))}`),
+        toggle('autoDraft', 'Copia automática', 'Permite recuperar el trabajo y sus análisis.', P.autoDraft !== false),
+        button('copies', 'Borrar copias automáticas', sum(all.filter(r => r.auto)), 'El trabajo sin guardar ya no se podrá recuperar.'),
+        button('analysis', 'Limpiar análisis guardados', `${stats.count} archivos, ${size(stats.bytes)}`, 'Se volverán a calcular cuando hagan falta.'),
+      ] });
+    } catch (e) { await plugin.settings({ items: [], error: e.message || String(e) }); }
+  };
   apply();
 })();
