@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "adentro"
-include(":app", ":core:ui", ":core:media", ":feature:gallery")
+include(":app", ":core:ui", ":core:media", ":core:duplicates", ":feature:gallery", ":feature:duplicates")

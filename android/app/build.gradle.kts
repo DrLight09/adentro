@@ -47,6 +47,7 @@ dependencies {
     implementation(bom)
     implementation(project(":core:ui"))
     implementation(project(":feature:gallery"))
+    implementation(project(":feature:duplicates"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
 }

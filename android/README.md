@@ -12,7 +12,7 @@ El APK está en la ejecución, en Artifacts → `adentro-beta`.
 Sin los secretos, compila y prueba, pero falla antes de publicar el APK.
 
 ## Módulos
-`app` (navegación y ajustes) · `core:ui` (tema) · `core:media` (MediaStore y miniaturas) · `feature:gallery`.
+`app` (navegación y ajustes) · `core:ui` (tema) · `core:media` (MediaStore y miniaturas) · `feature:gallery` · `core:duplicates` (motor) · `feature:duplicates`.
 
 ## Documentos
-`docs/DECISIONES.md`, `docs/INVENTARIO.md`, `docs/BANCO-DUPLICADOS.md`, `docs/EDITOR-PRUEBA.md`.
+`docs/DECISIONES.md`, `docs/INVENTARIO.md`, `docs/BANCO-DUPLICADOS.md`, `docs/EDITOR-PRUEBA.md`, `docs/DUPLICADOS.md`.

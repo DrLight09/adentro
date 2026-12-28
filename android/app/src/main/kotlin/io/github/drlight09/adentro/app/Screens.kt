@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.github.drlight09.adentro.ui.ThemeMode
 
 private val tools = listOf(
-    "Liberar espacio" to "Duplicados (etapas 1 y 2)",
+    "Liberar espacio" to "Probar el detector de duplicados",
     "Editar video" to "Cortar, unir, combinar, comprimir y convertir (etapas 4 a 6)",
     "Editar imagen" to "Recortar, mejorar y convertir (etapa 6)",
     "Privacidad" to "Ver y quitar metadatos (etapa 6)",
@@ -33,11 +33,15 @@ private val tools = listOf(
 )
 
 @Composable
-fun ToolsScreen() {
+fun ToolsScreen(onDuplicates: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
         item { Text("Herramientas", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium) }
         items(tools) { (title, detail) ->
-            ListItem(headlineContent = { Text(title) }, supportingContent = { Text(detail) })
+            ListItem(
+                headlineContent = { Text(title) },
+                supportingContent = { Text(detail) },
+                modifier = if (title == "Liberar espacio") Modifier.clickable(onClick = onDuplicates) else Modifier,
+            )
             HorizontalDivider()
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import io.github.drlight09.adentro.duplicates.ui.DuplicatesScreen
 import io.github.drlight09.adentro.gallery.GalleryScreen
 import io.github.drlight09.adentro.ui.ThemeMode
 
@@ -34,6 +35,12 @@ fun AdentroApp(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
     if (settings) {
         BackHandler { settings = false }
         SettingsScreen(mode, onModeChange, onBack = { settings = false })
+        return
+    }
+    var duplicates by rememberSaveable { mutableStateOf(false) }
+    if (duplicates) {
+        BackHandler { duplicates = false }
+        DuplicatesScreen(onBack = { duplicates = false })
         return
     }
     BackHandler(enabled = tab != Tab.GALLERY) { tab = Tab.GALLERY }
@@ -55,7 +62,7 @@ fun AdentroApp(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
                 Tab.GALLERY -> GalleryScreen(onOpenSettings = { settings = true })
-                Tab.TOOLS -> ToolsScreen()
+                Tab.TOOLS -> ToolsScreen(onDuplicates = { duplicates = true })
                 Tab.PROJECTS -> Placeholder("Proyectos", "Llega con el editor. Tus proyectos siguen en la app actual.")
             }
         }
