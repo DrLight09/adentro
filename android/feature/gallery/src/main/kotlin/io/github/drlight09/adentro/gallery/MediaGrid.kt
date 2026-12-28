@@ -1,0 +1,96 @@
+package io.github.drlight09.adentro.gallery
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import io.github.drlight09.adentro.media.Media
+import io.github.drlight09.adentro.media.Thumbnails
+import io.github.drlight09.adentro.media.groupByMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val THUMBNAIL_PX = 384
+
+@Composable
+internal fun MediaGrid(items: List<Media>, state: LazyGridState, onOpen: (Media) -> Unit) {
+    val months = remember(items) { groupByMonth(items, ZoneId.systemDefault()) { it.dateMillis } }
+    val format = remember { DateTimeFormatter.ofPattern("LLLL 'de' yyyy", Locale.forLanguageTag("es-CO")) }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(108.dp),
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        months.forEach { (month, list) ->
+            item(key = month.toString(), span = { GridItemSpan(maxLineSpan) }, contentType = "month") {
+                Text(
+                    month.format(format).replaceFirstChar { it.uppercase() },
+                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            items(list, key = { it.id }, contentType = { "media" }) { media ->
+                Box(Modifier.aspectRatio(1f).clickable { onOpen(media) }) {
+                    Thumbnail(media, Modifier.fillMaxSize())
+                    if (media.isVideo) Text(
+                        duration(media.durationMs),
+                        Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0x99000000)).padding(horizontal = 4.dp),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Thumbnail(media: Media, modifier: Modifier) {
+    val resolver = LocalContext.current.contentResolver
+    val bitmap by produceState(Thumbnails.cached(media, THUMBNAIL_PX), media.id, media.modifiedSeconds) {
+        value = Thumbnails.load(resolver, media, THUMBNAIL_PX)
+    }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+        bitmap?.let {
+            Image(remember(it) { it.asImageBitmap() }, media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+internal fun Modifier.thumbnailSize() = size(56.dp)
+
+internal fun Modifier.clickableRow(onClick: () -> Unit) = clickable(onClick = onClick)
+
+private fun duration(ms: Long): String {
+    val total = ms / 1000
+    val hours = total / 3600
+    val minutes = total / 60 % 60
+    val seconds = total % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}

@@ -1,0 +1,67 @@
+name: Android nativo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+env:
+  GRADLE_VERSION: '9.9.4'
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ninguna clave dentro del repositorio
+        run: |
+          if git ls-files | grep -iE '\.(jks|keystore|p12|pfx|b64)$|(^|/)secretos\.txt$'; then
+            echo "::error::Hay un archivo de clave en el repositorio. Bórralo y genera una clave nueva."; exit 1
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Instalar Gradle
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+          sum=$(curl -sSfL "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip.sha256")
+          echo "$sum  gradle-$GRADLE_VERSION-bin.zip" | sha256sum -c -
+          unzip -q "gradle-$GRADLE_VERSION-bin.zip"
+          echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Pruebas
+        run: gradle -p android :core:media:testDebugUnitTest
+      - name: Compilar y firmar
+        env:
+          KEY_B64: ${{ secrets.ADENTRO_KEYSTORE_B64 }}
+          ADENTRO_STORE_PASSWORD: ${{ secrets.ADENTRO_STORE_PASSWORD }}
+          ADENTRO_KEY_ALIAS: adentro
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            export ADENTRO_KEYSTORE="$RUNNER_TEMP/adentro.p12"
+            echo "$KEY_B64" | base64 -d > "$ADENTRO_KEYSTORE"
+          fi
+          gradle -p android :app:assembleRelease
+      - name: Verificar firma y permisos
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::Compiló, pero faltan los secretos de firma (ver android/README.md). No se publica un APK sin firma fija."; exit 1
+          fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump permissions "$apk" | tee permisos.txt
+          if grep -qE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)' permisos.txt; then
+            echo "::error::El APK pide permisos de red."; exit 1
+          fi
+          cp "$apk" adentro-beta.apk
+      - name: Borrar la clave del equipo de compilación
+        if: always()
+        run: rm -f "$RUNNER_TEMP/adentro.p12"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: adentro-beta
+          path: |
+            adentro-beta.apk
+            permisos.txt

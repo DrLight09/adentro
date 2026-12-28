@@ -1,0 +1,18 @@
+# Adentro para Android (nativo)
+
+La app web y el APK actual (`apk/`) siguen intactos. Esto es la reconstrucción.
+
+## Primera vez: clave de firma
+1. Ejecuta `bash android/tools/crear-clave.sh` (Linux, Git Bash o Termux).
+2. Sigue lo que imprime: dos secretos en GitHub y dos copias de seguridad.
+
+## Compilar
+Cada subida que cambie `android/` compila en GitHub Actions («Android nativo»).
+El APK está en la ejecución, en Artifacts → `adentro-beta`.
+Sin los secretos, compila y prueba, pero falla antes de publicar el APK.
+
+## Módulos
+`app` (navegación y ajustes) · `core:ui` (tema) · `core:media` (MediaStore y miniaturas) · `feature:gallery`.
+
+## Documentos
+`docs/DECISIONES.md`, `docs/INVENTARIO.md`, `docs/BANCO-DUPLICADOS.md`, `docs/EDITOR-PRUEBA.md`.

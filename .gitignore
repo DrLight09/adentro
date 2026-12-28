@@ -8,3 +8,15 @@ node_modules/
 apk/node_modules/
 apk/android/
 apk/package-lock.json
+
+# Android nativo
+android/**/build/
+android/.gradle/
+android/local.properties
+# Claves de firma: nunca en el repositorio
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.b64
+secretos.txt
