@@ -280,6 +280,18 @@ public class AdentroPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void tools(PluginCall call) {
+        ((MainActivity) getActivity()).offer(call.getData());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void immersive(PluginCall call) {
+        ((MainActivity) getActivity()).immersive(call.getBoolean("on", false));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void restore(PluginCall call) {
         JSArray files = call.getArray("files");
         new Thread(() -> {

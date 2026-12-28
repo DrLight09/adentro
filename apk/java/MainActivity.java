@@ -67,6 +67,9 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
     @Override
     public void canBack(boolean yes) { back.setEnabled(yes); }
 
+    void offer(org.json.JSONObject data) { runOnUiThread(() -> shell.offer(data)); }
+    void immersive(boolean on) { runOnUiThread(() -> shell.immersive(on)); }
+
     @Override
     public void openInTools(Uri uri, String mime) {
         web("home", () -> {});

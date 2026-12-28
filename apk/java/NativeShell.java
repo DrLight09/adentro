@@ -85,7 +85,7 @@ class NativeShell {
         android.util.TypedValue touch = new android.util.TypedValue();
         a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, touch, true);
         t.setBackgroundResource(touch.resourceId);   // respuesta visible al tocar
-        t.setOnClickListener(v -> { lib.reset(); show(id); });
+        t.setOnClickListener(v -> { lib.reset(); show(id.equals("web") ? "tools" : id); });
         bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
     }
     private void mark(String id) {
@@ -101,7 +101,11 @@ class NativeShell {
     void show(String id) {
         tab = id;
         mark(id);
-        if (id.equals("settings")) {
+        if (id.equals("tools")) {
+            mark("web");
+            body.setVisibility(View.VISIBLE);
+            tools();
+        } else if (id.equals("settings")) {
             body.setVisibility(View.VISIBLE);
             settings(null);
             host.js("window.Visor.nativeSettings()");
@@ -170,7 +174,6 @@ class NativeShell {
         r.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         r.setOnClickListener(v -> {
             boolean draft = o.optString("kind").equals("draft");
-            if (!draft) mark("web");
             act("open", o, "");
             body.setVisibility(View.INVISIBLE);
         });
@@ -201,6 +204,49 @@ class NativeShell {
         String q = org.json.JSONObject.quote(value);
         host.js("window.Visor.nativeProjects('" + action + "'," + org.json.JSONObject.quote(o.optString("kind")) + ","
             + org.json.JSONObject.quote(o.optString("id")) + "," + q + ")");
+    }
+
+    /* Herramientas: primero qué archivo; después, solo lo que se puede hacer con él */
+    private void tools() {
+        body.removeAllViews();
+        LinearLayout list = column();
+        list.setPadding(dp(16), dp(12), dp(16), dp(24));
+        list.addView(text("Herramientas", 28, INK));
+        list.addView(text("¿Con qué quieres trabajar?", 14, MUTED));
+        String[][] kinds = { { "Videos", "Editar, unir, comprimir, convertir", "video/*" },
+            { "Fotos e imágenes", "Editar, convertir, comparar, datos", "image/*" },
+            { "PDF", "Unir, organizar y más", "application/pdf" },
+            { "Otros archivos", "Documentos, audio, SVG, Markdown", "*/*" } };
+        for (String[] k : kinds) card(list, k[0], k[1], () -> {
+            body.setVisibility(View.INVISIBLE);
+            host.js("window.Visor.nativeTools('pick'," + org.json.JSONObject.quote(k[2]) + ")");
+        });
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.addView(list);
+        body.addView(scroll);
+    }
+
+    /* sin acciones = se canceló: se vuelve a la pantalla en la que se estaba */
+    void offer(org.json.JSONObject data) {
+        org.json.JSONArray actions = data.optJSONArray("actions");
+        if (actions == null) { show(tab); return; }
+        String[] names = new String[actions.length()];
+        for (int i = 0; i < names.length; i++) names[i] = actions.optJSONObject(i).optString("label");
+        android.app.AlertDialog.Builder sheet = new android.app.AlertDialog.Builder(a).setTitle(data.optString("title"))
+            .setOnCancelListener(d -> show(tab));
+        if (names.length == 0) sheet.setMessage("No hay herramientas para este tipo de archivo.").setPositiveButton("Cerrar", (d, w) -> show(tab));
+        else sheet.setItems(names, (d, w) -> {
+            mark("web");
+            body.setVisibility(View.INVISIBLE);
+            host.js("window.Visor.nativeTools('run'," + org.json.JSONObject.quote(actions.optJSONObject(w).optString("id")) + ")");
+        });
+        sheet.show();
+    }
+
+    /* un editor ocupa toda la pantalla: sin barra de secciones hasta que se cierre */
+    void immersive(boolean on) {
+        root.setVisibility(on ? View.GONE : View.VISIBLE);
+        host.insetBottom(on ? 0 : bar.getHeight());
     }
 
     /* Ajustes: data == null mientras la web lee los valores */

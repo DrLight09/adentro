@@ -9736,11 +9736,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     return box2;
   }
   async function nativeProjects(resume2, action, kind, id, value) {
-    const V4 = window.Visor, plugin = window.Capacitor.Plugins.Adentro;
+    const V4 = window.Visor, plugin2 = window.Capacitor.Plugins.Adentro;
     const send = async () => {
       const drafts = await list(), saved = (await V4.projects.list()).filter((r) => !r.auto).sort((a, b) => b.updated - a.updated);
       const when = (t) => new Date(t).toLocaleString("es", { dateStyle: "medium", timeStyle: "short" });
-      await plugin.projects({ items: [
+      await plugin2.projects({ items: [
         ...drafts.map((d) => ({ kind: "draft", id: d.id, name: d.name, thumb: d.thumb || "", sub: `Video · ${Math.round(d.length)} s · ${when(d.updated)}` })),
         ...saved.map((r) => ({ kind: "saved", id: r.id, name: r.name, thumb: "", sub: `${r.items.length} archivos · ${when(r.updated)}` }))
       ] });
@@ -9754,8 +9754,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       const list2 = kind === "draft" ? await list() : await V4.projects.list(), it = list2.find((x) => x.id === id);
       if (!it) return await send();
       if (action === "open") {
+        const ok = kind === "draft" ? "Continuar editando" : "Abrir proyecto";
+        if (!await V4.ui.confirm(`«${it.name}»`, { ok })) return await send();
         if (kind === "draft") return await resume2(it, send);
-        return await V4.projects.open(it, "replace");
+        if (await V4.projects.open(it, "replace") === false) return await send();
+        return await offer(V4.workspace.entries);
       }
       if (action === "delete") await (kind === "draft" ? remove(id) : V4.projects.remove(id));
       if (action === "rename") await (kind === "draft" ? put({ ...it, name: value }) : V4.projects.rename(it, value));
@@ -9763,8 +9766,30 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       await send();
     } catch (e) {
       console.error(e);
-      await plugin.projects({ items: [], error: e.message || String(e) });
+      await plugin2.projects({ items: [], error: e.message || String(e) });
     }
+  }
+  var plugin = () => window.Capacitor?.Plugins?.Adentro;
+  async function offer(entries) {
+    const list2 = window.Visor.actions.forSelection(entries);
+    window.__offer = { entries, list: list2 };
+    await plugin().tools({
+      title: entries.length === 1 ? entries[0].file.name : `${entries.length} archivos`,
+      actions: list2.map((a) => ({ id: a.id, label: a.label }))
+    });
+  }
+  async function nativeTools(action, value) {
+    const V4 = window.Visor;
+    if (action === "run") {
+      const { entries, list: list2 } = window.__offer, a = list2.find((x) => x.id === value);
+      document.body.classList.add("tray-hidden");
+      return V4.shell.pick(a, entries);
+    }
+    if (!await V4.ui.confirm("Elige uno o varios archivos.", { ok: "Elegir archivos" })) return plugin().tools({});
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: value });
+    input.oncancel = () => plugin().tools({});
+    input.onchange = () => offer(V4.workspace.add([...input.files]));
+    input.click();
   }
 
   // node_modules/mediabunny/dist/modules/src/misc.js
@@ -45349,12 +45374,14 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     };
     const open3 = () => {
       dialog2.showModal();
+      window.Capacitor?.Plugins?.Adentro?.immersive({ on: true });
       close = window.Visor.router.openLayer(() => {
         Promise.resolve(flush()).then(closed);
         ending.abort();
         player2?.close();
         sources.forEach((s) => s.close());
         window.Visor.awake("editor", false);
+        window.Capacitor?.Plugins?.Adentro?.immersive({ on: false });
         dialog2.close();
         dialog2.remove();
       });
@@ -45898,6 +45925,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   var openMontage = (files, montage) => run2(files, montage);
   var resume = async (d, closed) => run2(await filesOf(d), null, d, closed);
   window.Visor.drafts = { section: () => draftsSection(resume) };
+  window.Visor.nativeTools = nativeTools;
   window.Visor.nativeProjects = (...args) => nativeProjects(resume, ...args);
   window.Visor.actions.register({
     id: "video-cortar",

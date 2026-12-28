@@ -1,5 +1,5 @@
 import * as D from '../project/drafts.js';
-import { draftsSection, nativeProjects } from './drafts-list.js';
+import { draftsSection, nativeProjects, nativeTools } from './drafts-list.js';
 import { diagnose } from '../media/diagnose.js';
 /* Pantalla de cortes al estilo InShot: cursor fijo y la tira se desliza. Vista previa en lienzo; los segmentos pueden venir de varios videos. */
 import { h, mount } from '../../../shared/dom.js';
@@ -52,9 +52,10 @@ async function run(files, montage, draft, closed) {
   const iconButton = (name, fn, label) => { const b = button('', fn, label); b.className = 'ed-icon'; b.innerHTML = svg(name); return b; };
   const open = () => {
     dialog.showModal();
+    window.Capacitor?.Plugins?.Adentro?.immersive({ on: true });
     close = window.Visor.router.openLayer(() => {
       Promise.resolve(flush()).then(closed); ending.abort(); player?.close(); sources.forEach(s => s.close());
-      window.Visor.awake('editor', false); dialog.close(); dialog.remove();
+      window.Visor.awake('editor', false); window.Capacitor?.Plugins?.Adentro?.immersive({ on: false }); dialog.close(); dialog.remove();
     });
   };
   dialog.addEventListener('cancel', e => { e.preventDefault(); if (e.target === dialog) close(); });
@@ -469,6 +470,7 @@ async function run(files, montage, draft, closed) {
 export const openMontage = (files, montage) => run(files, montage);
 const resume = async (d, closed) => run(await D.filesOf(d), null, d, closed);
 window.Visor.drafts = { section: () => draftsSection(resume) };
+window.Visor.nativeTools = nativeTools;
 window.Visor.nativeProjects = (...args) => nativeProjects(resume, ...args);
 window.Visor.actions.register({
   id: 'video-cortar', order: 24, auto: false,

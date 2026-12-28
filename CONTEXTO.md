@@ -1,5 +1,11 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: Proyectos + Herramientas (27 dic, lo más nuevo). Sin compilar ni probar
+- Al tocar un proyecto: «Continuar editando» / «Abrir proyecto» en la web. Ese toque es necesario: sin él el WebView no abre el selector que recupera archivos (causa probable de que no pasara nada).
+- Herramientas nativa: tipo de archivo → elegir → hoja nativa con las acciones que sirven (`nativeTools` / `offer` en `ui/drafts-list.js`). Un proyecto guardado ofrece la misma hoja.
+- El editor oculta la barra de secciones (`immersive`) y al cerrar vuelve a donde se abrió.
+- Falta: pantallas nativas de cada herramienta (hoy solo el editor de video es de pantalla completa; las demás siguen siendo web), y «Ver» en proyectos.
+
 ## LEER PRIMERO: galería nueva (27 dic, lo más nuevo). Java sin compilar ni probar
 - `apk/java/Gallery.java`: pestañas «Fotos» (fotos y videos por mes) y «Álbumes» (Cámara = DCIM/Camera, Videos, Favoritos, y un álbum por carpeta del teléfono; Utilidades → Duplicados). Ajustes es el icono ⚙.
 - Lectura en segundo plano, listas que reciclan filas, miniaturas (lo visible primero). Selección larga: compartir y borrar. Sin chips Todo/Fotos/Videos/Carpetas.
