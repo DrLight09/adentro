@@ -1,5 +1,10 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: parpadeo, scroll, esquinas y MP4 (27 dic). Sin compilar el Java ni probar en el teléfono
+- Herramientas/Proyectos/Ajustes SIGUEN siendo web: el usuario pide pasarlas a nativo (pendiente, siguiente paso).
+- Editor: ahora dice por qué no abre un video; causa probable HEVC sin confirmar. "Convertir a MP4" ya no sale para .mp4/.m4v.
+- PCAPdroid: las conexiones a nextdns (53/853, app «Desconocido») son el DNS privado del sistema.
+
 ## LEER PRIMERO: privacidad (27 dic)
 - Ver `INFORME-PRIVACIDAD.md`. El APK ya no pide INTERNET; `apk.yml` falla si reaparece y genera `privacidad.txt`. **Sin compilar ni probar.** No añadir nada que necesite red sin avisar al usuario.
 

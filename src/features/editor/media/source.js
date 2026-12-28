@@ -7,7 +7,8 @@ export async function openSource(id, file) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-    if (!video || !await video.canDecode()) throw new Error('video no decodificable');
+    if (!video) throw new Error('el archivo no tiene pista de video');
+    if (!await video.canDecode()) throw new Error(`este teléfono no deja decodificar su video (${String(video.codec || 'códec desconocido').toUpperCase()})`);
     const zero = await video.getFirstTimestamp();
     /* se abre con cuadros estimados; los exactos (hay que recorrer el archivo) llegan después. El final no cambia. */
     const duration = await input.computeDuration() - zero;

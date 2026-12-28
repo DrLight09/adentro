@@ -13,7 +13,8 @@ body{min-height:100%;min-height:100dvh;overscroll-behavior-y:contain;-webkit-fon
 html:has(dialog:modal),html:has(dialog:modal) body{overflow:hidden;overscroll-behavior:none}
 /* solo «html» decide el rebote de la página; en «body» no tiene efecto */
 html.apk{overscroll-behavior:none}
-.apk dialog,.apk dialog *{overscroll-behavior:contain}
+/* solo el diálogo: en los hijos, «contain» frena el arrastre sobre tarjetas recortadas */
+.apk dialog{overscroll-behavior:contain}
 button,.drop,.sh-act,.tabbtn,summary{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,select,textarea{font-size:16px!important} /* evita el zoom automático de iOS */
 .wrap{max-width:960px;padding:calc(var(--sat) + 12px) 20px calc(var(--tab-h) + var(--sab) + 120px)}
@@ -200,3 +201,9 @@ body.has-files:not(.is-working) .sh-act small{font-size:.8125rem;line-height:1.3
 .xmpprops>summary{cursor:pointer;font-weight:600;color:var(--accent);min-height:40px;display:flex;align-items:center}
 .xmpprops.off{opacity:.5}
 .subchecks{margin-top:6px}
+
+/* APK: las secciones son pantallas, no ventanas: sin esquinas, mismo fondo y sin barra de desplazamiento */
+.apk dialog.cfg-screen,.apk dialog.pj-dlg{border:0;border-radius:0;box-shadow:none;background:var(--bg)}
+.apk,.apk *{scrollbar-width:none}
+.apk ::-webkit-scrollbar{display:none}
+.apk,.apk dialog{scroll-behavior:auto}

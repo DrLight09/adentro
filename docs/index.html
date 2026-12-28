@@ -313,7 +313,8 @@ body{min-height:100%;min-height:100dvh;overscroll-behavior-y:contain;-webkit-fon
 html:has(dialog:modal),html:has(dialog:modal) body{overflow:hidden;overscroll-behavior:none}
 /* solo «html» decide el rebote de la página; en «body» no tiene efecto */
 html.apk{overscroll-behavior:none}
-.apk dialog,.apk dialog *{overscroll-behavior:contain}
+/* solo el diálogo: en los hijos, «contain» frena el arrastre sobre tarjetas recortadas */
+.apk dialog{overscroll-behavior:contain}
 button,.drop,.sh-act,.tabbtn,summary{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,select,textarea{font-size:16px!important} /* evita el zoom automático de iOS */
 .wrap{max-width:960px;padding:calc(var(--sat) + 12px) 20px calc(var(--tab-h) + var(--sab) + 120px)}
@@ -500,6 +501,12 @@ body.has-files:not(.is-working) .sh-act small{font-size:.8125rem;line-height:1.3
 .xmpprops>summary{cursor:pointer;font-weight:600;color:var(--accent);min-height:40px;display:flex;align-items:center}
 .xmpprops.off{opacity:.5}
 .subchecks{margin-top:6px}
+
+/* APK: las secciones son pantallas, no ventanas: sin esquinas, mismo fondo y sin barra de desplazamiento */
+.apk dialog.cfg-screen,.apk dialog.pj-dlg{border:0;border-radius:0;box-shadow:none;background:var(--bg)}
+.apk,.apk *{scrollbar-width:none}
+.apk ::-webkit-scrollbar{display:none}
+.apk,.apk dialog{scroll-behavior:auto}
 /* Lector de Markdown */
 .md-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
 .md-bar select{font:inherit;min-height:44px;max-width:100%;background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:5px;padding:0 10px}
@@ -1401,6 +1408,8 @@ html.apk body.has-files:not(.mode-host){padding-bottom:0}
 .ed-sheet .ed-out-row button{flex:1;background:#2e2c3b}
 .ed .ed-sheet .ed-out-row .main{background:var(--accent);color:var(--on-accent);font-weight:600}
 .ed-block{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+.ed-report{width:100%;box-sizing:border-box;font-size:.75rem!important;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 .cmpv{display:flex;flex-direction:column;height:100%;min-height:0;background:#110f14;color:#f2f4f3;color-scheme:dark}
 .cmpv-bar{flex:none;display:flex;align-items:center;gap:8px;position:static;margin:0;padding:calc(var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px) 10px 8px;background:none}
 .cmpv-space{flex:1}
@@ -9553,130 +9562,6 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
 })();
 </script>
 <script>(() => {
-  // src/shared/dom.js
-  function h(tag, attrs = {}, ...kids) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v == null || v === false) continue;
-      if (k === "class") node.className = v;
-      else if (k === "text") node.textContent = v;
-      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-      else if (k in node && !k.startsWith("aria")) node[k] = v;
-      else node.setAttribute(k, v);
-    }
-    node.append(...clean(kids));
-    return node;
-  }
-  var clean = (kids) => kids.flat(Infinity).filter((c) => c != null && c !== false && c !== "");
-  function mount(node, ...kids) {
-    node.replaceChildren(...clean(kids));
-    return node;
-  }
-  var PATHS = {
-    back: "M15 18l-6-6 6-6",
-    next: "M9 18l6-6-6-6",
-    plus: "M12 5v14M5 12h14",
-    check: "M5 12l5 5 9-10",
-    filter: "M3 5h18l-7 8v6l-4-2v-4z",
-    more: "M5 12h.01M12 12h.01M19 12h.01",
-    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
-    pause: "M8 5v14M16 5v14",
-    volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
-    muted: "M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6",
-    expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
-    info: "M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
-    play: "M8 5l11 7-11 7z",
-    close: "M6 6l12 12M18 6L6 18"
-  };
-  function icon(name) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg2 = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
-    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg2.setAttribute(k, v);
-    path2.setAttribute("d", PATHS[name]);
-    svg2.append(path2);
-    return svg2;
-  }
-
-  // src/features/editor/timing/frames.js
-  function boundsOf(times2, duration2) {
-    const n2 = times2.length, last3 = times2[n2 - 1];
-    const end = duration2 > last3 ? duration2 : last3 + (last3 - times2[n2 - 2] || 1 / 30);
-    return [...times2, end];
-  }
-  function boundAt(bounds, t) {
-    let a = 0, b = bounds.length - 1;
-    while (a < b) {
-      const m = a + b >> 1;
-      if (bounds[m] < t) a = m + 1;
-      else b = m;
-    }
-    return a && t - bounds[a - 1] <= bounds[a] - t ? a - 1 : a;
-  }
-
-  // src/features/editor/project/clips.js
-  var newId = (clips) => 1 + clips.reduce((m, c) => Math.max(m, c.id), 0);
-  var fullClip = (input, bounds) => ({ id: 1, input, in: bounds[0], out: bounds.at(-1) });
-  var at = (clips, id) => clips.findIndex((c) => c.id === id);
-  function split(clips, id, t, bounds) {
-    const i = at(clips, id), c = clips[i];
-    if (!c) return clips;
-    const cut = bounds[boundAt(bounds, t)];
-    if (cut <= c.in || cut >= c.out) return clips;
-    return clips.toSpliced(i, 1, { ...c, out: cut }, { ...c, id: newId(clips), in: cut });
-  }
-  function nudge(clips, id, edge, n2, bounds) {
-    const i = at(clips, id), c = clips[i];
-    if (!c) return clips;
-    const lo = edge === "in" ? 0 : boundAt(bounds, c.in) + 1;
-    const hi = edge === "in" ? boundAt(bounds, c.out) - 1 : bounds.length - 1;
-    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
-    return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
-  }
-  var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
-  function move(clips, id, to) {
-    const i = at(clips, id);
-    const j = Math.min(clips.length - 1, Math.max(0, to));
-    return i < 0 || i === j ? clips : clips.toSpliced(i, 1).toSpliced(j, 0, clips[i]);
-  }
-  function add(clips, clip, after) {
-    const i = at(clips, after);
-    return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
-  }
-  function precut(clips, id, mode, a, b, bounds) {
-    const i = at(clips, id), c = clips[i];
-    const ranges = mode === "trim" ? [[bounds[a], bounds[b]]] : mode === "cut" ? [[c.in, bounds[a]], [bounds[b], c.out]] : [[c.in, bounds[a]], [bounds[a], c.out]];
-    const parts = ranges.filter(([from, to]) => to > from).map(([from, to], k) => ({ ...c, id: k ? newId(clips) : c.id, in: from, out: to }));
-    return parts.length ? { clips: clips.toSpliced(i, 1, ...parts), select: parts.at(-1).id } : { clips, select: id };
-  }
-
-  // src/features/editor/timing/timeline.js
-  var speedOf = (c) => c.speed || 1;
-  var lengthOf = (c) => (c.out - c.in) / speedOf(c);
-  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + lengthOf(c), 0);
-  function indexAt(clips, t) {
-    let i = 0, start2 = 0;
-    while (i < clips.length - 1 && t >= start2 + lengthOf(clips[i]) - 1e-6) start2 += lengthOf(clips[i++]);
-    return i;
-  }
-  function locate(clips, t, boundsFor) {
-    const i = indexAt(clips, t), c = clips[i], bounds = boundsFor(c), src = c.in + Math.max(0, t - startOf(clips, i)) * speedOf(c);
-    let f = boundAt(bounds, src);
-    if (bounds[f] > src + 1e-6) f--;
-    return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
-  }
-  var runs = (clips) => clips.reduce((list, c) => {
-    const p = list.at(-1);
-    if (p && p.input === c.input && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
-    else list.push({ input: c.input, in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
-    return list;
-  }, []);
-
-  // src/features/editor/project/history.js
-  var start = (state2) => ({ past: [], now: state2, future: [] });
-  var commit = (h2, next2, limit = 200) => next2 === h2.now ? h2 : { past: [...h2.past, h2.now].slice(-limit), now: next2, future: [] };
-  var undo = (h2) => h2.past.length ? { past: h2.past.slice(0, -1), now: h2.past.at(-1), future: [h2.now, ...h2.future] } : h2;
-  var redo = (h2) => h2.future.length ? { past: [...h2.past, h2.now], now: h2.future[0], future: h2.future.slice(1) } : h2;
-
   // node_modules/mediabunny/dist/modules/src/misc.js
   function assert(x) {
     if (!x) {
@@ -43749,6 +43634,193 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   }
   globalThis[MEDIABUNNY_LOADED_SYMBOL] = true;
 
+  // src/features/editor/media/diagnose.js
+  var limit = (p, ms = 15e3) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("sin respuesta")), ms))]);
+  function player(file) {
+    const v = document.createElement("video"), url2 = URL.createObjectURL(file);
+    v.muted = true;
+    v.preload = "auto";
+    return limit(new Promise((ok, no) => {
+      v.onloadeddata = () => ok(`abre, ${v.videoWidth}×${v.videoHeight}`);
+      v.onerror = () => no(new Error(`error ${v.error?.code}: ${v.error?.message || ""}`));
+      v.src = url2;
+    })).finally(() => {
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url2);
+    });
+  }
+  async function diagnose(file) {
+    const lines = [`Archivo: ${file.name}`, `Tamaño: ${file.size} bytes · tipo: ${file.type || "sin tipo"}`, `Sistema: ${navigator.userAgent}`];
+    const step = async (name, run3) => {
+      try {
+        const r = await limit(Promise.resolve().then(run3));
+        lines.push(`OK ${name}: ${r}`);
+        return r;
+      } catch (e) {
+        lines.push(`FALLA ${name}: ${e?.name || ""} ${e?.message || e}`);
+        return null;
+      }
+    };
+    await step("leer inicio", async () => (await file.slice(0, 65536).arrayBuffer()).byteLength);
+    await step("leer final", async () => (await file.slice(-65536).arrayBuffer()).byteLength);
+    await step("reproductor del sistema", () => player(file));
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      await step("formato", async () => (await input.getFormat()).name);
+      let video = null;
+      await step("pista de video", async () => {
+        video = await input.getPrimaryVideoTrack();
+        if (!video) throw new Error("no hay");
+        return video.codec || "códec desconocido";
+      });
+      if (video) {
+        await step("códec exacto", () => video.getCodecParameterString());
+        await step("medidas", async () => `${await video.getDisplayWidth()}×${await video.getDisplayHeight()}`);
+        await step("color", async () => JSON.stringify(await video.getColorSpace()));
+        await step("WebCodecs lo admite", async () => String(await video.canDecode()));
+        await step("duración", () => input.computeDuration());
+        await step("cuadros por segundo", async () => (await video.computePacketStats(90)).averagePacketRate);
+        await step("decodificar un cuadro", async () => {
+          const shot = await new CanvasSink(video, { height: 104 }).getCanvas(await video.getFirstTimestamp());
+          if (!shot) throw new Error("no salió ningún cuadro");
+          return "sí";
+        });
+      }
+      await step("audio", async () => {
+        const a = await input.getPrimaryAudioTrack();
+        return a ? `${a.codec}, se puede decodificar: ${await a.canDecode()}` : "sin audio";
+      });
+    } finally {
+      input.dispose();
+    }
+    return lines.join("\n");
+  }
+
+  // src/shared/dom.js
+  function h(tag, attrs = {}, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else if (k in node && !k.startsWith("aria")) node[k] = v;
+      else node.setAttribute(k, v);
+    }
+    node.append(...clean(kids));
+    return node;
+  }
+  var clean = (kids) => kids.flat(Infinity).filter((c) => c != null && c !== false && c !== "");
+  function mount(node, ...kids) {
+    node.replaceChildren(...clean(kids));
+    return node;
+  }
+  var PATHS = {
+    back: "M15 18l-6-6 6-6",
+    next: "M9 18l6-6-6-6",
+    plus: "M12 5v14M5 12h14",
+    check: "M5 12l5 5 9-10",
+    filter: "M3 5h18l-7 8v6l-4-2v-4z",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+    pause: "M8 5v14M16 5v14",
+    volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
+    muted: "M4 9v6h4l5 4V5L8 9zM17 9l5 6M22 9l-5 6",
+    expand: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+    info: "M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z",
+    play: "M8 5l11 7-11 7z",
+    close: "M6 6l12 12M18 6L6 18"
+  };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg2 = document.createElementNS(ns, "svg"), path2 = document.createElementNS(ns, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 20, height: 20, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg2.setAttribute(k, v);
+    path2.setAttribute("d", PATHS[name]);
+    svg2.append(path2);
+    return svg2;
+  }
+
+  // src/features/editor/timing/frames.js
+  function boundsOf(times2, duration2) {
+    const n2 = times2.length, last3 = times2[n2 - 1];
+    const end = duration2 > last3 ? duration2 : last3 + (last3 - times2[n2 - 2] || 1 / 30);
+    return [...times2, end];
+  }
+  function boundAt(bounds, t) {
+    let a = 0, b = bounds.length - 1;
+    while (a < b) {
+      const m = a + b >> 1;
+      if (bounds[m] < t) a = m + 1;
+      else b = m;
+    }
+    return a && t - bounds[a - 1] <= bounds[a] - t ? a - 1 : a;
+  }
+
+  // src/features/editor/project/clips.js
+  var newId = (clips) => 1 + clips.reduce((m, c) => Math.max(m, c.id), 0);
+  var fullClip = (input, bounds) => ({ id: 1, input, in: bounds[0], out: bounds.at(-1) });
+  var at = (clips, id) => clips.findIndex((c) => c.id === id);
+  function split(clips, id, t, bounds) {
+    const i = at(clips, id), c = clips[i];
+    if (!c) return clips;
+    const cut = bounds[boundAt(bounds, t)];
+    if (cut <= c.in || cut >= c.out) return clips;
+    return clips.toSpliced(i, 1, { ...c, out: cut }, { ...c, id: newId(clips), in: cut });
+  }
+  function nudge(clips, id, edge, n2, bounds) {
+    const i = at(clips, id), c = clips[i];
+    if (!c) return clips;
+    const lo = edge === "in" ? 0 : boundAt(bounds, c.in) + 1;
+    const hi = edge === "in" ? boundAt(bounds, c.out) - 1 : bounds.length - 1;
+    const value = bounds[Math.min(hi, Math.max(lo, boundAt(bounds, c[edge]) + n2))];
+    return value === c[edge] ? clips : clips.with(i, { ...c, [edge]: value });
+  }
+  var remove = (clips, id) => clips.length > 1 && at(clips, id) >= 0 ? clips.filter((c) => c.id !== id) : clips;
+  function move(clips, id, to) {
+    const i = at(clips, id);
+    const j = Math.min(clips.length - 1, Math.max(0, to));
+    return i < 0 || i === j ? clips : clips.toSpliced(i, 1).toSpliced(j, 0, clips[i]);
+  }
+  function add(clips, clip, after) {
+    const i = at(clips, after);
+    return clips.toSpliced(i < 0 ? clips.length : i + 1, 0, { ...clip, id: newId(clips) });
+  }
+  function precut(clips, id, mode, a, b, bounds) {
+    const i = at(clips, id), c = clips[i];
+    const ranges = mode === "trim" ? [[bounds[a], bounds[b]]] : mode === "cut" ? [[c.in, bounds[a]], [bounds[b], c.out]] : [[c.in, bounds[a]], [bounds[a], c.out]];
+    const parts = ranges.filter(([from, to]) => to > from).map(([from, to], k) => ({ ...c, id: k ? newId(clips) : c.id, in: from, out: to }));
+    return parts.length ? { clips: clips.toSpliced(i, 1, ...parts), select: parts.at(-1).id } : { clips, select: id };
+  }
+
+  // src/features/editor/timing/timeline.js
+  var speedOf = (c) => c.speed || 1;
+  var lengthOf = (c) => (c.out - c.in) / speedOf(c);
+  var startOf = (clips, i) => clips.slice(0, i).reduce((s, c) => s + lengthOf(c), 0);
+  function indexAt(clips, t) {
+    let i = 0, start2 = 0;
+    while (i < clips.length - 1 && t >= start2 + lengthOf(clips[i]) - 1e-6) start2 += lengthOf(clips[i++]);
+    return i;
+  }
+  function locate(clips, t, boundsFor) {
+    const i = indexAt(clips, t), c = clips[i], bounds = boundsFor(c), src = c.in + Math.max(0, t - startOf(clips, i)) * speedOf(c);
+    let f = boundAt(bounds, src);
+    if (bounds[f] > src + 1e-6) f--;
+    return { i, frame: Math.max(boundAt(bounds, c.in), Math.min(f, boundAt(bounds, c.out) - 1)) };
+  }
+  var runs = (clips) => clips.reduce((list, c) => {
+    const p = list.at(-1);
+    if (p && p.input === c.input && Math.abs(p.out - c.in) < 1e-6 && !p.mute === !c.mute && speedOf(p) === speedOf(c)) p.out = c.out;
+    else list.push({ input: c.input, in: c.in, out: c.out, mute: c.mute, speed: speedOf(c), at: p ? p.at + lengthOf(p) : 0 });
+    return list;
+  }, []);
+
+  // src/features/editor/project/history.js
+  var start = (state2) => ({ past: [], now: state2, future: [] });
+  var commit = (h2, next2, limit2 = 200) => next2 === h2.now ? h2 : { past: [...h2.past, h2.now].slice(-limit2), now: next2, future: [] };
+  var undo = (h2) => h2.past.length ? { past: h2.past.slice(0, -1), now: h2.past.at(-1), future: [h2.now, ...h2.future] } : h2;
+  var redo = (h2) => h2.future.length ? { past: [...h2.past, h2.now], now: h2.future[0], future: h2.future.slice(1) } : h2;
+
   // src/features/editor/preview/scrub.js
   var AHEAD = 1.5;
   var MEMORY = 128 << 20;
@@ -44048,7 +44120,8 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     try {
       const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
-      if (!video || !await video.canDecode()) throw new Error("video no decodificable");
+      if (!video) throw new Error("el archivo no tiene pista de video");
+      if (!await video.canDecode()) throw new Error(`este teléfono no deja decodificar su video (${String(video.codec || "códec desconocido").toUpperCase()})`);
       const zero = await video.getFirstTimestamp();
       const duration2 = await input.computeDuration() - zero;
       const fps2 = (await video.computePacketStats(90)).averagePacketRate || 30;
@@ -45038,7 +45111,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
     const first2 = files[0];
     const video = h("canvas", { class: "ed-view" });
     const sources = /* @__PURE__ */ new Map(), ending = new AbortController();
-    let player, playing2 = false;
+    let player2, playing2 = false;
     const time = h("span", { class: "ed-time" }, "Leyendo…");
     const track = h("div", { class: "ed-track" }), strip = h("div", { class: "ed-strip" }, track);
     const result = h("div", { class: "ed-result" });
@@ -45060,7 +45133,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
       dialog2.showModal();
       close = window.Visor.router.openLayer(() => {
         ending.abort();
-        player?.close();
+        player2?.close();
         sources.forEach((s) => s.close());
         window.Visor.awake("editor", false);
         dialog2.close();
@@ -45080,7 +45153,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         const { i, frame } = here(), bounds = boundsFor(clips()[i]);
         const text = `${fmt(pos)} / ${fmt(total())}` + (sources.size > 1 ? ` · ${sourceOf(clips()[i]).file.name}` : "");
         if (time.textContent !== text) time.textContent = text;
-        if (seek2) player.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
+        if (seek2) player2.seek((bounds[frame] + bounds[frame + 1]) / 2, history.now, i);
         return i;
       }, place = function() {
         strip.scrollLeft = pos * pps;
@@ -45146,7 +45219,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           track.style.marginLeft = (edge === "in" ? (now.in - c.in) / speedOf(c) * pps : 0) - extra + "px";
           draw2(next2);
           const f = boundAt(bounds, now[edge]) - (edge === "out" ? 1 : 0);
-          player.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next2 }, i0);
+          player2.seek((bounds[f] + bounds[f + 1]) / 2, { ...history.now, clips: next2 }, i0);
           time.textContent = `Dura ${fmt(lengthOf(now))}`;
         };
         const push = () => {
@@ -45185,7 +45258,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         addEventListener("pointerup", stop2);
         addEventListener("pointercancel", stop2);
       }, pause2 = function() {
-        player?.stop();
+        player2?.stop();
         playing2 = false;
         play.innerHTML = svg("play");
         window.Visor.awake("editor", false);
@@ -45195,7 +45268,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         playing2 = true;
         play.innerHTML = svg("pause");
         window.Visor.awake("editor", true);
-        player.play(history.now, pos, (t) => {
+        player2.play(history.now, pos, (t) => {
           pos = t;
           place();
           show2(false);
@@ -45216,7 +45289,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           clip: c,
           source: sourceOf(c),
           fmt,
-          preview: (f) => player.seek((bounds[f] + bounds[f + 1]) / 2, history.now, i),
+          preview: (f) => player2.seek((bounds[f] + bounds[f + 1]) / 2, history.now, i),
           apply: (mode, a, b) => {
             const r = precut(clips(), c.id, mode, a, b, bounds);
             choose(r.clips, r.select);
@@ -45253,10 +45326,11 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           source,
           () => !ending.signal.aborted,
           () => tape.view(),
-          () => playing2 || player.busy()
+          () => playing2 || player2.busy()
         )).catch((e) => console.error(e));
       };
       open2();
+      let why2 = "";
       const addSource = async (file, id = newSourceId(sources.keys())) => {
         const known = [...sources.values()].find((s) => findFile(refOf(s.id, s.file), [file]));
         if (known) return known;
@@ -45274,6 +45348,7 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
           return source;
         } catch (e) {
           console.error(e);
+          why2 = e.message || String(e);
           return null;
         } finally {
           clearTimeout(slow);
@@ -45327,12 +45402,26 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
         }, []);
       }
       dialog2.classList.remove("loading");
+      const report = async (bad) => {
+        mount(result, "Analizando el fallo…");
+        const text = (await Promise.all(bad.map(diagnose))).join("\n\n");
+        const box2 = Object.assign(document.createElement("textarea"), { readOnly: true, rows: 12, value: text, className: "ed-report" });
+        const copy = button("Copiar informe", () => {
+          box2.select();
+          document.execCommand("copy");
+          copy.textContent = "Copiado";
+        });
+        mount(result, copy, box2);
+      };
+      const broken = files.filter((f) => failed.includes(f.name));
       if (!list.length) {
-        time.textContent = "No se puede editar este video. Prueba a convertirlo a MP4.";
+        time.textContent = "No se puede editar este video: " + (why2 || "no se pudo leer") + ".";
+        report(broken.length ? broken : files);
         return;
       }
       if (failed.length) result.textContent = "No se pudo abrir: " + failed.join(", ");
-      player = createPlayer(video, sources);
+      if (broken.length) report(broken);
+      player2 = createPlayer(video, sources);
       let history = start({ format: saved?.format || FORMAT, clips: list });
       let pos = 0, selected = null, pps = 26, undo2, redo2, scrolled = 0, dragging = false, held = false;
       const sourceOf = (c) => sources.get(c.input), boundsFor = (c) => sourceOf(c).bounds;
@@ -46057,8 +46146,8 @@ ${names}${lost.length > 5 ? `
   function judgeFine({ blocks, sound, detail, heard }, level2) {
     if (!detail && !sound) return detail;
     const [, base, backed] = LIMITS.find(([min]) => level2.video >= min);
-    const limit = heard && sound < 0.08 ? backed : base;
-    return sound < 0.15 && blocks.filter((x) => x > limit).length <= 1;
+    const limit2 = heard && sound < 0.08 ? backed : base;
+    return sound < 0.15 && blocks.filter((x) => x > limit2).length <= 1;
   }
 
   // src/features/visor/analysis/fine.js
@@ -49177,7 +49266,7 @@ ${failed.join("\n")}` : ""));
   }
 
   // src/features/visor/compare/panel.js
-  function diagnose(x, y) {
+  function diagnose2(x, y) {
     const button = h("button", { type: "button", class: "btn", text: "Copiar diagnóstico de duplicados" });
     button.onclick = async () => {
       button.disabled = true;
@@ -49234,7 +49323,7 @@ ${failed.join("\n")}` : ""));
         )))
       )),
       ...extra,
-      ...items[a].video && items[b].video ? [diagnose(items[a], items[b])] : [],
+      ...items[a].video && items[b].video ? [diagnose2(items[a], items[b])] : [],
       ...actions ? [h("h3", { text: "¿Cuál conservas?" }), ...items.map((it, k) => h(
         "div",
         { class: "cmpv-file" },
@@ -49266,12 +49355,12 @@ ${failed.join("\n")}` : ""));
         open2(items, { ...options, shown, pair: pair2, mode: stage.view.mode, measure: false });
       };
       const bring = () => rest.map((it, j) => [L.length + j, `Traer: ${it.file.name}`]);
-      let player = null;
+      let player2 = null;
       const frames2 = [];
       const offsetsNow = L.map(() => 0);
-      const stage = createStage(L, { offsets: offsetsNow, playing: () => !!player?.playing, busy: () => !!player?.busy }), urls = stage.urls, videos = L.some((i) => i.timed);
+      const stage = createStage(L, { offsets: offsetsNow, playing: () => !!player2?.playing, busy: () => !!player2?.busy }), urls = stage.urls, videos = L.some((i) => i.timed);
       const s = session = { L, stage, alive: true, search: 0 };
-      player = s.player = createPlayer2(L, stage.media, () => tick2(), offsetsNow, { frames: frames2, onSettled: () => stage.screen.present(true) });
+      player2 = s.player = createPlayer2(L, stage.media, () => tick2(), offsetsNow, { frames: frames2, onSettled: () => stage.screen.present(true) });
       const btn = (text, onclick, cls = "") => h("button", { type: "button", class: "cmpv-btn " + cls, text, onclick });
       const iconBtn = (name, label, onclick) => h("button", { type: "button", class: "vz-dark", "aria-label": label, title: label, onclick }, icon(name));
       const pick = (label, list, value, onchange) => {
@@ -49298,15 +49387,15 @@ ${failed.join("\n")}` : ""));
       const pairB = pick("Segundo archivo", names, 1, (v) => v < L.length ? setPair(stage.view.a, v) : swap(stage.view.b, rest[v - L.length], [stage.view.a, stage.view.b]));
       const others = rest.length ? [pick("Cambiar el archivo " + letter(L.length - 1), [[-1, `Otros ${rest.length} archivos…`], ...rest.map((it, j) => [j, it.file.name])], -1, (j) => j >= 0 && swap(L.length - 1, rest[j]))] : [];
       const pair = h("div", { class: "cmpv-pair", hidden: true }, pairA, h("span", { text: "y" }), pairB);
-      const play = btn("Reproducir", () => player.toggle(), "cmpv-play");
+      const play = btn("Reproducir", () => player2.toggle(), "cmpv-play");
       const clock = h("span", { class: "cmpv-clock" });
       const seek2 = h("input", { type: "range", class: "cmpv-seek", min: 0, step: 0.01, "aria-label": "Instante", oninput: () => {
         const t = +seek2.value;
-        player.pause();
-        player.seek(t);
+        player2.pause();
+        player2.seek(t);
       } });
-      const step = (dir) => player.step(dir);
-      const sound = pick("Sonido", [[-1, "Sin sonido"]], -1, (k) => player.listen(k));
+      const step = (dir) => player2.step(dir);
+      const sound = pick("Sonido", [[-1, "Sin sonido"]], -1, (k) => player2.listen(k));
       sound.disabled = true;
       Promise.all(L.map((it) => it.audio ? true : it.timed ? hasAudio(it.file) : false)).then((list) => {
         list.forEach((yes, k) => {
@@ -49335,19 +49424,19 @@ ${failed.join("\n")}` : ""));
             say(`El desfase va en segundos y aquí solo puede ir de ${low} a ${high}.`);
           }
           touched.add(k);
-          player.setOffset(k, value);
+          player2.setOffset(k, value);
           remember2(k, value, true);
         } });
         const nudge2 = (dir) => hold((dir > 0 ? "+" : "−") + "1 cuadro", () => {
           touched.add(k);
-          input.value = Math.round((player.offsets[k] + dir / (it.fps || 30)) * 1e3) / 1e3;
-          player.setOffset(k, +input.value);
+          input.value = Math.round((player2.offsets[k] + dir / (it.fps || 30)) * 1e3) / 1e3;
+          player2.setOffset(k, +input.value);
           remember2(k, +input.value, true);
         });
         return [h("div", { class: "cmpv-offset" }, h("span", { text: `Desfase ${letter(k)} (s)` }), nudge2(-1), input, nudge2(1), btn("Alinear solo", () => autoAlign(k, true)), btn("Buscar parte repetida", () => findPart(k)), btn("Unir lo mejor", () => {
-          const plan = planJoin(L[0], L[k], player.offsets[k]);
+          const plan = planJoin(L[0], L[k], player2.offsets[k]);
           if (!plan) return say("Con este desfase no comparten ningún tramo.");
-          player.pause();
+          player2.pause();
           say("Abro el editor con la unión. Revisa los cortes antes de exportar.");
           openMontage([L[0].file, L[k].file], plan);
         }))];
@@ -49388,7 +49477,7 @@ ${failed.join("\n")}` : ""));
         L[k].turned = on;
         stage.media[k].toggleAttribute("data-turned", on);
         if (on) stage.media[k].dataset.turned = "1";
-        player.seek(player.time);
+        player2.seek(player2.time);
       };
       L.forEach((it, k) => {
         it.turned = false;
@@ -49437,8 +49526,8 @@ ${failed.join("\n")}` : ""));
           else if (!saved2?.manual || force) remember2(k, r.offset, false);
           if (!r || r.quality < GOOD) return say(`No encontré el mismo momento en ${name}. Puedes reintentar o usar «Desfase».`, () => autoAlign(k, true));
           offsetInputs[k].value = r.offset;
-          player.setOffset(k, r.offset);
-          player.seek(player.start);
+          player2.setOffset(k, r.offset);
+          player2.seek(player2.start);
           say(`${name} alineado (${r.offset.toLocaleString("es-CO")} s). Se compara solo el tramo común.${r.quality >= SURE ? "" : " Revísalo a ojo."}`);
         } catch (e) {
           if (s.alive) say("No pude alinear: " + e.message, () => autoAlign(k, true));
@@ -49450,7 +49539,7 @@ ${failed.join("\n")}` : ""));
         finding = true;
         const A = letter(0), B = letter(k), at2 = duration;
         try {
-          player.pause();
+          player2.pause();
           const r = await sharedPart(L[0], L[k], { stopped: () => !s.alive, progress: (p) => {
             if (s.alive) say(`Buscando la parte repetida (puede tardar varios minutos)… ${Math.round(p * 100)} %`);
           } });
@@ -49459,9 +49548,9 @@ ${failed.join("\n")}` : ""));
           const offset = r.b - r.a;
           touched.add(k);
           offsetInputs[k].value = offset;
-          player.setOffset(k, offset);
+          player2.setOffset(k, offset);
           remember2(k, offset, true);
-          player.seek(r.a);
+          player2.seek(r.a);
           const [head, tail, join, from] = r.a >= r.b ? [A, B, r.a, r.b] : [B, A, r.b, r.a];
           say(`Se repite unos ${at2(r.length)}: ${A} ${at2(r.a)}–${at2(r.a + r.length)} = ${B} ${at2(r.b)}–${at2(r.b + r.length)}. Para unirlos: ${head} desde el inicio hasta ${at2(join)} y luego ${tail} desde ${at2(from)}.`);
         } catch (e) {
@@ -49474,11 +49563,11 @@ ${failed.join("\n")}` : ""));
         for (let k = 1; k < L.length && s.alive; k++) if (L[0].video && L[k].video && (needsMoment(L[0], L[k]) || await store2()?.get(key(k)).catch(() => null))) await autoAlign(k);
       }
       function tick2() {
-        seek2.min = player.start;
-        seek2.max = player.duration || 1;
-        seek2.value = player.time;
-        clock.textContent = player.playing ? `${duration(Math.floor(player.time - player.start), "auto")} / ${duration(player.duration - player.start, "auto")}` : stamp(player.time);
-        play.textContent = player.playing ? "Pausa" : "Reproducir";
+        seek2.min = player2.start;
+        seek2.max = player2.duration || 1;
+        seek2.value = player2.time;
+        clock.textContent = player2.playing ? `${duration(Math.floor(player2.time - player2.start), "auto")} / ${duration(player2.duration - player2.start, "auto")}` : stamp(player2.time);
+        play.textContent = player2.playing ? "Pausa" : "Reproducir";
       }
       const quality2 = h("div", { class: "cmpv-quality" });
       const measureBtn = h("button", { type: "button", class: "btn primary", text: "¿Cuál tiene mejor calidad?", onclick: () => runQuality() });
@@ -49490,7 +49579,7 @@ ${failed.join("\n")}` : ""));
         if (!at2 && Math.abs(x.w / x.h - y.w / y.h) / (x.w / x.h) > 0.02) return "No calculo SSIM porque tienen proporciones distintas.";
         const small2 = x.w * x.h <= y.w * y.h ? x : y, k = Math.min(1, 1280 / Math.max(small2.w, small2.h));
         const w = Math.max(8, Math.round(small2.w * k)), hh = Math.max(8, Math.round(small2.h * k));
-        const shift = player.offsets[b] - player.offsets[a], res = [];
+        const shift = player2.offsets[b] - player2.offsets[a], res = [];
         const load2 = async (i) => {
           const el = h(L[i].video ? "video" : "img", { muted: true, preload: "auto" });
           const ready = waitFor(el, L[i].video ? "loadeddata" : "load");
@@ -49518,7 +49607,7 @@ ${failed.join("\n")}` : ""));
                 el.currentTime = time;
                 await seeked;
               }
-              res.push({ ...similarity(common(ea, a), common(eb, b), w, hh), t: t - player.offsets[a] });
+              res.push({ ...similarity(common(ea, a), common(eb, b), w, hh), t: t - player2.offsets[a] });
             }
           }
         } finally {
@@ -49537,8 +49626,8 @@ ${failed.join("\n")}` : ""));
       function showQuality({ fid, worst, reports }) {
         s.worst = worst;
         mount(quality2, ...[fid ? h("p", { class: "cmpv-ssim", text: fid }) : null, fid && worst != null ? h("button", { type: "button", class: "btn", text: "Ver el momento más distinto", onclick: () => {
-          player.pause();
-          player.seek(worst);
+          player2.pause();
+          player2.seek(worst);
           setMode("diff");
         } }) : null, qualityTable(reports, L.map((_, i) => letter(i)))]);
         measureBtn.textContent = "Volver a medir";
@@ -49580,11 +49669,11 @@ ${failed.join("\n")}` : ""));
         extra: [h("p", { class: "cmpv-like", text: "Análisis opcional y más lento: mide nitidez, ruido, audio y cuánto difieren, para decidir cuál conservar." }), measureBtn, quality2],
         actions: !options.review,
         keep: async (it) => {
-          player.pause();
+          player2.pause();
           if (await removeItems(L.filter((x) => x !== it), L.length - 1 + " archivos de esta comparación", [it])) onClose();
         },
         remove: async (it) => {
-          player.pause();
+          player2.pause();
           if (await removeItems([it], "«" + it.file.name + "»", L.filter((x) => x !== it))) onClose();
         }
       });
@@ -49634,8 +49723,8 @@ ${failed.join("\n")}` : ""));
       let link;
       const saved = h("span", { role: "status" });
       const joinButton = h("button", { type: "button", class: "cmpv-btn", hidden: true, text: "Guardar combinado", onclick: async () => {
-        const at2 = stage.view.place, shift = player.offsets[at2.k] - player.offsets[at2.base];
-        player.pause();
+        const at2 = stage.view.place, shift = player2.offsets[at2.k] - player2.offsets[at2.base];
+        player2.pause();
         joinButton.disabled = true;
         saved.textContent = "Combinando…";
         try {
@@ -49751,7 +49840,7 @@ ${failed.join("\n")}` : ""));
           } else if (it.fps == null) it.fps = await measureFps(it.file);
           if (!s.alive) return;
         }
-        player.refresh();
+        player2.refresh();
         refill();
       })();
     }
@@ -54598,7 +54687,7 @@ window.__svgCut = { cut, panel, matrix, polyPlanes };
     label: 'Convertir a MP4', desc: 'Analiza el video y lo pasa a MP4 sin perder calidad cuando es posible.',
     title: 'Convertir a MP4',
     lede: 'Elige la mejor forma de convertirlo: primero intenta solo cambiar el contenedor (sin recodificar); si no se puede, usa H.264 y AAC con alta calidad.',
-    accepts: es => es.length === 1 && (Visor.is(es[0], 'video') || EXTS.test(es[0].name)),
+    accepts: es => es.length === 1 && (Visor.is(es[0], 'video') || EXTS.test(es[0].name)) && !/\.(mp4|m4v)$/i.test(es[0].name),
     confirmLeave: () => !Engine.busy || Visor.ui.confirm('Hay una conversión en curso. Si sales, se cancela. ¿Salir?', { ok: 'Salir', danger: true }),
     async render(host, files) {
       const file = files[0], my = ++session, live = () => my === session && host.isConnected;

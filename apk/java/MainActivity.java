@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
         ((AdentroPlugin) getBridge().getPlugin("Adentro").getInstance()).attach();
         // Sin el estirón de Android al llegar al borde.
         getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
+        getBridge().getWebView().setVerticalScrollBarEnabled(false);
         back = new OnBackPressedCallback(false) {
             @Override public void handleOnBackPressed() { shell.show("home"); }
         };

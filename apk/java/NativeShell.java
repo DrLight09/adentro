@@ -87,15 +87,19 @@ class NativeShell {
         tab = id;
         mark(id);
         boolean own = id.equals("home") || id.equals("gallery");
-        // nunca GONE: sin el cuerpo la barra sube arriba del todo
-        body.setVisibility(View.VISIBLE);
-        body.removeAllViews();
-        if (id.equals("home")) home();
-        else if (id.equals("gallery")) gallery();
-        // el fondo tapa la web hasta que la sección pedida esté abierta
-        else host.web(id.equals("web") ? "home" : id, () -> body.postDelayed(() -> {
-            if (tab.equals(id)) body.setVisibility(View.INVISIBLE);
-        }, 120));
+        if (own) {
+            // nunca GONE: sin el cuerpo la barra sube arriba del todo
+            body.setVisibility(View.VISIBLE);
+            body.removeAllViews();
+            if (id.equals("home")) home(); else gallery();
+        } else {
+            // la pantalla anterior se queda hasta que la web esté lista: sin destello negro
+            host.web(id.equals("web") ? "home" : id, () -> body.postDelayed(() -> {
+                if (!tab.equals(id)) return;
+                body.setVisibility(View.INVISIBLE);
+                body.removeAllViews();
+            }, 120));
+        }
         host.nativeShown(id);
     }
 

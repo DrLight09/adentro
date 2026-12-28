@@ -114,3 +114,5 @@
 .ed-sheet .ed-out-row button{flex:1;background:#2e2c3b}
 .ed .ed-sheet .ed-out-row .main{background:var(--accent);color:var(--on-accent);font-weight:600}
 .ed-block{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+.ed-report{width:100%;box-sizing:border-box;font-size:.75rem!important;background:var(--surface);color:var(--ink);border:1px solid var(--line)}

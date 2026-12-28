@@ -1,3 +1,4 @@
+import { diagnose } from '../media/diagnose.js';
 /* Pantalla de cortes al estilo InShot: cursor fijo y la tira se desliza. Vista previa en lienzo; los segmentos pueden venir de varios videos. */
 import { h, mount } from '../../../shared/dom.js';
 import { boundAt } from '../timing/frames.js';
@@ -64,6 +65,7 @@ async function run(files, montage) {
   open();
 
   /* abre un archivo como fuente nueva, o devuelve la que ya tiene; null = no se puede editar */
+  let why = '';
   const addSource = async (file, id = P.newSourceId(sources.keys())) => {
     const known = [...sources.values()].find(s => P.findFile(P.refOf(s.id, s.file), [file]));
     if (known) return known;
@@ -74,7 +76,7 @@ async function run(files, montage) {
       if (ending.signal.aborted) { source.close(); return null; }
       sources.set(id, source);
       return source;
-    } catch (e) { console.error(e); return null; }
+    } catch (e) { console.error(e); why = e.message || String(e); return null; }
     finally { clearTimeout(slow); }
   };
   const fullClip = s => C.fullClip(s.id, s.bounds);
@@ -123,8 +125,18 @@ async function run(files, montage) {
     }, []);
   }
   dialog.classList.remove('loading');
-  if (!list.length) { time.textContent = 'No se puede editar este video. Prueba a convertirlo a MP4.'; return; }
+  /* informe copiable de cada archivo que no abrió */
+  const report = async bad => {
+    mount(result, 'Analizando el fallo…');
+    const text = (await Promise.all(bad.map(diagnose))).join('\n\n');
+    const box = Object.assign(document.createElement('textarea'), { readOnly: true, rows: 12, value: text, className: 'ed-report' });
+    const copy = button('Copiar informe', () => { box.select(); document.execCommand('copy'); copy.textContent = 'Copiado'; });
+    mount(result, copy, box);
+  };
+  const broken = files.filter(f => failed.includes(f.name));
+  if (!list.length) { time.textContent = 'No se puede editar este video: ' + (why || 'no se pudo leer') + '.'; report(broken.length ? broken : files); return; }
   if (failed.length) result.textContent = 'No se pudo abrir: ' + failed.join(', ');
+  if (broken.length) report(broken);
   player = createPlayer(video, sources);
 
   let history = H.start({ format: saved?.format || P.FORMAT, clips: list });
