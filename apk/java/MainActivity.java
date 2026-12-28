@@ -51,7 +51,8 @@ public class MainActivity extends BridgeActivity implements NativeShell.Host {
 
     @Override
     public void web(String id, Runnable ready) {
-        getBridge().getWebView().evaluateJavascript("(()=>{window.Visor.router.closeFrom(5);"
+        getBridge().getWebView().evaluateJavascript("(()=>{const open={projects:'dialog.pj-dlg[open]',settings:'dialog.cfg-screen[open]'}['" + id + "'];"
+            + "if(open&&document.querySelector(open))return;window.Visor.router.closeFrom(5);"
             + "[...document.querySelectorAll('dialog[open]')].reverse().forEach(d=>d.close());"
             + "document.querySelector('.appnav [data-id=\"" + id + "\"]')?.click()})()", r -> ready.run());
     }

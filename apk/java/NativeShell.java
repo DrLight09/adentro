@@ -34,7 +34,9 @@ class NativeShell {
     };
     private String tab = "home", folder = null;
     private int kind = -1;                 // -1 todo, 0 fotos, 1 videos
-    private boolean waitingPermission;
+    private boolean waitingPermission, stale;
+    private final java.util.LinkedHashSet<Long> picked = new java.util.LinkedHashSet<>();
+    private final Map<Long, String> times = new HashMap<>();
     private final List<long[]> all = new ArrayList<>();
     private final Map<Long, String> folders = new HashMap<>();
 
@@ -104,7 +106,7 @@ class NativeShell {
     }
 
     void refresh() { if (tab.equals("gallery")) show("gallery"); }
-    void resume() { if (waitingPermission) refresh(); }
+    void resume() { if (waitingPermission || stale) { stale = false; refresh(); } }
     private boolean granted(String p) { return a.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
     private void home() {
@@ -216,6 +218,13 @@ class NativeShell {
         scroll.addView(chips);
         page.addView(scroll);
         if (partial) chip(page, "Acceso parcial: elegir más", false, () -> a.requestPermissions(permissions(), 71));
+        if (!picked.isEmpty()) {
+            LinearLayout tools = new LinearLayout(a);
+            chip(tools, "Cancelar", false, () -> { picked.clear(); show("gallery"); });
+            chip(tools, "Compartir (" + picked.size() + ")", true, this::sharePicked);
+            if (Build.VERSION.SDK_INT >= 30) chip(tools, "Borrar", false, this::deletePicked);
+            page.addView(tools);
+        }
         body.addView(page);
         if (media.isEmpty()) {
             TextView t = text("No hay nada que mostrar", 16, MUTED);
@@ -247,12 +256,58 @@ class NativeShell {
                 }
                 long[] m = media.get(i);
                 cell.getChildAt(1).setVisibility(m[1] == 1 ? View.VISIBLE : View.GONE);
+                ((TextView) cell.getChildAt(1)).setText("▶ " + time(m[0]));
+                if (picked.contains(m[0])) cell.getChildAt(1).setVisibility(View.VISIBLE);
+                if (picked.contains(m[0])) ((TextView) cell.getChildAt(1)).setText("✓ Elegido");
+                cell.setAlpha(picked.contains(m[0]) ? .5f : 1);
                 thumb((ImageView) cell.getChildAt(0), m);
                 return cell;
             }
         });
-        grid.setOnItemClickListener((g, v, i, id) -> view(i));
+        grid.setOnItemClickListener((g, v, i, id) -> { if (picked.isEmpty()) view(i); else pick(i, grid); });
+        grid.setOnItemLongClickListener((g, v, i, id) -> { pick(i, grid); return true; });
         page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void pick(int i, GridView grid) {
+        long id = media.get(i)[0];
+        if (!picked.remove(id)) picked.add(id);
+        int at = grid.getFirstVisiblePosition();
+        show("gallery");
+        ViewGroup page = (ViewGroup) body.getChildAt(0);
+        ((GridView) page.getChildAt(page.getChildCount() - 1)).setSelection(at);
+    }
+    private java.util.ArrayList<Uri> pickedUris() {
+        java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
+        for (long[] m : all) if (picked.contains(m[0])) out.add(uri(m));
+        return out;
+    }
+    private void sharePicked() {
+        a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, pickedUris()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir"));
+    }
+    private void deletePicked() {   // Android pide la confirmación
+        try {
+            android.app.PendingIntent ask = (android.app.PendingIntent) MediaStore.class
+                .getMethod("createDeleteRequest", ContentResolver.class, java.util.Collection.class)
+                .invoke(null, a.getContentResolver(), pickedUris());
+            stale = true;
+            picked.clear();
+            a.startIntentSenderForResult(ask.getIntentSender(), 72, null, 0, 0, 0);
+        } catch (Exception e) { android.util.Log.e("Adentro", "No pude borrar", e); }
+    }
+    private String time(long id) {
+        if (!times.containsKey(id)) {
+            try (Cursor c = a.getContentResolver().query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    new String[] { "_id", "duration" }, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    long s = c.getLong(1) / 1000;
+                    times.put(c.getLong(0), s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60);
+                }
+            }
+        }
+        String t = times.get(id);
+        return t == null ? "" : t;
     }
 
     private void thumb(ImageView img, long[] m) {
@@ -278,27 +333,48 @@ class NativeShell {
         LinearLayout page = column();
         FrameLayout stage = new FrameLayout(a);
         LinearLayout actions = new LinearLayout(a);
-        page.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView exit = text("‹  Volver", 18, INK);
+        exit.setPadding(dp(20), dp(14), dp(20), dp(14));
+        exit.setOnClickListener(x -> d.dismiss());
+        page.addView(exit, new LinearLayout.LayoutParams(-2, -2));
+        FrameLayout pager = new FrameLayout(a);
+        pager.addView(stage, new FrameLayout.LayoutParams(-1, -1));
+        page.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
         page.addView(actions);
         int[] at = { start };
         boolean[] mute = { false };
         float[] down = { 0, 0 };
         Runnable[] draw = { null };
+        ImageView peek = new ImageView(a);
+        peek.setVisibility(View.INVISIBLE);
         View.OnTouchListener swipe = (v, e) -> {
+            float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+            int w = Math.max(1, stage.getWidth()), next = at[0] + (dx < 0 ? 1 : -1);
+            boolean can = next >= 0 && next < media.size();
             if (e.getAction() == MotionEvent.ACTION_DOWN) { down[0] = e.getRawX(); down[1] = e.getRawY(); }
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                int next = at[0] + (dx < 0 ? 1 : -1);
-                if (Math.abs(dx) > dp(60) && Math.abs(dx) > Math.abs(dy)) {
-                    if (next >= 0 && next < media.size()) {
+            else if (e.getAction() == MotionEvent.ACTION_MOVE && Math.abs(dx) > dp(8)) {
+                stage.setTranslationX(can ? dx : dx / 3);
+                peek.setVisibility(can ? View.VISIBLE : View.INVISIBLE);
+                if (can) {
+                    if (!Long.valueOf(media.get(next)[0]).equals(peek.getTag())) thumb(peek, media.get(next));
+                    peek.setTranslationX(dx < 0 ? dx + w : dx - w);
+                }
+            } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (can && Math.abs(dx) > w / 4) {
+                    peek.animate().translationX(0).setDuration(180);
+                    stage.animate().translationX(dx < 0 ? -w : w).setDuration(180).withEndAction(() -> {
                         at[0] = next;
                         draw[0].run();
-                        stage.setTranslationX(dx < 0 ? stage.getWidth() : -stage.getWidth());
-                        stage.animate().translationX(0).setDuration(220);
+                        stage.setTranslationX(0);
+                        peek.postDelayed(() -> peek.setVisibility(View.INVISIBLE), 250);
+                    });
+                } else {
+                    stage.animate().translationX(0).setDuration(150);
+                    peek.animate().translationX(dx < 0 ? w : -w).setDuration(150);
+                    if (Math.abs(dx) < dp(8) && Math.abs(dy) < dp(8) && stage.getChildAt(0) instanceof VideoView) {
+                        VideoView p = (VideoView) stage.getChildAt(0);
+                        if (p.isPlaying()) p.pause(); else p.start();
                     }
-                } else if (stage.getChildAt(0) instanceof VideoView) {
-                    VideoView p = (VideoView) stage.getChildAt(0);
-                    if (p.isPlaying()) p.pause(); else p.start();
                 }
             }
             return true;
@@ -348,6 +424,7 @@ class NativeShell {
             } else {
                 ImageView img = new ImageView(a);
                 img.setTag(m[0]);
+                img.setImageBitmap(cache.get(m[0]));
                 stage.addView(img, middle);
                 io.execute(() -> {
                     try {
@@ -393,6 +470,7 @@ class NativeShell {
             });
             actions.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }
+        pager.addView(peek, new FrameLayout.LayoutParams(-1, -1));
         draw[0].run();
         d.getWindow().setWindowAnimations(android.R.style.Animation_Dialog);
         d.setContentView(page);

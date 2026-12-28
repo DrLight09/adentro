@@ -1,12 +1,14 @@
 /* Un archivo del proyecto, abierto una sola vez: pistas, medidas, límites de cuadro y miniaturas. */
 import { Input, BlobSource, CanvasSink, ALL_FORMATS } from 'mediabunny';
 import { frameTimes } from '../../visor/analysis/tracks.js';
+import { repairTrack } from './level.js';
 import { boundsOf } from '../timing/frames.js';
 
 export async function openSource(id, file) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+    repairTrack(video);
     if (!video) throw new Error('el archivo no tiene pista de video');
     if (!await video.canDecode()) throw new Error(`este teléfono no deja decodificar su video (${String(video.codec || 'códec desconocido').toUpperCase()})`);
     const zero = await video.getFirstTimestamp();

@@ -44115,11 +44115,34 @@ new MutationObserver(list => { for (const m of list) { queue(m.target.closest?.(
   });
   var averageFps = (times2) => Math.round(100 * (times2.length - 1) / times2[times2.length - 1]) / 100;
 
+  // src/features/editor/media/level.js
+  function fixLevel(config) {
+    const m = /^(avc[13]\.[0-9a-f]{4})([0-9a-f]{2})$/i.exec(config?.codec || "");
+    if (!m || parseInt(m[2], 16) >= 9) return config;
+    const blocks = Math.ceil((config.codedWidth || 1920) / 16) * Math.ceil((config.codedHeight || 1080) / 16);
+    const level2 = blocks <= 8192 ? 40 : 51;
+    const out = { ...config, codec: m[1] + level2.toString(16) };
+    if (config.description) {
+      const d = config.description, bytes2 = new Uint8Array(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+      bytes2[3] = level2;
+      if (bytes2[5] & 31 && (bytes2[8] & 31) === 7) bytes2[11] = level2;
+      out.description = bytes2;
+    }
+    return out;
+  }
+  function repairTrack(video) {
+    const backing = video?._backing;
+    if (!backing) return;
+    const read4 = backing.getDecoderConfig.bind(backing);
+    backing.getDecoderConfig = async () => fixLevel(await read4());
+  }
+
   // src/features/editor/media/source.js
   async function openSource(id, file) {
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     try {
       const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
+      repairTrack(video);
       if (!video) throw new Error("el archivo no tiene pista de video");
       if (!await video.canDecode()) throw new Error(`este teléfono no deja decodificar su video (${String(video.codec || "códec desconocido").toUpperCase()})`);
       const zero = await video.getFirstTimestamp();

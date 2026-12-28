@@ -1,5 +1,10 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: nivel H.264, menú y galería (27 dic). Sin probar en el teléfono
+- Video que no abría: declaraba avc1.640003; `media/level.js` corrige el nivel (prueba en tests/level.test.mjs).
+- Visor: «Volver», deslizar siguiendo el dedo. Galería: duración, elegir con pulsación larga, compartir, borrar.
+- **Pendiente pedido:** Proyectos, Ajustes y Herramientas nativos (rediseñar «Tus archivos»). No importa si la web se rompe.
+
 ## LEER PRIMERO: parpadeo, scroll, esquinas y MP4 (27 dic). Sin compilar el Java ni probar en el teléfono
 - Herramientas/Proyectos/Ajustes SIGUEN siendo web: el usuario pide pasarlas a nativo (pendiente, siguiente paso).
 - Editor: ahora dice por qué no abre un video; causa probable HEVC sin confirmar. "Convertir a MP4" ya no sale para .mp4/.m4v.
