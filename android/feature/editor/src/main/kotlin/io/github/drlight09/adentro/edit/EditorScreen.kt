@@ -1,7 +1,6 @@
 package io.github.drlight09.adentro.edit
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -23,7 +22,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -58,7 +55,12 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.transformer.CompositionPlayer
-import androidx.media3.ui.PlayerView
+import androidx.media3.transformer.Composition
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.Dp
+import io.github.drlight09.adentro.editor.PreviewGate
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -127,6 +129,14 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         onStopOrDispose { player.pause() }
     }
 
+    val preview = remember(player) {
+        PreviewGate<Composition>(
+            onLoad = { content, ms -> player.setComposition(content, ms); player.prepare() },
+            onSeek = player::seekTo,
+            onPlay = player::play,
+        )
+    }
+
     var trim by remember { mutableStateOf<Trim?>(null) }
     val frames = remember { Frames() }
     DisposableEffect(frames) { onDispose { frames.close() } }
@@ -139,8 +149,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
             failure = null
-            player.setComposition(composition(state.sources, timeline), position)
-            player.prepare()
+            preview.load(composition(state.sources, timeline), position)
         } catch (e: Exception) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
@@ -156,7 +165,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val seeks = remember { Channel<Long>(Channel.CONFLATED) }
     LaunchedEffect(player) {
         for (ms in seeks) {
-            player.seekTo(ms)
+            preview.seek(ms)
             withTimeoutOrNull(500) { do delay(8) while (player.playbackState == Player.STATE_BUFFERING) }
         }
     }
@@ -192,39 +201,18 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     fun togglePlay() {
         if (playing) player.pause() else {
             if (position >= duration - 100) seek(0)
-            player.play()
+            preview.play()
         }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF262626))) {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding()) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
-                    Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null) {
-                        player.pause()
-                        panel = null
-                        exporting = true
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                // La vista mide lo mismo que el video: alrededor queda el fondo de la app, sin franjas negras.
+            val video: @Composable (Modifier) -> Unit = { area ->
+                Box(area, contentAlignment = Alignment.Center) {
                 val output = if (timeline.clips.isEmpty()) null else timeline.outputSize { state.sources[it.source].size }
-                val shape = if (output != null && output.width > 0 && output.height > 0) {
-                    Modifier.aspectRatio(output.width.toFloat() / output.height)
-                } else Modifier.fillMaxSize()
-                AndroidView(
-                    factory = {
-                        PlayerView(it).apply {
-                            useController = false
-                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        }
-                    },
-                    update = { it.player = player },
-                    onRelease = { it.player = null },
-                    modifier = shape.onSizeChanged { seeks.trySend(position) }, // redibuja al cambiar de tamaño
-                )
+                val ratio = if (output == null || output.height == 0) 0f else output.width.toFloat() / output.height
+                PreviewSurface(player, ratio, { if (!playing) seeks.trySend(position) }, Modifier.fillMaxSize())
                 val active = trim
                 val edited = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
                 if (active != null && edited != null) {
@@ -242,6 +230,8 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     if (export.running) LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
                 }
             }
+            }
+            val dock: @Composable (Dp) -> Unit = { panelMax ->
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(Modifier.align(Alignment.CenterStart)) {
                         Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty(), model::undo)
@@ -254,7 +244,15 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Glyph("M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15", "Pantalla completa") { full = !full; panel = null }
                     }
                 }
-                if (!full) Box { Column {
+                if (!full) {
+                    // El panel ocupa el sitio de las herramientas y la vista previa cede el espacio que pida.
+                    if (panel != null && clip != null) {
+                        Column(Modifier.fillMaxWidth().heightIn(max = panelMax).verticalScroll(rememberScrollState())) {
+                            TextButton(onClick = { panel = null }, Modifier.align(Alignment.End)) { Text("Listo") }
+                            if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
+                            if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
+                        }
+                    } else {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         val id = clip?.id ?: 0
                         Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { model.edit { it.split(position) } }
@@ -269,6 +267,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Tool("M13 6L19 12L13 18M5 6V18", "Mover después") { model.edit { it.move(id, 1) } }
                         Tool("M15 5L8 12L15 19", "Cuadro −") { frame(-1) }
                         Tool("M9 5L16 12L9 19", "Cuadro +") { frame(1) }
+                    }
                     }
                     Box(contentAlignment = Alignment.TopStart) {
             Filmstrip(
@@ -323,17 +322,35 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         ) { Text("+", color = Color.White, fontSize = 30.sp) }
                     }
                 }
-                if (panel != null && clip != null) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        TextButton(onClick = { panel = null }, Modifier.align(Alignment.End)) { Text("Listo") }
-                        if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
-                        if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
-                    }
-                }
-                }
                 Box(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text(time(position), Modifier.align(Alignment.Center), color = Color.White)
                     Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
+                }
+                        }
+            val header: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
+                    Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null) {
+                        player.pause()
+                        panel = null
+                        exporting = true
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val height = maxHeight
+                // Apaisado o ventana ancha: controles al lado, para no dejar la vista previa sin altura.
+                if (maxWidth > maxHeight) Column {
+                    header()
+                    val side = this@BoxWithConstraints.maxWidth * 0.5f
+                    Row(Modifier.weight(1f)) {
+                        video(Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.width(side).verticalScroll(rememberScrollState())) { dock(height * 0.5f) }
+                    }
+                } else Column {
+                    header()
+                    video(Modifier.weight(1f).fillMaxWidth())
+                    dock(height * 0.3f)
                 }
             }
             val target = timeline.clips.firstOrNull { it.id == cropping }

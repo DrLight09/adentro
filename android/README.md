@@ -15,4 +15,4 @@ Sin los secretos, compila y prueba, pero falla antes de publicar el APK.
 `app` (navegación y ajustes) · `core:ui` (tema) · `core:media` (MediaStore y miniaturas) · `feature:gallery` · `core:duplicates` (motor) · `feature:duplicates`.
 
 ## Documentos
-`docs/DECISIONES.md`, `docs/INVENTARIO.md`, `docs/BANCO-DUPLICADOS.md`, `docs/EDITOR-PRUEBA.md`, `docs/DUPLICADOS.md`.
+`docs/DECISIONES.md`, `docs/INVENTARIO.md`, `docs/BANCO-DUPLICADOS.md`, `docs/EDITOR-PRUEBA.md`, `docs/DUPLICADOS.md`, `docs/ARQUITECTURA.md`, `docs/HISTORIAL.md`.
