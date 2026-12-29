@@ -11,6 +11,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +29,12 @@ private enum class Tab(val label: String, val icon: Int) {
 }
 
 @Composable
-fun AdentroApp(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
+fun AdentroApp(
+    mode: ThemeMode,
+    onModeChange: (ThemeMode) -> Unit,
+    openDuplicates: Boolean,
+    onDuplicatesOpened: () -> Unit,
+) {
     var tab by rememberSaveable { mutableStateOf(Tab.GALLERY) }
     var settings by rememberSaveable { mutableStateOf(false) }
 
@@ -38,6 +44,13 @@ fun AdentroApp(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit) {
         return
     }
     var duplicates by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openDuplicates) {
+        if (openDuplicates) {
+            settings = false
+            duplicates = true
+            onDuplicatesOpened()
+        }
+    }
     if (duplicates) {
         BackHandler { duplicates = false }
         DuplicatesScreen(onBack = { duplicates = false })

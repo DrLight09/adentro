@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
@@ -20,6 +21,28 @@ import kotlinx.coroutines.launch
 private const val CHANNEL = "analisis"
 private const val ID = 1
 private const val CANCEL = "cancelar"
+private const val DONE_CHANNEL = "terminado"
+private const val DONE_ID = 2
+
+/** Aviso que queda en la barra hasta que se abra. Sin permiso de notificaciones, Android lo descarta. */
+internal fun notifyDone(context: Context, title: String, text: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Análisis terminado", NotificationManager.IMPORTANCE_DEFAULT))
+    val builder = Notification.Builder(context, DONE_CHANNEL)
+        .setSmallIcon(R.drawable.ic_scan)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setAutoCancel(true)
+    context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+        it.putExtra("abrir", "duplicados").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        builder.setContentIntent(
+            PendingIntent.getActivity(context, 2, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+    }
+    manager.notify(DONE_ID, builder.build())
+}
+
+internal fun clearDone(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(DONE_ID)
 
 /** Mantiene el análisis con la pantalla apagada o la app en segundo plano. */
 class ScanService : Service() {

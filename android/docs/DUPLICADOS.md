@@ -6,24 +6,24 @@ Código: `core/duplicates` (Kotlin puro) y `feature/duplicates` (lectura en Andr
 - **Idénticos:** mismo tamaño y SHA-256.
 - **Misma toma, fotos:** misma proporción, parecido general alto y ninguna zona pequeña distinta. A igual
   resolución se exige más. Si las dos fotos traen horas de captura distintas, nunca pasa de «parecidos».
-- **Misma toma, videos:** misma duración, todos los cuadros muestreados coinciden y el audio también.
-  Audio ilegible, o presente en uno solo, baja a «parecidos».
-- **Fragmento:** el corto entero aparece dentro del largo (imagen y, si ambos tienen, sonido).
+- **Videos (motor 3):** huella con un cuadro cada ¼ s, leída de corrido, más el volumen. Se comparan todas
+  las parejas, con cualquier duración: se busca el desfase que mejor alinea y, si hace falta, otro encuadre
+  (recorte central) o el espejo. Las franjas negras fijas se quitan.
+  - *Misma toma:* mismo video de principio a fin, ≥92 % de cuadros y sonido compatible.
+  - *Fragmento:* ≥92 % en un tramo de al menos el 60 % del más corto.
+  - *Parecidos:* comparte 40–92 %, sonido distinto, sin sonido que confirme una imagen casi fija, o en espejo.
 - Las imágenes animadas solo comparan el primer cuadro: como mucho «parecidos».
 - Ante un error de lectura no se emite veredicto; se informa.
 
 ## Límites conocidos
 - Los umbrales (`Limits`) se fijaron con imágenes sintéticas. **Falta medirlos con casos reales.**
 - Un cambio muy pequeño (una cifra en una captura) puede pasar por «misma toma» si además cambia la resolución.
-- Compresión muy fuerte, HDR o video sin audio con mucho movimiento pueden dar falsos negativos.
-- Dos videos con audio en los que se cambió la música no se relacionan como fragmento.
-- El desfase de los fragmentos depende del filtro de sonido; sin audio, de una búsqueda por imagen.
 - El filtro previo descarta parejas de fotos muy distintas: un recorte fuerte puede no llegar a compararse.
 - «Archivos sueltos» solo analiza; la papelera funciona con lo elegido por álbumes.
 
 ## Etapa 2: flujo
-1. Elegir álbumes. «Fragmentos de video» está apagado porque compara todos los videos entre sí.
-2. Copias idénticas (hash), filtro barato (huella de miniatura; en videos, duración) y comparación a fondo.
+1. Elegir álbumes. Al terminar queda una notificación.
+2. Copias idénticas (hash), filtro barato (huella de miniatura en fotos) y comparación a fondo.
 3. Servicio en primer plano con notificación y cancelar.
 4. Grupos: se propone conservar el de mayor resolución (luego tamaño y antigüedad). Cada miembro se comparó
    con ese archivo; no se encadena. No se puede enviar un grupo entero a la papelera.

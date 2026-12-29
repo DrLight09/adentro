@@ -91,34 +91,58 @@ class JudgeTest {
         assertEquals(Category.SIMILAR, judgeImages(still(scene(5), "10:00:01"), still(scene(5), "10:00:02")).category)
     }
 
-    private val scenes = HashMap<Int, Picture>()
-    private fun cached(seed: Int) = scenes.getOrPut(seed) { picture(scene(seed)).fit(320) }
-
-    /** content(segundo) = semilla de la escena visible; el audio depende de la escena. */
-    private fun clip(seconds: Int, sound: Int? = 0, content: (Int) -> Int) = object : Clip {
-        override val durationMs = seconds * 1000L
-        override val audio = sound?.let { base ->
-            FloatArray(seconds * 20) { Random(content(it / 20) * 100 + it % 20 + base).nextFloat() * 4 }
+    /** Cuadro sintético: bloques que dependen de la escena y una mancha que se mueve dentro de ella. */
+    private fun cell(scene: Int, phase: Int, noise: Int = 0, border: Int = 0): ByteArray {
+        val r = Random(scene)
+        val blocks = IntArray(64) { r.nextInt(30, 230) }
+        val n = Random(scene * 31 + phase)
+        return ByteArray(GRID * GRID) {
+            val x = it % GRID
+            val y = it / GRID
+            if (y < border || y >= GRID - border) 0 else {
+                var v = blocks[(y - border) * 8 / (GRID - 2 * border) * 8 + x / 8]
+                if (x in phase * 3..phase * 3 + 8 && y in 20..30) v = 255
+                (v + if (noise > 0) n.nextInt(-noise, noise) else 0).coerceIn(30, 255).toByte()
+            }
         }
-        override fun frame(ms: Long) = cached(content((ms / 1000).toInt().coerceAtMost(seconds - 1)))
     }
 
-    @Test fun mismoVideo() {
-        assertEquals(Category.SAME_CAPTURE, judgeClips(clip(20) { it }, clip(20) { it }).category)
+    /** content(cuarto de segundo) = escena visible. */
+    private fun video(seconds: Int, sound: Int? = 0, noise: Int = 0, border: Int = 0, content: (Int) -> Int) = VideoPrint(
+        seconds * 1000L,
+        List(seconds * 4) { cell(content(it), it % 4, noise, border) },
+        sound?.let { salt -> FloatArray(seconds * 20) { val t = content(it / 5); Random(t * 100 + it % 5 + salt).nextFloat() * 4 } },
+    )
+
+    private fun shot(t: Int) = 10 + t / 8
+
+    @Test fun videoRecomprimidoConFranjasEsElMismo() {
+        assertEquals(Category.SAME_CAPTURE, judgeVideos(video(30) { shot(it) }, video(30, noise = 14, border = 8) { shot(it) }).category)
+    }
+
+    @Test fun videoConTresSegundosExtraAlInicio() {
+        val v = judgeVideos(video(30) { shot(it) }, video(33) { if (it < 12) 900 + it / 4 else shot(it - 12) })
+        assertEquals(Category.FRAGMENT, v.category)
+        assertEquals(3000L, v.offsetMs)
+    }
+
+    @Test fun mismoInicioRecortadoEnUnoSoloAlgunosSegundos() {
+        val v = judgeVideos(video(30) { shot(it) }, video(25) { shot(it + 20) })
+        assertEquals(Category.FRAGMENT, v.category)
+        assertEquals(-5000L, v.offsetMs)
     }
 
     @Test fun mismaImagenConOtroAudio() {
-        assertEquals(Category.SIMILAR, judgeClips(clip(20) { it }, clip(20, sound = 7) { it }).category)
+        assertEquals(Category.SIMILAR, judgeVideos(video(30) { shot(it) }, video(30, sound = 7) { shot(it) }).category)
     }
 
     @Test fun cierreComunNoEsDuplicado() {
-        val a = clip(40) { if (it >= 34) 900 + it - 34 else 100 + it }
-        val b = clip(95) { if (it >= 89) 900 + it - 89 else 300 + it }
-        assertEquals(Category.DISTINCT, judgeClips(a, b).category)
+        val a = video(40) { if (it >= 136) 900 else 100 + it / 8 }
+        val b = video(95) { if (it >= 356) 900 else 300 + it / 8 }
+        assertEquals(Category.DISTINCT, judgeVideos(a, b).category)
     }
 
-    @Test fun fragmentoConYSinAudio() {
-        assertEquals(Category.FRAGMENT, judgeClips(clip(10) { 12 + it }, clip(30) { it }).category)
-        assertEquals(Category.FRAGMENT, judgeClips(clip(10, null) { 12 + it }, clip(30, null) { it }).category)
+    @Test fun videosDistintos() {
+        assertEquals(Category.DISTINCT, judgeVideos(video(30) { shot(it) }, video(30) { shot(it) + 500 }).category)
     }
 }

@@ -48,16 +48,8 @@ import kotlinx.coroutines.withContext
 
 private enum class Mode(val label: String) { SIDE("Lado a lado"), CURTAIN("Cortina"), FLIP("Alternar") }
 
-private fun load(context: Context, item: Item, ms: Long): Bitmap? = runCatching {
-    if (item.isVideo) {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(context, item.uri)
-            retriever.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 1280, 1280)
-        } finally {
-            retriever.release()
-        }
-    } else ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, item.uri)) { decoder, info, _ ->
+private fun load(context: Context, item: Item, ms: Long): Bitmap? = if (item.isVideo) exactFrame(context, item.uri, ms) else runCatching {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, item.uri)) { decoder, info, _ ->
         val long = maxOf(info.size.width, info.size.height)
         if (long > 2048) decoder.setTargetSize(maxOf(1, info.size.width * 2048 / long), maxOf(1, info.size.height * 2048 / long))
     }
@@ -75,11 +67,13 @@ private fun frame(item: Item, ms: Long): Bitmap? {
 @Composable
 internal fun CompareScreen(relation: Relation, marked: Set<Uri>, onBack: () -> Unit) {
     val context = LocalContext.current
-    // En un fragmento, A es el corto y B se adelanta hasta donde empieza la coincidencia.
-    val swap = relation.a.durationMs > relation.b.durationMs
-    val a = if (swap) relation.b else relation.a
-    val b = if (swap) relation.a else relation.b
-    val offset = if (relation.verdict.category == Category.FRAGMENT) relation.verdict.offsetMs ?: 0L else 0L
+    val a = relation.a
+    val b = relation.b
+    // Instante de B = instante de A + desfase. Se recorre solo el tramo que ambos tienen.
+    var nudge by remember { mutableStateOf(0L) }
+    val offset = (relation.verdict.offsetMs ?: 0L) + nudge
+    val start = maxOf(0L, -offset)
+    val end = maxOf(start, minOf(a.durationMs, b.durationMs - offset) - 100)
 
     var mode by remember { mutableStateOf(Mode.SIDE) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -87,10 +81,11 @@ internal fun CompareScreen(relation: Relation, marked: Set<Uri>, onBack: () -> U
     var cut by remember { mutableFloatStateOf(0.5f) }
     var second by remember { mutableStateOf(false) }
     var position by remember { mutableFloatStateOf(0f) }
-    var time by remember { mutableStateOf(0L) }
+    var chosen by remember { mutableStateOf(0f) }
+    val time = start + (chosen * (end - start)).toLong()
 
     val first = frame(a, time)
-    val other = frame(b, time + offset)
+    val other = frame(b, maxOf(0L, time + offset))
     val zoom = Modifier.fillMaxSize().graphicsLayer {
         scaleX = scale
         scaleY = scale
@@ -143,9 +138,13 @@ internal fun CompareScreen(relation: Relation, marked: Set<Uri>, onBack: () -> U
                 Slider(
                     value = position,
                     onValueChange = { position = it },
-                    onValueChangeFinished = { time = (position * (a.durationMs - 100).coerceAtLeast(0)).toLong() },
+                    onValueChangeFinished = { chosen = position },
                 )
-                Text("Cuadro en ${time / 1000.0} s" + if (offset > 0) " (B desde ${offset / 1000.0} s)" else "")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { nudge -= 250 }) { Text("B −¼ s") }
+                    TextButton(onClick = { nudge += 250 }) { Text("B +¼ s") }
+                    Text("A ${time / 1000.0} s · B ${(time + offset) / 1000.0} s", style = MaterialTheme.typography.bodySmall)
+                }
             }
             listOf("A" to a, "B" to b).forEach { (letter, item) ->
                 val details = "${Formatter.formatShortFileSize(context, item.size)} · " +

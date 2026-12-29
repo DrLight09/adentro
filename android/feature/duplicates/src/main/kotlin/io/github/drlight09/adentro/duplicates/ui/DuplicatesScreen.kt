@@ -2,6 +2,7 @@ package io.github.drlight09.adentro.duplicates.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -40,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -116,10 +118,9 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
         value = withContext(Dispatchers.IO) { runCatching { queryMedia(context.contentResolver) }.getOrDefault(emptyList()) }
     }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
-    var fragments by rememberSaveable { mutableStateOf(false) }
 
     fun begin(source: () -> List<Item>) {
-        Scanner.start(context, fragments, source)
+        Scanner.start(context, source)
         onStarted()
     }
     fun beginAlbums() {
@@ -130,6 +131,7 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) begin { Scanner.picked(context.applicationContext, uris) }
     }
+    val notifyOnly = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val albums = remember(media) { media.orEmpty().groupBy { it.albumId }.values.sortedByDescending { it.size } }
 
     Surface(Modifier.fillMaxSize()) {
@@ -140,13 +142,18 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
                 if (hasResults) TextButton(onClick = onStarted) { Text("Ver los últimos resultados") }
                 if (access == MediaAccess.NONE) Text("Da permiso a tus archivos desde la pestaña Galería.")
                 if (access == MediaAccess.PARTIAL) Text("Acceso parcial: solo se analiza lo que autorizaste.")
-                CheckRow("Buscar también fragmentos de video (lento)", fragments) { fragments = it }
+                if (!context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+                    Text("Las notificaciones están desactivadas: no podré avisarte al terminar. Actívalas en los ajustes de Android.")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = selected.isNotEmpty(), onClick = {
                         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else beginAlbums()
                     }) { Text("Analizar ${albums.filter { it.first().albumId in selected }.sumOf { it.size }}") }
-                    OutlinedButton(onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Archivos sueltos") }
+                    OutlinedButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= 33) notifyOnly.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        pick.launch(arrayOf("image/*", "video/*"))
+                    }) { Text("Archivos sueltos") }
                 }
                 if (media == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton(onClick = {
@@ -175,6 +182,7 @@ internal fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Uni
 private fun Results(state: ScanState, onBack: () -> Unit, onNew: () -> Unit, onCompare: (Item, Item) -> Unit) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
+    LaunchedEffect(state.running) { if (!state.running) clearDone(context) }
     val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             Scanner.removed(Scanner.pending.toSet())
@@ -260,14 +268,14 @@ private fun Results(state: ScanState, onBack: () -> Unit, onNew: () -> Unit, onC
                     }
                 }
                 items(loose, key = { "p" + it.a.uri + it.b.uri }) { relation ->
-                    Column(Modifier.clickable { onCompare(relation.a, relation.b) }) {
+                    val open = { onCompare(relation.a, relation.b) }
+                    Column {
                         HorizontalDivider()
                         Text(label(relation.verdict.category), style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Preview(relation.a)
-                            Preview(relation.b)
-                        }
                         Text(relation.verdict.reasons.first(), style = MaterialTheme.typography.bodySmall)
+                        FileRow(relation.a, "A", state.marked, open)
+                        FileRow(relation.b, "B", state.marked, open)
+                        TextButton(onClick = open) { Text("Comparar") }
                     }
                 }
                 items(state.errors) { Text(it, color = MaterialTheme.colorScheme.error) }

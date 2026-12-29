@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,8 +17,18 @@ import io.github.drlight09.adentro.ui.AdentroTheme
 import io.github.drlight09.adentro.ui.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    private var openDuplicates by mutableStateOf(false)
+
+    private fun asksForDuplicates(intent: Intent) = intent.getStringExtra("abrir") == "duplicados"
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (asksForDuplicates(intent)) openDuplicates = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && asksForDuplicates(intent)) openDuplicates = true
         val prefs = getSharedPreferences("ajustes", MODE_PRIVATE)
         setContent {
             var mode by remember {
@@ -33,7 +44,12 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             AdentroTheme(dark) {
-                AdentroApp(mode, onModeChange = { mode = it; prefs.edit().putString("tema", it.name).apply() })
+                AdentroApp(
+                    mode,
+                    onModeChange = { mode = it; prefs.edit().putString("tema", it.name).apply() },
+                    openDuplicates = openDuplicates,
+                    onDuplicatesOpened = { openDuplicates = false },
+                )
             }
         }
     }

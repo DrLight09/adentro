@@ -7,11 +7,8 @@ import android.media.ExifInterface
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.util.LruCache
 import io.github.drlight09.adentro.duplicates.AUDIO_STEP_MS
-import io.github.drlight09.adentro.duplicates.Clip
 import io.github.drlight09.adentro.duplicates.Picture
 import io.github.drlight09.adentro.duplicates.Still
 import java.nio.ByteOrder
@@ -73,35 +70,6 @@ fun readImage(context: Context, uri: Uri): LoadedImage {
     val loaded = picture(bitmap)
     bitmap.recycle()
     return LoadedImage(Still(loaded, takenAt, pixels), animated)
-}
-
-/** Cuadros ya decodificados, compartidos entre comparaciones (tope de 96 MB). */
-class FrameCache : LruCache<String, Picture>(96 * 1024) {
-    override fun sizeOf(key: String, value: Picture) = value.w * value.h * 12 / 1024
-}
-
-class VideoClip(
-    context: Context,
-    private val uri: Uri,
-    override val audio: FloatArray?,
-    private val cache: FrameCache,
-) : Clip, AutoCloseable {
-    private val retriever = MediaMetadataRetriever().apply { setDataSource(context, uri) }
-    override val durationMs: Long =
-        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 }
-            ?: error("No pude leer la duración")
-
-    override fun frame(ms: Long): Picture? {
-        val key = "$uri@$ms"
-        cache.get(key)?.let { return it }
-        val bitmap = retriever.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 320, 320) ?: return null
-        val result = picture(bitmap).fit(320)
-        bitmap.recycle()
-        cache.put(key, result)
-        return result
-    }
-
-    override fun close() = retriever.release()
 }
 
 /** null = no hay pista de audio. Un arreglo vacío = la hay, pero no se pudo leer. */

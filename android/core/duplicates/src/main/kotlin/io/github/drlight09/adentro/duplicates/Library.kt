@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Cambia cuando cambian las reglas: invalida los veredictos guardados. */
-const val ENGINE_VERSION = 2
+const val ENGINE_VERSION = 3
 
 private const val THUMB = 32
 
@@ -49,8 +49,6 @@ class Signature(val hash: Long, val gray: ByteArray, val aspect: Float) {
         return cov / sqrt(va * vb)
     }
 }
-
-fun sameLength(a: Long, b: Long) = abs(a - b) <= max(400L, max(a, b) / 200)
 
 /** Lo que hace falta saber de un archivo para ordenar y agrupar. */
 class Rank(val pixels: Long, val size: Long, val date: Long)

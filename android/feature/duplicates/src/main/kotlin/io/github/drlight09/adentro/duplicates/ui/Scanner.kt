@@ -13,9 +13,9 @@ import io.github.drlight09.adentro.duplicates.Rank
 import io.github.drlight09.adentro.duplicates.Signature
 import io.github.drlight09.adentro.duplicates.Verdict
 import io.github.drlight09.adentro.duplicates.groups
-import io.github.drlight09.adentro.duplicates.judgeClips
+import io.github.drlight09.adentro.duplicates.judgeVideos
 import io.github.drlight09.adentro.duplicates.judgeImages
-import io.github.drlight09.adentro.duplicates.sameLength
+import io.github.drlight09.adentro.duplicates.VideoPrint
 import io.github.drlight09.adentro.media.Media
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -94,19 +94,22 @@ object Scanner {
     @Synchronized
     private fun store(context: Context) = store ?: Store(File(context.filesDir, "analisis.tsv")).also { store = it }
 
-    fun start(context: Context, fragments: Boolean, source: () -> List<Item>) {
+    fun start(context: Context, source: () -> List<Item>) {
         val app = context.applicationContext
         job?.cancel()
         mutable.value = ScanState(running = true, step = "Leyendo archivos", trashed = mutable.value.trashed)
         job = scope.launch {
             val started = System.currentTimeMillis()
             try {
-                analyze(app, fragments, source)
+                analyze(app, source)
                 mutable.update { it.copy(running = false, step = "Terminado", seconds = (System.currentTimeMillis() - started) / 1000) }
+                val found = mutable.value
+                notifyDone(app, "Análisis terminado", "${found.groups.size} grupos y ${found.relations.count { it.primary }} relaciones en ${found.files} archivos")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 mutable.update { it.copy(running = false, step = "El análisis falló", errors = it.errors + (e.message ?: e.javaClass.simpleName)) }
+                notifyDone(app, "El análisis falló", "Toca para ver el motivo")
             } finally {
                 runCatching { store(app).save() }
             }
@@ -141,7 +144,7 @@ object Scanner {
         scope.launch { runCatching { saved.save() } }
     }
 
-    private suspend fun analyze(context: Context, fragments: Boolean, source: () -> List<Item>) {
+    private suspend fun analyze(context: Context, source: () -> List<Item>) {
         val running = kotlin.coroutines.coroutineContext.job
         val pause = { running.ensureActive() }
         val saved = store(context)
@@ -205,24 +208,32 @@ object Scanner {
                 if (x.near(y)) candidates += a to images[j]
             }
         }
-        for (i in videos.indices) for (j in i + 1 until videos.size) {
-            if (fragments || sameLength(videos[i].durationMs, videos[j].durationMs)) candidates += videos[i] to videos[j]
+        // Videos: una huella de todo el archivo; después se comparan todas las parejas.
+        val prints = Prints(context)
+        videos.forEachIndexed { i, item ->
+            val step = "Leyendo video ${i + 1} de ${videos.size}"
+            publish(step, i, videos.size, force = true)
+            if (!prints.has(item.key)) attempt(item.name) {
+                prints.save(item.key, readPrint(context, item.uri, pause) { percent -> publish("$step ($percent %)", i, videos.size) })
+            }
         }
+        for (i in videos.indices) for (j in i + 1 until videos.size) candidates += videos[i] to videos[j]
 
         // 3. Comparación a fondo, reutilizando lo ya decidido.
         val decoded = object : LruCache<Uri, LoadedImage>(96 * 1024) {
             override fun sizeOf(key: Uri, value: LoadedImage) = value.still.picture.w * value.still.picture.h * 12 / 1024
         }
-        val frames = FrameCache()
-        val audio = HashMap<Uri, FloatArray?>()
-        fun image(item: Item) = decoded.get(item.uri) ?: readImage(context, item.uri).also { decoded.put(item.uri, it) }
-        fun sound(item: Item): FloatArray? {
-            if (item.uri !in audio) audio[item.uri] = runCatching { readAudio(context, item.uri, pause) }
-                .getOrElse { if (it is CancellationException) throw it else FloatArray(0) }
-            return audio[item.uri]
+        val loaded = object : LruCache<String, VideoPrint>(96 * 1024) {
+            override fun sizeOf(key: String, value: VideoPrint) = value.frames.size * 4
         }
+        fun image(item: Item) = decoded.get(item.uri) ?: readImage(context, item.uri).also { decoded.put(item.uri, it) }
+        fun print(item: Item) = loaded.get(item.key)
+            ?: (prints.load(item.key) ?: error("No se pudo leer")).also { loaded.put(item.key, it) }
 
-        candidates.forEachIndexed { index, (a, b) ->
+        candidates.forEachIndexed { index, (first, second) ->
+            // Orden fijo: el desfase guardado es «segundo menos primero».
+            val a = if (first.key <= second.key) first else second
+            val b = if (first.key <= second.key) second else first
             publish("Comparando ${a.name}", index, candidates.size)
             val key = saved.pair(a.key, b.key)
             if (key in saved.ignored) return@forEachIndexed
@@ -234,19 +245,13 @@ object Scanner {
                     if ((x.animated || y.animated) && v.category == Category.SAME_CAPTURE)
                         Verdict(Category.SIMILAR, listOf("Imagen animada: solo se comparó el primer cuadro") + v.reasons)
                     else v
-                } else {
-                    VideoClip(context, a.uri, sound(a), frames).use { x ->
-                        VideoClip(context, b.uri, sound(b), frames).use { y ->
-                            judgeClips(x, y, pause)
-                        }
-                    }
-                }
+                } else judgeVideos(print(a), print(b), pause)
             }?.also { saved.verdicts[key] = it }
             if (index % 100 == 99) saved.save()
             if (verdict == null || verdict.category == Category.DISTINCT) return@forEachIndexed
-            val first = copies.getValue(a.uri)
-            val second = copies.getValue(b.uri)
-            first.forEach { x -> second.forEach { y -> relations += Relation(x, y, verdict, primary = x == a && y == b) } }
+            copies.getValue(a.uri).forEach { x ->
+                copies.getValue(b.uri).forEach { y -> relations += Relation(x, y, verdict, primary = x == a && y == b) }
+            }
         }
         publish("Terminando", candidates.size, candidates.size, force = true)
     }
