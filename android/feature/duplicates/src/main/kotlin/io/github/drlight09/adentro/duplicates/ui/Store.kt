@@ -32,7 +32,7 @@ class Store(private val file: File) {
                             "H" -> hashes[f[1]] = f[2]
                             "I" -> ignored += f[1]
                             "S" -> if (current) signatures[f[1]] = Signature(f[2].toLong(), Base64.decode(f[3], Base64.NO_WRAP), f[4].toFloat())
-                            "V" -> if (current) verdicts[f[1]] = Verdict(Category.valueOf(f[2]), f[4].split('\u001f'), f[3].toLongOrNull())
+                            "V" -> if (current) verdicts[f[1]] = Verdict(Category.valueOf(f[2]), f[4].split('\u001f'), f[3].toLongOrNull(), f[5].toFloat())
                             else -> Unit
                         }
                     }
@@ -53,7 +53,7 @@ class Store(private val file: File) {
             }
             verdicts.forEach { (k, v) ->
                 val reasons = v.reasons.joinToString("\u001f") { it.replace('\t', ' ').replace('\n', ' ') }
-                out.appendLine("V\t$k\t${v.category}\t${v.offsetMs ?: ""}\t$reasons")
+                out.appendLine("V\t$k\t${v.category}\t${v.offsetMs ?: ""}\t$reasons\t${v.score}")
             }
         }
         temporary.renameTo(file)

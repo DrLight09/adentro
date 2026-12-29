@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Cambia cuando cambian las reglas: invalida los veredictos guardados. */
-const val ENGINE_VERSION = 3
+const val ENGINE_VERSION = 4
 
 private const val THUMB = 32
 

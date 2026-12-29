@@ -10,7 +10,8 @@ Código: `core/duplicates` (Kotlin puro) y `feature/duplicates` (lectura en Andr
   las parejas, con cualquier duración: se busca el desfase que mejor alinea y, si hace falta, otro encuadre
   (recorte central) o el espejo. Las franjas negras fijas se quitan.
   - *Misma toma:* mismo video de principio a fin, ≥92 % de cuadros y sonido compatible.
-  - *Fragmento:* ≥92 % en un tramo de al menos el 60 % del más corto.
+  - *Fragmento:* ≥92 % en un tramo de al menos el 60 % del más corto. Si falta el sonido o difiere, solo
+    con ≥97 %, 60 s o más y escenas que cambian.
   - *Parecidos:* comparte 40–92 %, sonido distinto, sin sonido que confirme una imagen casi fija, o en espejo.
 - Las imágenes animadas solo comparan el primer cuadro: como mucho «parecidos».
 - Ante un error de lectura no se emite veredicto; se informa.

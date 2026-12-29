@@ -145,4 +145,17 @@ class JudgeTest {
     @Test fun videosDistintos() {
         assertEquals(Category.DISTINCT, judgeVideos(video(30) { shot(it) }, video(30) { shot(it) + 500 }).category)
     }
+
+    @Test fun tramoLargoConOtroSonidoEsFragmento() {
+        val v = judgeVideos(video(280) { shot(it) }, video(167, sound = 7) { shot(it) })
+        assertEquals(Category.FRAGMENT, v.category)
+    }
+
+    @Test fun tramoLargoSinAudioEnUnoEsFragmento() {
+        assertEquals(Category.FRAGMENT, judgeVideos(video(550) { shot(it) }, video(1600, sound = null) { shot(it) }).category)
+    }
+
+    @Test fun fondoFijoConOtroSonidoNoEsFragmento() {
+        assertEquals(Category.SIMILAR, judgeVideos(video(100) { 3 }, video(200, sound = 7) { 3 }).category)
+    }
 }

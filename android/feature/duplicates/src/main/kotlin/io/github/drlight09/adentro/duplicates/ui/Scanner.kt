@@ -13,6 +13,7 @@ import io.github.drlight09.adentro.duplicates.Rank
 import io.github.drlight09.adentro.duplicates.Signature
 import io.github.drlight09.adentro.duplicates.Verdict
 import io.github.drlight09.adentro.duplicates.groups
+import io.github.drlight09.adentro.duplicates.heard
 import io.github.drlight09.adentro.duplicates.judgeVideos
 import io.github.drlight09.adentro.duplicates.judgeImages
 import io.github.drlight09.adentro.duplicates.VideoPrint
@@ -23,6 +24,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +69,8 @@ data class ScanState(
     /** Lo último enviado a la papelera, para poder deshacer. */
     val trashed: List<Uri> = emptyList(),
     val errors: List<String> = emptyList(),
+    /** Datos para el informe: lectura de cada video y lo más cercano a los que quedaron solos. */
+    val notes: List<String> = emptyList(),
     val seconds: Long = 0,
 )
 
@@ -157,11 +165,12 @@ object Scanner {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            if (errors.size < 50) errors += "$what: ${e.message ?: e.javaClass.simpleName}"
+            synchronized(errors) { if (errors.size < 50) errors += "$what: ${e.message ?: e.javaClass.simpleName}" }
             null
         }
 
-        fun publish(step: String, done: Int, total: Int, force: Boolean = false) {
+        val lock = Any()
+        fun publish(step: String, done: Int, total: Int, force: Boolean = false): Unit = synchronized(lock) {
             pause()
             val now = System.currentTimeMillis()
             if (!force && now - published < 500) return
@@ -210,13 +219,37 @@ object Scanner {
         }
         // Videos: una huella de todo el archivo; después se comparan todas las parejas.
         val prints = Prints(context)
-        videos.forEachIndexed { i, item ->
-            val step = "Leyendo video ${i + 1} de ${videos.size}"
-            publish(step, i, videos.size, force = true)
-            if (!prints.has(item.key)) attempt(item.name) {
-                prints.save(item.key, readPrint(context, item.uri, pause) { percent -> publish("$step ($percent %)", i, videos.size) })
-            }
+        // Dos a la vez: el teléfono tiene decodificadores de sobra y la espera baja.
+        val notes = ArrayList<String>()
+        val finished = java.util.concurrent.atomic.AtomicInteger()
+        val reading = System.currentTimeMillis()
+        publish("Leyendo ${videos.size} videos", 0, videos.size, force = true)
+        coroutineScope {
+            val gate = Semaphore(2)
+            videos.map { item ->
+                async {
+                    gate.withPermit {
+                        val began = System.currentTimeMillis()
+                        val cached = prints.has(item.key)
+                        if (!cached) attempt(item.name) {
+                            prints.save(item.key, readPrint(context, item.uri, pause) { percent ->
+                                publish("Leyendo videos · ${item.name}: $percent %", finished.get(), videos.size)
+                            })
+                        }
+                        val print = prints.load(item.key)
+                        val time = if (cached) "ya estaba leído" else "leído en ${(System.currentTimeMillis() - began) / 1000} s"
+                        synchronized(notes) {
+                            notes += if (print == null) "${item.name}: no se pudo leer"
+                            else "${item.name}: ${print.durationMs / 1000} s, ${heard(print.audio)}, $time"
+                        }
+                        publish("Leyendo videos", finished.incrementAndGet(), videos.size)
+                    }
+                }
+            }.awaitAll()
         }
+        if (videos.isNotEmpty()) notes += "Lectura de videos: ${(System.currentTimeMillis() - reading) / 1000} s"
+        val closest = HashMap<Uri, Pair<Float, String>>()
+        val comparing = System.currentTimeMillis()
         for (i in videos.indices) for (j in i + 1 until videos.size) candidates += videos[i] to videos[j]
 
         // 3. Comparación a fondo, reutilizando lo ya decidido.
@@ -248,11 +281,22 @@ object Scanner {
                 } else judgeVideos(print(a), print(b), pause)
             }?.also { saved.verdicts[key] = it }
             if (index % 100 == 99) saved.save()
+            if (verdict != null && a.isVideo) for ((mine, other) in listOf(a to b, b to a)) {
+                if (verdict.score >= (closest[mine.uri]?.first ?: -1f)) {
+                    closest[mine.uri] = verdict.score to "${other.name}: ${verdict.reasons.joinToString(" · ")}"
+                }
+            }
             if (verdict == null || verdict.category == Category.DISTINCT) return@forEachIndexed
             copies.getValue(a.uri).forEach { x ->
                 copies.getValue(b.uri).forEach { y -> relations += Relation(x, y, verdict, primary = x == a && y == b) }
             }
         }
+        notes += "Comparación: ${(System.currentTimeMillis() - comparing) / 1000} s"
+        val related = relations.flatMap { listOf(it.a.uri, it.b.uri) }.toSet()
+        videos.filter { it.uri !in related }.forEach { item ->
+            notes += "SIN PAREJA ${item.name}. Lo más cercano → ${closest[item.uri]?.second ?: "nada comparable"}"
+        }
+        mutable.update { it.copy(notes = notes.toList()) }
         publish("Terminando", candidates.size, candidates.size, force = true)
     }
 

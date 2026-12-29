@@ -5,7 +5,13 @@ import java.util.Locale
 enum class Category { IDENTICAL, SAME_CAPTURE, FRAGMENT, SIMILAR, DISTINCT }
 
 /** [offsetMs]: en videos, instante del segundo menos el instante del primero para la misma imagen. */
-data class Verdict(val category: Category, val reasons: List<String>, val offsetMs: Long? = null)
+data class Verdict(
+    val category: Category,
+    val reasons: List<String>,
+    val offsetMs: Long? = null,
+    /** En videos, fracción de cuadros que coincide; sirve para explicar lo que no se relacionó. */
+    val score: Float = 0f,
+)
 
 /** Umbrales. Provisionales hasta medirlos con casos reales. */
 object Limits {

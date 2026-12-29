@@ -30,17 +30,35 @@ private class Video(context: Context, uri: Uri) : AutoCloseable {
 
     fun open(context: Context, uri: Uri) {
         extractor.setDataSource(context, uri, null)
-        val track = (0 until extractor.trackCount).firstOrNull {
+        // Algunos archivos traen la portada como otra pista de «video»: se elige la que dura más.
+        val track = (0 until extractor.trackCount).filter {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+        }.maxByOrNull {
+            val f = extractor.getTrackFormat(it)
+            val length = if (f.containsKey(MediaFormat.KEY_DURATION)) f.getLong(MediaFormat.KEY_DURATION) else 0L
+            val still = f.getString(MediaFormat.KEY_MIME)!!.contains("jpeg")
+            if (still) -1L else length
         } ?: error("No tiene pista de video")
         val format = extractor.getTrackFormat(track)
         extractor.selectTrack(track)
         if (format.containsKey(MediaFormat.KEY_ROTATION)) rotation = format.getInteger(MediaFormat.KEY_ROTATION)
         if (format.containsKey(MediaFormat.KEY_DURATION)) durationUs = format.getLong(MediaFormat.KEY_DURATION)
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-        codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also {
+        // Decodificar tan rápido como se pueda, no al ritmo de reproducción.
+        format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+        format.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        fun create() = MediaCodec.createDecoderByType(mime).also {
+            codec = it
             it.configure(format, null, null, 0)
             it.start()
+        }
+        try {
+            create()
+        } catch (e: Exception) {
+            codec?.release()
+            format.removeKey(MediaFormat.KEY_OPERATING_RATE)
+            create()
         }
     }
 
@@ -149,6 +167,9 @@ fun readPrint(context: Context, uri: Uri, pause: () -> Unit, progress: (Int) -> 
         }
     }
     check(frames.isNotEmpty()) { "No pude decodificar el video" }
+    check(frames.size * FRAME_STEP_MS >= duration * 7 / 10) {
+        "Solo pude leer ${frames.size * FRAME_STEP_MS / 1000} s de ${duration / 1000} s"
+    }
     return VideoPrint(if (duration > 0) duration else frames.size * FRAME_STEP_MS, frames, readAudio(context, uri, pause))
 }
 
@@ -197,7 +218,7 @@ class Prints(context: Context) {
     private val folder = File(context.cacheDir, "huellas").apply { mkdirs() }
 
     private fun file(key: String) = File(folder, MessageDigest.getInstance("SHA-256")
-        .digest(key.toByteArray()).joinToString("") { "%02x".format(it) })
+        .digest("2|$key".toByteArray()).joinToString("") { "%02x".format(it) })
 
     fun has(key: String) = file(key).exists()
 
@@ -211,7 +232,7 @@ class Prints(context: Context) {
     }.getOrNull()
 
     fun save(key: String, print: VideoPrint) {
-        val temporary = File(folder, "nueva.tmp")
+        val temporary = File(folder, file(key).name + ".tmp")
         DataOutputStream(GZIPOutputStream(temporary.outputStream()).buffered()).use { out ->
             out.writeLong(print.durationMs)
             out.writeInt(print.frames.size)

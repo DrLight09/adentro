@@ -83,6 +83,8 @@ private fun report(state: ScanState, version: String) = buildString {
         it.verdict.reasons.forEach { reason -> appendLine("  $reason") }
     }
     state.errors.forEach { appendLine("ERROR $it") }
+    appendLine()
+    state.notes.forEach { appendLine(it) }
 }
 
 /** Descarta lo que cambió después del análisis. */
