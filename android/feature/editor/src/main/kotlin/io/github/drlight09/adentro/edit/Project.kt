@@ -12,6 +12,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.common.Effect
+import androidx.media3.effect.Crop
+import io.github.drlight09.adentro.editor.Size
+import io.github.drlight09.adentro.editor.outputSize
+import io.github.drlight09.adentro.editor.visible
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -24,7 +30,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class SourceInfo(val uri: Uri, val name: String, val durationMs: Long, val width: Int, val height: Int, val fps: Double)
+data class SourceInfo(val uri: Uri, val name: String, val durationMs: Long, val width: Int, val height: Int, val fps: Double, val bitrate: Long) {
+    val size get() = Size(width, height)
+}
 
 data class ProjectState(
     val sources: List<SourceInfo> = emptyList(),
@@ -35,6 +43,8 @@ data class ProjectState(
     val loading: Boolean = false,
     val error: String? = null,
 )
+
+const val AUDIO_BITRATE = 128_000L
 
 private fun probe(context: Context, uri: Uri): SourceInfo {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -51,7 +61,7 @@ private fun probe(context: Context, uri: Uri): SourceInfo {
         if (rotation == 90L || rotation == 270L) width = height.also { height = width }
         val frames = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
         val fps = if (frames > 0) frames * 1000.0 / duration else 30.0
-        return SourceInfo(uri, name, duration, width, height, fps)
+        return SourceInfo(uri, name, duration, width, height, fps, number(MediaMetadataRetriever.METADATA_KEY_BITRATE) - AUDIO_BITRATE)
     } finally {
         retriever.release()
     }
@@ -120,7 +130,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
  * La única traducción del proyecto a Media3: la usan la vista previa y la exportación, para que lo que
  * se ve sea lo que sale.
  */
-fun composition(sources: List<SourceInfo>, timeline: Timeline): Composition {
+fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0): Composition {
+    val size = timeline.outputSize(side) { sources[it.source].size }
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
         val media = MediaItem.Builder()
@@ -143,16 +154,23 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline): Composition {
             // Se conserva el tono de la voz, igual al ver y al exportar.
             edited.setSpeed(SpeedParameters(provider, true))
         }
+        // Mismo orden que se ve en pantalla: girar, voltear, encuadrar y llevar a la lona.
+        val video = mutableListOf<Effect>()
+        if (clip.rotation != 0) video += ScaleAndRotateTransformation.Builder()
+            .setRotationDegrees(-clip.rotation.toFloat()).build() // Media3 gira en sentido antihorario
+        if (clip.mirror) video += ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build()
+        clip.crop?.let { // Media3 usa -1..1 con Y hacia arriba
+            video += Crop(2 * it.x - 1, minOf(1f, 2 * (it.x + it.w) - 1), maxOf(-1f, 1 - 2 * (it.y + it.h)), 1 - 2 * it.y)
+        }
+        val (w, h) = clip.visible(source.size)
+        if (w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
+            size.width, size.height,
+            if (timeline.format.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT,
+        )
+        edited.setEffects(Effects(emptyList(), video))
         edited.build()
     }
     val result = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
         .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-    // Al unir videos de distinto tamaño, todos se ajustan al del primero (con franjas si hace falta).
-    val used = timeline.clips.map { sources[it.source] }
-    val first = used.firstOrNull()
-    if (first != null && first.width > 0 && used.any { it.width != first.width || it.height != first.height }) {
-        val size = Presentation.createForWidthAndHeight(first.width / 2 * 2, first.height / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
-        result.setEffects(Effects(emptyList(), listOf(size)))
-    }
     return result.build()
 }

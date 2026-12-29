@@ -15,6 +15,8 @@ Nada se retira de la app actual sin estar aquí marcado como hecho y aprobado.
 | Comparar avanzado (hasta 4, desfase, cuadro a cuadro, diferencia, calidad) | Nativo | 3b | Pendiente |
 | «Unir lo mejor» / combinar dos videos | Nativo | 5 | Pendiente |
 | Editor: cortar, ordenar, velocidad, silenciar, unir, exportar | Nativo | 4–5 | Prueba técnica |
+| Editor: encuadre, lona, resolución/calidad, exportar por bloques | Nativo | 5 | Sin compilar ni probar |
+| Editor: quitar bordes | Nativo | 5 | Pendiente |
 | Borradores del editor | Nativo | 5 | Pendiente |
 | Exportar en segundo plano con progreso y cancelación | Nativo | 5 | Pendiente |
 | Convertir y comprimir video | Nativo | 6 | Pendiente |

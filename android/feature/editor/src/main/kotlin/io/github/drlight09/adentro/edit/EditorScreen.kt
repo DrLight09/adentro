@@ -8,11 +8,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.drlight09.adentro.editor.Timeline
+import io.github.drlight09.adentro.editor.outputSize
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
@@ -22,11 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +51,21 @@ import androidx.media3.common.Player
 import androidx.media3.transformer.CompositionPlayer
 import androidx.media3.ui.PlayerView
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -143,27 +155,44 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
+    var jobs by remember { mutableStateOf(emptyList<ExportJob>()) }
     fun startExport() {
-        player.pause()
-        Exporter.start(context.applicationContext, composition(state.sources, timeline))
+        panel = null
+        Exporter.start(context.applicationContext, jobs)
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startExport() }
 
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onClose) { Text("Volver") }
-                Box(Modifier.weight(1f))
-                TextButton(enabled = state.undo.isNotEmpty(), onClick = model::undo) { Text("Deshacer") }
-                TextButton(enabled = state.redo.isNotEmpty(), onClick = model::redo) { Text("Rehacer") }
-                Button(enabled = timeline.clips.isNotEmpty() && !export.running, onClick = {
-                    if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else startExport()
-                }) { Text("Exportar") }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+    var full by rememberSaveable { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<String?>(null) }
+    var cropping by remember { mutableStateOf<Int?>(null) }
+    fun toggle(name: String) { panel = if (panel == name) null else name }
+    val clip = timeline.clips.firstOrNull { it.id == state.selected }
+    fun togglePlay() {
+        if (playing) player.pause() else {
+            if (position >= duration - 100) seek(0)
+            player.play()
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF262626))) {
+        Surface(Modifier.fillMaxSize()) {
+            val target = timeline.clips.firstOrNull { it.id == cropping }
+            if (target != null) {
+                BackHandler { cropping = null }
+                val at = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == target.id }?.second ?: target.startMs
+                val picture by produceState<Bitmap?>(null, target.id) {
+                    value = frames.exact(context, state.sources[target.source].uri, at)?.oriented(target.rotation, target.mirror)
+                }
+                Box(Modifier.safeDrawingPadding()) {
+                    picture?.let { frame ->
+                        CropScreen(frame, target.crop, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
+                    } ?: TextButton(onClick = { cropping = null }) { Text("Leyendo el cuadro… (cancelar)") }
+                }
+            } else Column(Modifier.safeDrawingPadding()) {
+                TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 // La vista mide lo mismo que el video: alrededor queda el fondo de la app, sin franjas negras.
-                val output = timeline.clips.firstOrNull()?.let { state.sources[it.source] }
+                val output = if (timeline.clips.isEmpty()) null else timeline.outputSize { state.sources[it.source].size }
                 val shape = if (output != null && output.width > 0 && output.height > 0) {
                     Modifier.aspectRatio(output.width.toFloat() / output.height)
                 } else Modifier.fillMaxSize()
@@ -179,27 +208,69 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     modifier = shape,
                 )
                 val active = trim
-                val clip = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
-                if (active != null && clip != null) {
-                    val at = if (active.atStart) clip.startMs else maxOf(clip.startMs, clip.endMs - 1)
-                    val uri = state.sources[clip.source].uri
+                val edited = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
+                if (active != null && edited != null) {
+                    val at = if (active.atStart) edited.startMs else maxOf(edited.startMs, edited.endMs - 1)
+                    val uri = state.sources[edited.source].uri
                     val frame by produceState<Bitmap?>(null, uri, at) { frames.exact(context, uri, at)?.let { value = it } }
                     Surface(Modifier.fillMaxSize()) {
                         frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     }
-                    Text("${if (active.atStart) "Empieza" else "Termina"} en ${time(if (active.atStart) clip.startMs else clip.endMs)}")
+                    Text("${if (active.atStart) "Empieza" else "Termina"} en ${time(if (active.atStart) edited.startMs else edited.endMs)}")
                 }
             }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (export.running) {
-                LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
-            } else if (export.message.isNotEmpty()) Text(export.message, style = MaterialTheme.typography.bodySmall)
+                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (export.running) {
+                    LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
+                } else if (export.message.isNotEmpty()) Text(export.message, style = MaterialTheme.typography.bodySmall)
 
-            Text("${time(position)} / ${time(duration)}")
+                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    Row(Modifier.align(Alignment.CenterStart)) {
+                        Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty(), model::undo)
+                        Glyph("M15 7L20 12L15 17M20 12H10C6 12 4 15 4 18", "Rehacer", state.redo.isNotEmpty(), model::redo)
+                    }
+                    Box(Modifier.align(Alignment.Center)) {
+                        Glyph(if (playing) "M8 5V19M16 5V19" else "M7 4L20 12L7 20Z", "Reproducir o pausar") { togglePlay() }
+                    }
+                    Row(Modifier.align(Alignment.CenterEnd)) {
+                        Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null && !export.running) {
+                            player.pause()
+                            full = false
+                            toggle("export")
+                        }
+                        Glyph("M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15", "Pantalla completa") { full = !full }
+                    }
+                }
+                if (!full) {
+                    if (panel == "speed" && clip != null) Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
+                    if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
+                    if (panel == "export" && clip != null) ExportPanel(state.sources, timeline) {
+                        jobs = it
+                        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else startExport()
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        val id = state.selected
+                        Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { model.edit { it.split(position) } }
+                        Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
+                        Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", "Velocidad") { toggle("speed") }
+                        Tool("M6 2V18H22M2 6H18V22", "Encuadre", clip != null) { player.pause(); cropping = id }
+                        Tool("M3 6H21V18H3Z", "Lona") { toggle("format") }
+                        Tool("M19 12A7 7 0 1 1 12 5H17M14 2L17 5L14 8", "Girar") { model.edit { it.rotate(id) } }
+                        Tool("M12 3V21M9 7L3 17H9ZM15 7L21 17H15Z", "Voltear") { model.edit { it.flip(id) } }
+                        Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", if (clip?.muted == true) "Con sonido" else "Sin sonido") { model.edit { it.toggleMute(id) } }
+                        Tool("M11 6L5 12L11 18M19 6V18", "Mover antes") { model.edit { it.move(id, -1) } }
+                        Tool("M13 6L19 12L13 18M5 6V18", "Mover después") { model.edit { it.move(id, 1) } }
+                        Tool("M15 5L8 12L15 19", "Cuadro −") { frame(-1) }
+                        Tool("M9 5L16 12L9 19", "Cuadro +") { frame(1) }
+                    }
+                    Box(contentAlignment = Alignment.TopStart) {
             Filmstrip(
                 frames = frames,
+                playing = playing,
+                onMuteAll = { model.edit { it.muteAll() } },
                 onTrimStart = { atStart ->
                     player.pause()
                     trim = Trim(timeline, state.selected, atStart, position)
@@ -239,40 +310,57 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 },
                 onSelect = model::select,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { seek(position - 1000) }) { Text("−1 s") }
-                TextButton(onClick = { frame(-1) }) { Text("◀ Cuadro") }
-                Button(onClick = {
-                    if (playing) player.pause() else {
-                        if (position >= duration - 100) seek(0)
-                        player.play()
+                        Box(
+                            Modifier.padding(start = 12.dp, top = 6.dp).size(52.dp)
+                                .background(Color(0xFFE5484D), RoundedCornerShape(16.dp))
+                                .clickable { add.launch(arrayOf("video/*")) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("+", color = Color.White, fontSize = 30.sp) }
                     }
-                }) { Text(if (playing) "Pausa" else "Ver") }
-                TextButton(onClick = { frame(1) }) { Text("Cuadro ▶") }
-                TextButton(onClick = { seek(position + 1000) }) { Text("+1 s") }
-            }
-            val clip = timeline.clips.firstOrNull { it.id == state.selected }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { model.edit { it.split(position) } }) { Text("Cortar aquí") }
-                OutlinedButton(onClick = { model.edit { it.trim(position, true) } }) { Text("Empezar aquí") }
-                OutlinedButton(onClick = { model.edit { it.trim(position, false) } }) { Text("Terminar aquí") }
-                if (clip != null) {
-                    OutlinedButton(enabled = timeline.clips.size > 1, onClick = { model.edit { it.remove(clip.id) } }) { Text("Quitar tramo") }
-                    OutlinedButton(onClick = { model.edit { it.move(clip.id, -1) } }) { Text("◀ Mover") }
-                    OutlinedButton(onClick = { model.edit { it.move(clip.id, 1) } }) { Text("Mover ▶") }
-                    OutlinedButton(onClick = { model.edit { it.toggleMute(clip.id) } }) { Text(if (clip.muted) "Con sonido" else "Silenciar") }
                 }
-                OutlinedButton(onClick = { add.launch(arrayOf("video/*")) }) { Text("Unir otro video") }
-            }
-            if (clip != null) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                speeds.forEach { speed ->
-                    FilterChip(
-                        selected = clip.speed == speed,
-                        onClick = { model.edit { it.speed(clip.id, speed) } },
-                        label = { Text("${speed}×") },
-                    )
+                Box(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(time(position), Modifier.align(Alignment.Center), color = Color.White)
+                    Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
                 }
             }
         }
     }
+}
+
+/** Icono de trazo dibujado a partir de su ruta, en una rejilla de 24. */
+@Composable
+private fun Shape(path: String, label: String, tint: Color) {
+    val vector = remember(path) {
+        ImageVector.Builder(defaultWidth = 26.dp, defaultHeight = 26.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(
+                PathParser().parsePathString(path).toNodes(),
+                stroke = SolidColor(Color.White), strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            ).build()
+    }
+    Icon(vector, label, tint = tint)
+}
+
+@Composable
+private fun Glyph(path: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Shape(path, label, if (enabled) Color.White else Color.DarkGray) }
+}
+
+@Composable
+private fun Tool(path: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(
+        Modifier.clickable(enabled = enabled, onClick = onClick).width(78.dp).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Shape(path, label, if (enabled) Color.White else Color.DarkGray)
+        Text(label, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+private fun Bitmap.oriented(rotation: Int, mirror: Boolean): Bitmap {
+    val matrix = android.graphics.Matrix().apply {
+        postRotate(rotation.toFloat())
+        if (mirror) postScale(-1f, 1f)
+    }
+    return Bitmap.createBitmap(this, 0, 0, width, height, matrix, true)
 }

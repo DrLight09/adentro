@@ -12,6 +12,11 @@ data class Clip(
     val endMs: Long,
     val speed: Float = 1f,
     val muted: Boolean = false,
+    /** Giro en sentido horario: 0, 90, 180 o 270. */
+    val rotation: Int = 0,
+    val mirror: Boolean = false,
+    /** Encuadre sobre el cuadro ya girado y volteado. */
+    val crop: Area? = null,
 ) {
     /** Lo que dura en el resultado. */
     val outputMs get() = ((endMs - startMs) / speed).roundToLong()
@@ -23,7 +28,7 @@ const val MIN_CLIP_MS = 100L
  * El proyecto: la lista de tramos en orden. No depende de ningún motor de video; la vista previa y la
  * exportación se construyen a partir de esto.
  */
-data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1) {
+data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, val format: Format = Format()) {
     val durationMs get() = clips.sumOf { it.outputMs }
 
     fun startOf(index: Int) = clips.take(index).sumOf { it.outputMs }
@@ -78,6 +83,21 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1) {
     fun speed(id: Int, speed: Float) = change(id) { it.copy(speed = speed.coerceIn(0.25f, 4f)) }
 
     fun toggleMute(id: Int) = change(id) { it.copy(muted = !it.muted) }
+
+    fun rotate(id: Int) = change(id) { it.copy(rotation = (it.rotation + 90) % 360, crop = null) }
+
+    fun flip(id: Int) = change(id) { it.copy(mirror = !it.mirror, crop = null) }
+
+    fun crop(id: Int, area: Area?) = change(id) { it.copy(crop = area) }
+
+    fun format(value: Format) = copy(format = value)
+
+    /** Un proyecto por bloque: cada uno con su propia proporción, sin franjas. */
+    fun apart() = clips.map { Timeline(listOf(it), nextId, Format(fill = true)) }
+
+    val muted get() = clips.isNotEmpty() && clips.all { it.muted }
+
+    fun muteAll() = muted.let { all -> copy(clips = clips.map { it.copy(muted = !all) }) }
 
     /** Mueve un borde del tramo a [at] (tiempo del original), sin salirse del archivo de [sourceMs]. */
     fun setEdge(id: Int, atStart: Boolean, at: Long, sourceMs: Long) = change(id) {

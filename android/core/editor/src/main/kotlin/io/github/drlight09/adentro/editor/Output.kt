@@ -1,0 +1,74 @@
+package io.github.drlight09.adentro.editor
+
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/** La «lona»: proporción del resultado (0 = la del primer tramo) y si el video la rellena. */
+data class Format(val ratio: Float = 0f, val fill: Boolean = false)
+
+/** Rectángulo en fracciones del cuadro, con el origen arriba a la izquierda. */
+data class Area(val x: Float = 0f, val y: Float = 0f, val w: Float = 1f, val h: Float = 1f) {
+    fun move(dx: Float, dy: Float) = copy(x = (x + dx).coerceIn(0f, 1f - w), y = (y + dy).coerceIn(0f, 1f - h))
+
+    /** Arrastra una esquina; la opuesta queda fija. [k] = w/h en fracciones (0 = libre). */
+    fun drag(west: Boolean, north: Boolean, dx: Float, dy: Float, k: Float): Area {
+        val ax = if (west) x + w else x
+        val ay = if (north) y + h else y
+        val maxW = if (west) ax else 1 - ax
+        val maxH = if (north) ay else 1 - ay
+        var nw = (w + if (west) -dx else dx).coerceIn(min(MIN, maxW), maxW)
+        var nh = (h + if (north) -dy else dy).coerceIn(min(MIN, maxH), maxH)
+        if (k > 0) {
+            nw = min(nw, maxH * k)
+            nh = nw / k
+        }
+        return Area(if (west) ax - nw else ax, if (north) ay - nh else ay, nw, nh)
+    }
+
+    companion object {
+        private const val MIN = 0.05f
+
+        /** El mayor recorte centrado con [k] = w/h en fracciones. */
+        fun centered(k: Float): Area {
+            val w = min(1f, k)
+            val h = w / k
+            return Area((1 - w) / 2, (1 - h) / 2, w, h)
+        }
+    }
+}
+
+data class Size(val width: Int, val height: Int)
+
+private fun even(n: Float) = max(2, (n / 2).roundToInt() * 2)
+
+/** Píxeles visibles de un tramo cuyo archivo mide [source]: girado y después recortado. */
+fun Clip.visible(source: Size): Pair<Float, Float> {
+    val turned = rotation % 180 != 0
+    val w = if (turned) source.height else source.width
+    val h = if (turned) source.width else source.height
+    return w * (crop?.w ?: 1f) to h * (crop?.h ?: 1f)
+}
+
+/** Tamaño del resultado. [side] limita el lado corto (0 = sin límite). */
+fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
+    val sizes = clips.map { it.visible(sourceOf(it)) }
+    val (w, h) = sizes.firstOrNull() ?: return Size(0, 0)
+    val long = sizes.maxOf { max(it.first, it.second) }
+    val aspect = if (format.ratio > 0) format.ratio else w / h
+    var width = if (aspect < 1) long * aspect else long
+    var height = if (aspect < 1) long else long / aspect
+    val short = min(width, height)
+    if (side in 1 until short.toInt()) {
+        width *= side / short
+        height *= side / short
+    }
+    return Size(even(width), even(height))
+}
+
+/** Bitrate de video: [level] sobre el del original, ajustado a los píxeles que quedan. */
+fun videoBitrate(original: Long, level: Float, out: Size, full: Size): Int {
+    val pixels = out.width.toDouble() * out.height / (full.width.toDouble() * full.height)
+    return max(400_000.0, max(original, 500_000L) * level * pixels.pow(0.75)).toInt()
+}

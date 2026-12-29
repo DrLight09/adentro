@@ -1,5 +1,16 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: encuadre, lona y exportación (29 dic, lo más nuevo). Sin compilar ni probar
+- Modelo (`core/editor`): `Clip.crop` (`Area`) y `Timeline.format` (`Format`), con deshacer. `Output.kt` calcula tamaño y bitrate; lo usan vista previa y exportación.
+- Editor nativo: «Encuadre» (esquinas y proporciones), «Lona» (proporción, ajustar/rellenar) y panel de exportación (resolución, calidad, peso aproximado, cada bloque aparte). `Panels.kt`.
+- `Exporter` lleva una cola (`ExportJob`). Girar y voltear son efectos separados y quitan el encuadre.
+- **Faltan:** quitar bordes (iría en `CropScreen`, devolviendo un `Area`) y borradores (guardar `ProjectState`: fuentes, `Timeline`, historial).
+
+## LEER PRIMERO: editor con diseño nuevo (29 dic). Sin compilar ni probar
+- Disposición según captura del usuario; inercia en la tira, pestañas por fuera, regla, botón rojo para unir, girar y voltear.
+- Se quitaron «Empezar aquí» y «Terminar aquí» (no le veía sentido).
+- Faltan del editor web: recortar encuadre, formato (lona), resolución/calidad al exportar, exportar por bloques, quitar bordes, borradores.
+
 ## LEER PRIMERO: controles del reproductor (29 dic). Sin compilar ni probar
 - Barra propia como la anterior: tiempos, avance, Ver/Pausa, sonido (se recuerda entre videos), velocidad; audio y subtítulos si hay.
 - Tocar el video pausa o sigue; los controles se esconden a los 3 s. Fondo del tema y miniatura al deslizar.

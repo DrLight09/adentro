@@ -14,6 +14,8 @@ import android.os.IBinder
 import android.provider.MediaStore
 import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -33,6 +35,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Un archivo de salida. */
+class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "")
+
 data class ExportState(val running: Boolean = false, val percent: Int = 0, val message: String = "")
 
 /** Exporta fuera de la pantalla. Transformer se usa siempre desde el hilo principal. */
@@ -41,42 +46,55 @@ object Exporter {
     private val mutable = MutableStateFlow(ExportState())
     val state = mutable.asStateFlow()
 
-    private var pending: Composition? = null
+    private var queue = emptyList<ExportJob>()
+    private val saved = mutableListOf<String>()
+    private var index = 0
+    private var stamp = ""
+    private var started = 0L
     private var transformer: Transformer? = null
     private var progress: Job? = null
 
-    fun start(context: Context, composition: Composition) {
-        if (mutable.value.running) return
-        pending = composition
+    fun start(context: Context, jobs: List<ExportJob>) {
+        if (mutable.value.running || jobs.isEmpty()) return
+        queue = jobs
+        index = 0
+        saved.clear()
+        started = 0L
         mutable.value = ExportState(running = true, message = "Exportando")
         context.startForegroundService(Intent(context, ExportService::class.java))
     }
 
     internal fun run(context: Context) {
-        val composition = pending ?: return
-        pending = null
-        val started = System.currentTimeMillis()
+        if (started != 0L) return // ya está en marcha
+        started = System.currentTimeMillis()
+        stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+        next(context)
+    }
+
+    private fun next(context: Context) {
+        val job = queue.getOrNull(index) ?: return
         val temporary = File(context.cacheDir, "exportando.mp4").apply { delete() }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progress?.cancel()
                 scope.launch {
-                    val saved = withContext(Dispatchers.IO) { runCatching { publish(context, temporary) } }
-                    val seconds = (System.currentTimeMillis() - started) / 1000
-                    finish(
-                        context,
-                        saved.fold(
-                            { "Guardado en Películas/Adentro como $it (exportado en $seconds s)" },
-                            { "No se pudo guardar: ${it.message}" },
-                        ),
-                    )
+                    val result = withContext(Dispatchers.IO) { runCatching { publish(context, temporary, job.suffix) } }
+                    if (!mutable.value.running) return@launch // se canceló mientras se guardaba
+                    result.fold({ name ->
+                        saved += name
+                        if (++index < queue.size) next(context)
+                        else {
+                            val seconds = (System.currentTimeMillis() - started) / 1000
+                            finish(context, "Guardado en Películas/Adentro: ${saved.joinToString()} ($seconds s)")
+                        }
+                    }, { finish(context, "No se pudo guardar: ${it.message}" + done()) })
                 }
             }
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 progress?.cancel()
                 temporary.delete()
-                finish(context, "Falló la exportación: ${exportException.errorCodeName}")
+                finish(context, "Falló la exportación: ${exportException.errorCodeName}" + done())
             }
         }
         try {
@@ -84,15 +102,21 @@ object Exporter {
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setUsePlatformDiagnostics(false)
+                // Pedir un bitrate obliga además a recodificar.
+                .setEncoderFactory(
+                    DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(job.bitrate).build())
+                        .build(),
+                )
                 .addListener(listener)
                 .build()
             transformer = active
-            active.start(composition, temporary.absolutePath)
+            active.start(job.composition, temporary.absolutePath)
             progress = scope.launch {
                 val holder = ProgressHolder()
                 while (true) {
                     if (active.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                        mutable.update { it.copy(percent = holder.progress) }
+                        mutable.update { it.copy(percent = (index * 100 + holder.progress) / queue.size) }
                     }
                     delay(500)
                 }
@@ -106,9 +130,10 @@ object Exporter {
         progress?.cancel()
         transformer?.cancel()
         transformer = null
-        pending = null
-        mutable.value = ExportState(message = "Exportación cancelada")
+        mutable.value = ExportState(message = "Exportación cancelada" + done())
     }
+
+    private fun done() = if (saved.isEmpty()) "" else " · Ya quedaron guardados ${saved.size}"
 
     private fun finish(context: Context, message: String) {
         transformer = null
@@ -116,8 +141,8 @@ object Exporter {
         notifyFinished(context, message)
     }
 
-    private fun publish(context: Context, file: File): String {
-        val name = "Adentro_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date()) + ".mp4"
+    private fun publish(context: Context, file: File, suffix: String): String {
+        val name = "Adentro_$stamp$suffix.mp4"
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)

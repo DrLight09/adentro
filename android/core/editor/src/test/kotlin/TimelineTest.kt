@@ -51,3 +51,21 @@ class TimelineTest {
         assert(at == 0L)
     }
 }
+
+class OutputTest {
+    private val source = Size(1920, 1080)
+    private val base = Timeline().append(0, 10_000)
+
+    @Test fun lonaRecorteYResolucion() {
+        assertEquals(source, base.outputSize { source })
+        assertEquals(Size(1080, 1920), base.rotate(1).outputSize { source })
+        assertEquals(Size(960, 1080), base.crop(1, Area(w = 0.5f)).outputSize { source })
+        assertEquals(Size(1920, 1920), base.format(Format(1f)).outputSize { source })
+        assertEquals(Size(1280, 720), base.outputSize(720) { source })
+    }
+
+    @Test fun girarQuitaElEncuadreYSepararNoHeredaLaLona() {
+        assertEquals(null, base.crop(1, Area(w = 0.5f)).rotate(1).clips.single().crop)
+        assertEquals(listOf(Format(fill = true), Format(fill = true)), base.split(4_000).format(Format(1f)).apart().map { it.format })
+    }
+}

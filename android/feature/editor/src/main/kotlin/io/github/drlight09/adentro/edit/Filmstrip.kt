@@ -6,6 +6,17 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -38,6 +49,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
@@ -82,6 +95,8 @@ internal fun Filmstrip(
     onTrimStart: (atStart: Boolean) -> Unit,
     onTrim: (sourceMs: Long) -> Unit,
     onTrimEnd: () -> Unit,
+    playing: Boolean,
+    onMuteAll: () -> Unit,
     sources: List<SourceInfo>,
     timeline: Timeline,
     position: Long,
@@ -93,6 +108,9 @@ internal fun Filmstrip(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var fling by remember { mutableStateOf<Job?>(null) }
+    val isPlaying by rememberUpdatedState(playing)
     var perSecond by remember { mutableFloatStateOf(60f) }
     val now by rememberUpdatedState(position)
     val project by rememberUpdatedState(timeline)
@@ -106,10 +124,15 @@ internal fun Filmstrip(
     val trimEnd by rememberUpdatedState(onTrimEnd)
 
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(56.dp).clipToBounds().pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(86.dp).clipToBounds().pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 var time = now.toDouble()
+                val tracker = VelocityTracker()
+                tracker.addPointerInputChange(down)
+                // Tocar detiene el impulso anterior.
+                val wasFlinging = fling?.isActive == true
+                if (wasFlinging) { fling?.cancel(); end() }
                 var travelled = 0f
                 var moving = false
                 var pinched = false
@@ -131,6 +154,7 @@ internal fun Filmstrip(
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.changes.none { it.pressed }) break
+                        event.changes.firstOrNull { it.id == down.id }?.let { tracker.addPointerInputChange(it) }
                         val pan = event.calculatePan().x
                         val zoom = event.calculateZoom()
                         travelled += abs(pan)
@@ -155,21 +179,38 @@ internal fun Filmstrip(
                         }
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                     }
-                    if (!moving && !pinched) {
+                    if (!moving && !pinched && !wasFlinging) {
                         val at = now + (down.position.x - size.width / 2f) / (perSecond.dp.toPx() / 1000f)
                         if (at >= 0 && at <= project.durationMs) {
                             project.locate(at.toLong())?.let { select(project.clips[it.first].id) }
                         }
                     }
                 } finally {
-                    if (moving) { if (atStart != null) trimEnd() else end() }
+                    if (moving && atStart != null) trimEnd()
+                    else if (moving) {
+                        val speed = tracker.calculateVelocity().x
+                        if (pinched || abs(speed) < 200f) end()
+                        else {
+                            val from = time.toFloat()
+                            val velocity = -speed / (perSecond.dp.toPx() / 1000f)
+                            fling = scope.launch {
+                                AnimationState(from, velocity).animateDecay(exponentialDecay(frictionMultiplier = 1.2f)) {
+                                    val max = project.durationMs.toFloat()
+                                    if (isPlaying) cancelAnimation()
+                                    else scrub(value.coerceIn(0f, max).toLong())
+                                    if (value < 0f || value > max) cancelAnimation()
+                                }
+                                end()
+                            }
+                        }
+                    }
                 }
             }
         },
     ) {
         val width = constraints.maxWidth.toFloat()
         val perMs = with(density) { perSecond.dp.toPx() } / 1000f
-        val slot = with(density) { 56.dp.toPx() }
+        val slot = with(density) { 64.dp.toPx() }
         var clipStart = 0L
         timeline.clips.forEach { clip ->
             val left = width / 2 + (clipStart - position) * perMs
@@ -191,30 +232,50 @@ internal fun Filmstrip(
                         Modifier
                             .offset { IntOffset((left + i * slot).roundToInt(), 0) }
                             .width(with(density) { px.toDp() })
-                            .fillMaxHeight()
+                            .height(64.dp)
                             .background(MaterialTheme.colorScheme.secondaryContainer),
                     ) {
                         image?.let {
                             Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
-                        if (clip.id == selected) {
-                            val color = MaterialTheme.colorScheme.primary
-                            Box(Modifier.fillMaxWidth().height(4.dp).background(color))
-                            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(color))
-                        }
                     }
                 }
             }
         }
+        fun at(x: Float) = Modifier.offset { IntOffset(x.roundToInt(), 0) }
         val index = timeline.clips.indexOfFirst { it.id == selected }
         if (index >= 0) {
+            val clip = timeline.clips[index]
             val left = width / 2 + (timeline.startOf(index) - position) * perMs
-            val right = left + timeline.clips[index].outputMs * perMs
-            val handle = with(density) { 16.dp.toPx() }
-            listOf(left - handle, right).forEach { x ->
-                Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(16.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            val length = clip.outputMs * perMs
+            val tab = with(density) { 22.dp.toPx() }
+            Box(at(left).width(with(density) { length.toDp() }).height(64.dp).border(3.dp, Color.White)) {
+                Text(
+                    "%.1f s".format(clip.outputMs / 1000.0), color = Color.White, fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.TopEnd).background(Color(0x99000000)).padding(3.dp),
+                )
+            }
+            // Pestañas por fuera del bloque, encima de los vecinos.
+            listOf(left - tab to "❮", left + length to "❯").forEach { (x, mark) ->
+                Box(at(x).width(22.dp).height(64.dp).background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) {
+                    Text(mark, color = Color.Black)
+                }
             }
         }
-        Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))
+        val start = width / 2 - position * perMs
+        TextButton(onClick = onMuteAll, modifier = at(start - with(density) { 110.dp.toPx() }).height(64.dp)) {
+            Text(if (timeline.muted) "Activar\nsonido" else "Silenciar", color = Color.White, fontSize = 12.sp)
+        }
+        // Regla: una marca cada tantos segundos según la escala.
+        val every = listOf(1, 2, 5, 10, 30, 60, 300).firstOrNull { it * perSecond >= 70 } ?: 600
+        val firstMark = maxOf(0, ((position / 1000 - width / 2 / perMs / 1000) / every).toInt())
+        for (n in firstMark..firstMark + (width / (every * 1000 * perMs)).toInt() + 1) {
+            val ms = n * every * 1000L
+            if (ms <= timeline.durationMs) Text(
+                "%02d:%02d".format(ms / 60_000, ms / 1000 % 60), color = Color.Gray, fontSize = 11.sp,
+                modifier = Modifier.offset { IntOffset((start + ms * perMs - 16.dp.toPx()).roundToInt(), 68.dp.roundToPx()) },
+            )
+        }
+        Box(Modifier.align(Alignment.TopCenter).width(3.dp).height(68.dp).background(Color.White))
     }
 }
