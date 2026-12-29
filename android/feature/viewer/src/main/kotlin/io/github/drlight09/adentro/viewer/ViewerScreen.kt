@@ -3,7 +3,13 @@ package io.github.drlight09.adentro.viewer
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.text.format.DateFormat
@@ -77,13 +83,13 @@ fun ViewerScreen(items: List<Media>, startId: Long, onClose: () -> Unit, onEdit:
         if (it.resultCode == Activity.RESULT_OK && items.size <= 1) onClose()
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) { detectTapGestures { } }) {
         HorizontalPager(state = pager, userScrollEnabled = !zoomed, key = { items[it].id }) { page ->
             val media = items[page]
             when {
                 !media.isVideo -> Photo(media, onZoom = { zoomed = it }, onTap = { bars = !bars })
                 page == pager.currentPage -> VideoPlayer(media.uri, Modifier.fillMaxSize().safeDrawingPadding(), onControls = { bars = it }, onZoom = { zoomed = it })
-                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("▶", color = Color.White) }
+                else -> Cover(media)
             }
         }
         if (current != null && bars) Row(
@@ -115,6 +121,18 @@ fun ViewerScreen(items: List<Media>, startId: Long, onClose: () -> Unit, onEdit:
         },
         confirmButton = { TextButton(onClick = { info = false }) { Text("Cerrar") } },
     )
+}
+
+/** Miniatura del video vecino, para que al deslizar se vea cuál viene. */
+@Composable
+private fun Cover(media: Media) {
+    val context = LocalContext.current
+    val image by produceState<Bitmap?>(null, media.uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.loadThumbnail(media.uri, Size(720, 720), null) }.getOrNull()
+        }
+    }
+    image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
 }
 
 @Composable

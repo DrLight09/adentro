@@ -2,10 +2,28 @@ package io.github.drlight09.adentro.viewer
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
-import android.view.View
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
@@ -76,23 +94,124 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
     LifecycleStartEffect(player) {
         onStopOrDispose { player.pause() }
     }
-    AndroidView(
-        factory = {
-            PlayerView(it).apply {
-                setShowSubtitleButton(true)
-                setShowNextButton(false)
-                setShowPreviousButton(false)
-                keepScreenOn = true
-                zoomGestures(this) { zoomed(it) }
-                setControllerVisibilityListener(
-                    PlayerView.ControllerVisibilityListener { controls(it == View.VISIBLE) },
+    var playing by remember(player) { mutableStateOf(false) }
+    var duration by remember(player) { mutableLongStateOf(0L) }
+    var speed by remember(player) { mutableFloatStateOf(1f) }
+    var silent by remember(player) { mutableStateOf(quiet) }
+    var tracks by remember(player) { mutableStateOf(Tracks.EMPTY) }
+    var dragging by remember(player) { mutableStateOf<Float?>(null) }
+    var visible by remember(player) { mutableStateOf(true) }
+    var touches by remember(player) { mutableIntStateOf(0) }
+
+    LaunchedEffect(player) {
+        player.volume = if (quiet) 0f else 1f
+        while (true) {
+            playing = player.isPlaying
+            duration = player.duration.coerceAtLeast(0)
+            tracks = player.currentTracks
+            delay(200)
+        }
+    }
+    // Los controles se esconden solos mientras se reproduce.
+    LaunchedEffect(playing, touches, dragging != null) {
+        visible = true
+        controls(true)
+        if (playing && dragging == null) {
+            delay(3000)
+            visible = false
+            controls(false)
+        }
+    }
+    fun toggle() {
+        touches++
+        if (player.isPlaying) player.pause() else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.play()
+        }
+    }
+    val tap by rememberUpdatedState<() -> Unit>({ toggle() })
+    val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+
+    Box(modifier) {
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    useController = false
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    keepScreenOn = true
+                    zoomGestures(this, onTap = { tap.invoke() }) { big -> zoomed(big) }
+                }
+            },
+            update = { it.player = player },
+            onRelease = { it.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (visible) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 12.dp)) {
+            val at = dragging?.toLong() ?: position
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(clock(at), color = Color.White)
+                Slider(
+                    value = at.toFloat().coerceIn(0f, maxOf(1f, duration.toFloat())),
+                    valueRange = 0f..maxOf(1f, duration.toFloat()),
+                    onValueChange = {
+                        if (dragging == null) player.setScrubbingModeEnabled(true)
+                        dragging = it
+                        position = it.toLong()
+                        player.seekTo(it.toLong())
+                    },
+                    onValueChangeFinished = {
+                        player.setScrubbingModeEnabled(false)
+                        dragging = null
+                    },
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 )
+                Text(clock(duration), color = Color.White)
             }
-        },
-        update = { it.player = player },
-        onRelease = { it.player = null },
-        modifier = modifier,
-    )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Control(if (playing) "Pausa" else "Ver") { toggle() }
+                Control(if (silent) "Sin sonido" else "Con sonido") {
+                    quiet = !quiet
+                    silent = quiet
+                    player.volume = if (quiet) 0f else 1f
+                    touches++
+                }
+                Control("${speed}×") {
+                    speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+                    player.setPlaybackSpeed(speed)
+                    touches++
+                }
+                if (audio.size > 1) Control("Audio ${audio.indexOfFirst { it.isSelected } + 1}/${audio.size}") {
+                    val next = audio[(audio.indexOfFirst { it.isSelected } + 1) % audio.size]
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+                    touches++
+                }
+                if (text.isNotEmpty()) {
+                    val on = text.indexOfFirst { it.isSelected }
+                    Control(if (on < 0) "Subtítulos" else "Subtítulos ${on + 1}") {
+                        val next = text.getOrNull(on + 1)
+                        val builder = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, next == null)
+                        if (next != null) builder.setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0))
+                        player.trackSelectionParameters = builder.build()
+                        touches++
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** El silencio se mantiene al pasar de un video a otro. */
+private var quiet = false
+private val speeds = listOf(1f, 1.5f, 2f, 0.5f)
+
+private fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+
+@Composable
+private fun Control(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(label, color = Color.White) }
 }
 
 /**
@@ -100,7 +219,7 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
  * Solo se escala la imagen: los controles se quedan en su sitio.
  */
 @SuppressLint("ClickableViewAccessibility")
-private fun zoomGestures(view: PlayerView, onZoom: (Boolean) -> Unit) {
+private fun zoomGestures(view: PlayerView, onTap: () -> Unit, onZoom: (Boolean) -> Unit) {
     var scale = 1f
     var x = 0f
     var y = 0f
@@ -131,7 +250,7 @@ private fun zoomGestures(view: PlayerView, onZoom: (Boolean) -> Unit) {
         override fun onDown(e: MotionEvent) = true
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            if (view.isControllerFullyVisible) view.hideController() else view.showController()
+            onTap()
             return true
         }
 

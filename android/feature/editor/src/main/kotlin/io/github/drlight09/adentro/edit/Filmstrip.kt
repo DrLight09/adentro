@@ -120,9 +120,11 @@ internal fun Filmstrip(
                 var atStart: Boolean? = null
                 if (clip != null) {
                     val left = size.width / 2f + (project.startOf(index) - now) * perMsAtDown
-                    val toLeft = abs(down.position.x - left)
-                    val toRight = abs(down.position.x - (left + clip.outputMs * perMsAtDown))
-                    if (minOf(toLeft, toRight) <= 24.dp.toPx()) atStart = toLeft <= toRight
+                    val right = left + clip.outputMs * perMsAtDown
+                    val reach = 32.dp.toPx()
+                    val inside = 4.dp.toPx()
+                    if (down.position.x in (left - reach)..(left + inside)) atStart = true
+                    else if (down.position.x in (right - inside)..(right + reach)) atStart = false
                 }
                 var dragged = 0f
                 try {
@@ -208,9 +210,9 @@ internal fun Filmstrip(
         if (index >= 0) {
             val left = width / 2 + (timeline.startOf(index) - position) * perMs
             val right = left + timeline.clips[index].outputMs * perMs
-            val handle = with(density) { 8.dp.toPx() }
-            listOf(left, right - handle).forEach { x ->
-                Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(8.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            val handle = with(density) { 16.dp.toPx() }
+            listOf(left - handle, right).forEach { x ->
+                Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(16.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
             }
         }
         Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color.White))

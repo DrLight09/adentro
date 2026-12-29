@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,7 +132,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
 
     fun seek(ms: Long) {
-        position = ms.coerceIn(0, maxOf(0, duration))
+        position = ms.coerceIn(0, model.state.value.timeline.durationMs)
         player.seekTo(position)
     }
 
@@ -160,12 +161,22 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     else startExport()
                 }) { Text("Exportar") }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                // La vista mide lo mismo que el video: alrededor queda el fondo de la app, sin franjas negras.
+                val output = timeline.clips.firstOrNull()?.let { state.sources[it.source] }
+                val shape = if (output != null && output.width > 0 && output.height > 0) {
+                    Modifier.aspectRatio(output.width.toFloat() / output.height)
+                } else Modifier.fillMaxSize()
                 AndroidView(
-                    factory = { PlayerView(it).apply { useController = false } },
+                    factory = {
+                        PlayerView(it).apply {
+                            useController = false
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+                    },
                     update = { it.player = player },
                     onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = shape,
                 )
                 val active = trim
                 val clip = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }

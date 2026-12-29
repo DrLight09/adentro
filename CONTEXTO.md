@@ -1,5 +1,14 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: controles del reproductor (29 dic). Sin compilar ni probar
+- Barra propia como la anterior: tiempos, avance, Ver/Pausa, sonido (se recuerda entre videos), velocidad; audio y subtítulos si hay.
+- Tocar el video pausa o sigue; los controles se esconden a los 3 s. Fondo del tema y miniatura al deslizar.
+
+## LEER PRIMERO: tira que volvía al inicio (29 dic). Sin compilar ni probar
+- Causa: la tira conservaba el `seek` del primer dibujo, con duración 0.
+- Asas de recorte por fuera del bloque. Vista previa con la forma del video, sin franjas negras.
+- Ojo: al unir videos de distinto tamaño las franjas siguen dentro del video exportado.
+
 ## LEER PRIMERO: bordes arrastrables y zoom en video (29 dic). Sin compilar ni probar
 - Editor: se arrastran los bordes del tramo elegido (`Timeline.setEdge`); mientras tanto se ve el cuadro del borde.
 - Reproductor: pellizco y arrastre; doble toque a los lados ±10 s, en el centro acerca.
