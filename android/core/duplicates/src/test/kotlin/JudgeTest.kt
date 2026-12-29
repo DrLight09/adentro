@@ -91,71 +91,80 @@ class JudgeTest {
         assertEquals(Category.SIMILAR, judgeImages(still(scene(5), "10:00:01"), still(scene(5), "10:00:02")).category)
     }
 
-    /** Cuadro sintético: bloques que dependen de la escena y una mancha que se mueve dentro de ella. */
-    private fun cell(scene: Int, phase: Int, noise: Int = 0, border: Int = 0): ByteArray {
+    /** Cuadro sintético: bloques propios de cada escena; [patch] tapa la esquina inferior derecha. */
+    private fun cell(scene: Int, noise: Int = 0, patch: Boolean = false, border: Int = 0): ByteArray {
         val r = Random(scene)
         val blocks = IntArray(64) { r.nextInt(30, 230) }
-        val n = Random(scene * 31 + phase)
+        val n = Random(scene * 31 + noise)
         return ByteArray(GRID * GRID) {
             val x = it % GRID
             val y = it / GRID
             if (y < border || y >= GRID - border) 0 else {
                 var v = blocks[(y - border) * 8 / (GRID - 2 * border) * 8 + x / 8]
-                if (x in phase * 3..phase * 3 + 8 && y in 20..30) v = 255
-                (v + if (noise > 0) n.nextInt(-noise, noise) else 0).coerceIn(30, 255).toByte()
+                if (noise > 0) v += n.nextInt(-noise, noise)
+                if (patch && x >= 40 && y >= 40) v = if ((x / 4 + y / 4) % 2 == 0) 250 else 150
+                v.coerceIn(30, 255).toByte()
             }
         }
     }
 
-    /** content(cuarto de segundo) = escena visible. */
-    private fun video(seconds: Int, sound: Int? = 0, noise: Int = 0, border: Int = 0, content: (Int) -> Int) = VideoPrint(
-        seconds * 1000L,
-        List(seconds * 4) { cell(content(it), it % 4, noise, border) },
-        sound?.let { salt -> FloatArray(seconds * 20) { val t = content(it / 5); Random(t * 100 + it % 5 + salt).nextFloat() * 4 } },
-    )
+    private var requested = 0
 
-    private fun shot(t: Int) = 10 + t / 8
-
-    @Test fun videoRecomprimidoConFranjasEsElMismo() {
-        assertEquals(Category.SAME_CAPTURE, judgeVideos(video(30) { shot(it) }, video(30, noise = 14, border = 8) { shot(it) }).category)
+    /** content(segundo) = escena visible; el volumen depende de la escena y del instante. */
+    private fun video(
+        seconds: Int, sound: Int? = 0, noise: Int = 0, patch: Boolean = false, border: Int = 0, timeline: ((Int) -> Int)? = null, content: (Int) -> Int,
+    ) = object : VideoSource {
+        override val durationMs = seconds * 1000L
+        override val audio = sound?.let { salt ->
+            FloatArray(seconds * 20) { val s = it / 20; Random((timeline?.invoke(s) ?: (content(s) * 1000 + s)) * 100 + it % 20 / 5 + salt).nextFloat() * 4 }
+        }
+        override fun frame(ms: Long): ByteArray {
+            requested++
+            return cell(content((ms / 1000).toInt().coerceIn(0, seconds - 1)), noise, patch, border)
+        }
     }
 
-    @Test fun videoConTresSegundosExtraAlInicio() {
-        val v = judgeVideos(video(30) { shot(it) }, video(33) { if (it < 12) 900 + it / 4 else shot(it - 12) })
+    private fun shot(t: Int) = 10 + t / 2
+    private fun judge(a: VideoSource, b: VideoSource) = judgeVideos(a, b)
+
+    @Test fun parcheEnLaEsquinaYPortadaDistinta() {
+        val v = judge(video(300) { shot(it) }, video(300, patch = true, noise = 8) { if (it < 5) 900 else shot(it) })
+        assertEquals(Category.SAME_CAPTURE, v.category)
+    }
+
+    @Test fun recomprimidoConFranjas() {
+        assertEquals(Category.SAME_CAPTURE, judge(video(60) { shot(it) }, video(60, noise = 12, border = 8) { shot(it) }).category)
+    }
+
+    @Test fun corteDelMedioLoEncuentraElSonido() {
+        val v = judge(video(100, timeline = { shot(it + 137) * 1000 + it + 137 }) { shot(it + 137) }, video(600) { shot(it) })
         assertEquals(Category.FRAGMENT, v.category)
-        assertEquals(3000L, v.offsetMs)
+        assertEquals(137_000L, v.offsetMs)
     }
 
-    @Test fun mismoInicioRecortadoEnUnoSoloAlgunosSegundos() {
-        val v = judgeVideos(video(30) { shot(it) }, video(25) { shot(it + 20) })
-        assertEquals(Category.FRAGMENT, v.category)
-        assertEquals(-5000L, v.offsetMs)
+    @Test fun inicioDeUnVideoLargoSinSonido() {
+        assertEquals(Category.FRAGMENT, judge(video(550, sound = null) { shot(it) }, video(1600, sound = null) { shot(it) }).category)
     }
 
-    @Test fun mismaImagenConOtroAudio() {
-        assertEquals(Category.SIMILAR, judgeVideos(video(30) { shot(it) }, video(30, sound = 7) { shot(it) }).category)
+    @Test fun mismoSonidoConOtraImagenSoloSeSenala() {
+        val base = video(120) { shot(it) }
+        val other = object : VideoSource by base { override fun frame(ms: Long) = cell(5000 + (ms / 2000).toInt()) }
+        assertEquals(Category.SIMILAR, judge(base, other).category)
     }
 
     @Test fun cierreComunNoEsDuplicado() {
-        val a = video(40) { if (it >= 136) 900 else 100 + it / 8 }
-        val b = video(95) { if (it >= 356) 900 else 300 + it / 8 }
-        assertEquals(Category.DISTINCT, judgeVideos(a, b).category)
+        val a = video(40) { if (it >= 34) 900 else 100 + it / 2 }
+        val b = video(95) { if (it >= 89) 900 else 300 + it / 2 }
+        assertEquals(Category.DISTINCT, judge(a, b).category)
     }
 
-    @Test fun videosDistintos() {
-        assertEquals(Category.DISTINCT, judgeVideos(video(30) { shot(it) }, video(30) { shot(it) + 500 }).category)
+    @Test fun fondoFijoConOtroSonidoNoEsSeguro() {
+        assertEquals(Category.SIMILAR, judge(video(100) { 3 }, video(100, sound = 7) { 3 }).category)
     }
 
-    @Test fun tramoLargoConOtroSonidoEsFragmento() {
-        val v = judgeVideos(video(280) { shot(it) }, video(167, sound = 7) { shot(it) })
-        assertEquals(Category.FRAGMENT, v.category)
-    }
-
-    @Test fun tramoLargoSinAudioEnUnoEsFragmento() {
-        assertEquals(Category.FRAGMENT, judgeVideos(video(550) { shot(it) }, video(1600, sound = null) { shot(it) }).category)
-    }
-
-    @Test fun fondoFijoConOtroSonidoNoEsFragmento() {
-        assertEquals(Category.SIMILAR, judgeVideos(video(100) { 3 }, video(200, sound = 7) { 3 }).category)
+    @Test fun pideMuyPocosCuadros() {
+        requested = 0
+        judge(video(1257) { shot(it) }, video(1257, patch = true) { shot(it) })
+        assertEquals(26, requested)
     }
 }

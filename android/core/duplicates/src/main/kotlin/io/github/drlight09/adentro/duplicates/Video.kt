@@ -7,153 +7,83 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-const val FRAME_STEP_MS = 250L
 const val AUDIO_STEP_MS = 50L
-/** Lado de cada cuadro de la huella (gris). */
+/** Lado de cada cuadro muestreado (gris). */
 const val GRID = 64
-private const val SMALL = 32
-private const val CELLS = SMALL * SMALL
 
 /**
- * Huella de un video: un cuadro pequeño cada [FRAME_STEP_MS] y el volumen cada [AUDIO_STEP_MS].
- * audio: null si no tiene; vacío si lo tiene pero no se pudo leer.
+ * Un video visto por el motor. Los cuadros se piden solo en los instantes que hacen falta.
+ * audio: volumen cada [AUDIO_STEP_MS]; null si no tiene; vacío si no se pudo leer.
  */
-class VideoPrint(val durationMs: Long, val frames: List<ByteArray>, val audio: FloatArray?) {
-
-    /** Zona con imagen, sin franjas negras fijas: izquierda, arriba, derecha, abajo (excluyentes). */
-    private val box: IntArray by lazy {
-        val rows = IntArray(GRID)
-        val columns = IntArray(GRID)
-        for (frame in frames) for (y in 0 until GRID) for (x in 0 until GRID) {
-            val v = frame[y * GRID + x].toInt() and 255
-            if (v > rows[y]) rows[y] = v
-            if (v > columns[x]) columns[x] = v
-        }
-        fun first(a: IntArray) = a.indexOfFirst { it >= 28 }
-        fun last(a: IntArray) = a.indexOfLast { it >= 28 } + 1
-        val result = intArrayOf(first(columns), first(rows), last(columns), last(rows))
-        // Si casi todo es negro no se recorta: no hay forma de saber dónde está la imagen.
-        if (result[0] < 0 || result[2] - result[0] < GRID / 3 || result[3] - result[1] < GRID / 3) intArrayOf(0, 0, GRID, GRID)
-        else result
-    }
-
-    /** Cuadros normalizados (media 0, norma 1), con un recorte central [zoom] y en espejo si se pide. */
-    internal fun vectors(zoom: Float, mirrored: Boolean): List<Cell> {
-        val (left, top, right, bottom) = box
-        val w = (right - left) * zoom
-        val h = (bottom - top) * zoom
-        val x0 = left + (right - left - w) / 2
-        val y0 = top + (bottom - top - h) / 2
-        return frames.map { frame ->
-            val out = FloatArray(CELLS)
-            for (j in 0 until SMALL) for (i in 0 until SMALL) {
-                var sum = 0
-                for (dy in 0..1) for (dx in 0..1) {
-                    val x = (x0 + (i + 0.25f + 0.5f * dx) * w / SMALL).toInt().coerceIn(0, GRID - 1)
-                    val y = (y0 + (j + 0.25f + 0.5f * dy) * h / SMALL).toInt().coerceIn(0, GRID - 1)
-                    sum += frame[y * GRID + x].toInt() and 255
-                }
-                out[j * SMALL + if (mirrored) SMALL - 1 - i else i] = sum / 4f
-            }
-            val mean = out.average().toFloat()
-            var energy = 0f
-            for (k in out.indices) { out[k] -= mean; energy += out[k] * out[k] }
-            val flat = energy < CELLS * 36f
-            if (!flat) { val norm = sqrt(energy); for (k in out.indices) out[k] /= norm }
-            Cell(out, tiny(out), mean, flat)
-        }
-    }
+interface VideoSource {
+    val durationMs: Long
+    val audio: FloatArray?
+    fun frame(ms: Long): ByteArray?
 }
 
-/** [small]: versión de 8×8 para buscar el desfase sin coste cuadrático en videos largos. */
-internal class Cell(val v: FloatArray, val small: FloatArray, val mean: Float, val flat: Boolean)
+private const val SIDE = 32
+/** Cuántas de las 16 zonas pueden diferir: un parche, una marca o un subtítulo. */
+private const val SPARE_ZONES = 4
+private const val ZONE_LIMIT = 0.45f
 
-private fun tiny(v: FloatArray): FloatArray {
-    val out = FloatArray(64)
-    for (j in 0 until SMALL) for (i in 0 until SMALL) out[(j / 4) * 8 + i / 4] += v[j * SMALL + i]
+private class Look(val v: FloatArray, val mean: Float, val flat: Boolean)
+
+/** Zona con imagen, sin franjas negras fijas. */
+private fun box(frames: Collection<ByteArray>): IntArray {
+    val rows = IntArray(GRID)
+    val columns = IntArray(GRID)
+    for (f in frames) for (y in 0 until GRID) for (x in 0 until GRID) {
+        val v = f[y * GRID + x].toInt() and 255
+        if (v > rows[y]) rows[y] = v
+        if (v > columns[x]) columns[x] = v
+    }
+    val r = intArrayOf(
+        columns.indexOfFirst { it >= 28 }, rows.indexOfFirst { it >= 28 },
+        columns.indexOfLast { it >= 28 } + 1, rows.indexOfLast { it >= 28 } + 1,
+    )
+    return if (r[0] < 0 || r[2] - r[0] < GRID / 3 || r[3] - r[1] < GRID / 3) intArrayOf(0, 0, GRID, GRID) else r
+}
+
+private fun look(frame: ByteArray, box: IntArray, zoom: Float = 1f, mirrored: Boolean = false): Look {
+    val w = (box[2] - box[0]) * zoom
+    val h = (box[3] - box[1]) * zoom
+    val x0 = box[0] + (box[2] - box[0] - w) / 2
+    val y0 = box[1] + (box[3] - box[1] - h) / 2
+    val v = FloatArray(SIDE * SIDE)
+    for (j in 0 until SIDE) for (i in 0 until SIDE) {
+        var sum = 0
+        for (dy in 0..1) for (dx in 0..1) {
+            val x = (x0 + (i + 0.25f + 0.5f * dx) * w / SIDE).toInt().coerceIn(0, GRID - 1)
+            val y = (y0 + (j + 0.25f + 0.5f * dy) * h / SIDE).toInt().coerceIn(0, GRID - 1)
+            sum += frame[y * GRID + x].toInt() and 255
+        }
+        v[j * SIDE + if (mirrored) SIDE - 1 - i else i] = sum / 4f
+    }
+    val mean = v.average().toFloat()
     var energy = 0f
-    for (x in out) energy += x * x
-    if (energy > 0f) { val norm = sqrt(energy); for (k in out.indices) out[k] /= norm }
-    return out
+    for (x in v) energy += (x - mean) * (x - mean)
+    val deviation = sqrt(energy / v.size)
+    for (k in v.indices) v[k] = (v[k] - mean) / max(deviation, 12f)
+    return Look(v, mean, deviation < 6f)
 }
 
-private fun roughly(a: Cell, b: Cell): Boolean {
-    if (a.flat || b.flat) return a.flat && b.flat && abs(a.mean - b.mean) < 10f
-    var sum = 0f
-    for (i in 0 until 64) sum += a.small[i] * b.small[i]
-    return sum >= FRAME_MATCH
-}
-
-private fun alike(a: Cell, b: Cell): Float {
-    if (a.flat || b.flat) return if (a.flat && b.flat && abs(a.mean - b.mean) < 10f) 1f else 0f
-    var sum = 0f
-    for (i in 0 until CELLS) sum += a.v[i] * b.v[i]
-    return sum
-}
-
-private const val FRAME_MATCH = 0.90f
-
-/** [offset]: b[i + offset] corresponde a a[i]. */
-/** [exact]: parecido medio sin holgura; desempata entre desfases vecinos. */
-private class Alignment(val offset: Int, val matched: Int, val overlap: Int, val exact: Float) {
-    val ratio get() = if (overlap == 0) 0f else matched.toFloat() / overlap
-}
-
-private fun measure(a: List<Cell>, b: List<Cell>, offset: Int, stride: Int): Alignment {
-    var matched = 0
-    var overlap = 0
-    var sum = 0f
-    var i = max(0, -offset)
-    while (i < a.size && i + offset < b.size) {
-        val j = i + offset
-        overlap++
-        // Se admite un desajuste de una muestra.
-        val here = alike(a[i], b[j])
-        sum += here
-        if (here >= FRAME_MATCH ||
-            (j > 0 && alike(a[i], b[j - 1]) >= FRAME_MATCH) ||
-            (j + 1 < b.size && alike(a[i], b[j + 1]) >= FRAME_MATCH)
-        ) matched++
-        i += stride
+/** Zonas (de 16) que no coinciden. */
+private fun differing(a: Look, b: Look): Int {
+    if (a.flat || b.flat) return if (a.flat && b.flat && abs(a.mean - b.mean) < 10f) 0 else 16
+    var count = 0
+    for (zy in 0 until 4) for (zx in 0 until 4) {
+        var sum = 0f
+        for (y in zy * 8 until zy * 8 + 8) for (x in zx * 8 until zx * 8 + 8) sum += abs(a.v[y * SIDE + x] - b.v[y * SIDE + x])
+        if (sum / 64 > ZONE_LIMIT) count++
     }
-    return Alignment(offset, matched, overlap, if (overlap == 0) 0f else sum / overlap)
+    return count
 }
 
-/** El mejor desfase. Exige solapar al menos el 60 % del más corto. */
-private fun align(a: List<Cell>, b: List<Cell>, pause: () -> Unit): Alignment? {
-    val short = min(a.size, b.size)
-    val need = max(8, (short * 0.6f).roundToInt())
-    if (short < need) return null
-    val offsets = (need - a.size)..(b.size - need)
-    // Paso grueso: como mucho 160 cuadros de muestra por desfase, comparados a 8×8.
-    val step = max(1, a.size / 160)
-    val ratios = FloatArray(offsets.last - offsets.first + 1)
-    for (offset in offsets) {
-        if (offset % 64 == 0) pause()
-        var matched = 0
-        var seen = 0
-        var i = max(0, -offset)
-        while (i < a.size && i + offset < b.size) {
-            val j = i + offset
-            seen++
-            if (roughly(a[i], b[j]) || (j > 0 && roughly(a[i], b[j - 1])) || (j + 1 < b.size && roughly(a[i], b[j + 1]))) matched++
-            i += step
-        }
-        ratios[offset - offsets.first] = if (seen < 4) 0f else matched.toFloat() / seen
-    }
-    val coarse = offsets.sortedWith(compareByDescending<Int> { ratios[it - offsets.first] }.thenBy { abs(it) }).take(8)
-    // Paso fino, con los vecinos de los mejores.
-    return coarse.flatMap { listOf(it - 1, it, it + 1) }.distinct().filter { it in offsets }
-        .map { pause(); measure(a, b, it, max(1, short / 600)) }
-        .maxWithOrNull(compareBy<Alignment> { (it.ratio * 100).roundToInt() }.thenBy { it.exact }.thenBy { it.overlap })
-}
-
-/** Parecido del volumen con b desplazado [lag] muestras; null si no hay con qué medir. */
 private fun correlation(a: FloatArray, b: FloatArray, lag: Int): Float? {
     val from = max(0, -lag)
     val to = min(a.size, b.size - lag)
     val count = to - from
-    if (count < 40) return null
+    if (count < 16 || count < a.size / 2) return null
     var ma = 0f
     var mb = 0f
     for (i in from until to) { ma += a[i]; mb += b[i + lag] }
@@ -171,85 +101,24 @@ private fun correlation(a: FloatArray, b: FloatArray, lag: Int): Float? {
     return cov / sqrt(va * vb)
 }
 
-private fun varied(cells: List<Cell>): Boolean {
-    val first = cells.firstOrNull() ?: return false
-    return cells.count { alike(first, it) < 0.93f } >= max(2, cells.size / 10)
-}
+private fun shrink(a: FloatArray) = FloatArray(a.size / 10) { i -> var s = 0f; for (k in 0 until 10) s += a[i * 10 + k]; s / 10 }
 
-/** Escenas realmente distintas, no solo movimiento dentro del mismo fondo. */
-private fun changesScene(cells: List<Cell>): Boolean {
-    val first = cells.firstOrNull() ?: return false
-    return cells.count { alike(first, it) < 0.6f } >= max(2, cells.size / 5)
-}
-
-private fun seconds(ms: Long) = String.format(Locale.ROOT, "%.1f s", ms / 1000.0)
-
-fun judgeVideos(a: VideoPrint, b: VideoPrint, pause: () -> Unit = {}): Verdict {
-    if (a.frames.size < 8 || b.frames.size < 8) return Verdict(Category.DISTINCT, listOf("Video demasiado breve"))
-    val plain = b.vectors(1f, false)
-    var cells = a.vectors(1f, false)
-    var best = align(cells, plain, pause)
-    var variant = ""
-    fun good(x: Alignment?) = x != null && x.ratio >= 0.92f
-
-    // Solo si no coincide tal cual: otro encuadre (recorte o zoom) y después en espejo.
-    val tries = listOf(
-        Triple(0.9f to 1f, false, "con distinto encuadre"), Triple(1f to 0.9f, false, "con distinto encuadre"),
-        Triple(0.8f to 1f, false, "con distinto encuadre"), Triple(1f to 0.8f, false, "con distinto encuadre"),
-        Triple(1f to 1f, true, "volteado en espejo"),
-    )
-    for ((zoom, mirrored, name) in tries) {
-        if (good(best)) break
-        val x = a.vectors(zoom.first, mirrored)
-        val found = align(x, b.vectors(zoom.second, false), pause) ?: continue
-        if (found.ratio > (best?.ratio ?: 0f) + 0.05f) {
-            best = found
-            cells = x
-            variant = name
-        }
+/** Dónde suena [short] dentro de [long]: primero en grueso (cada ½ s) y luego fino. Devuelve muestras y parecido. */
+private fun findSound(short: FloatArray, long: FloatArray): Pair<Int, Float>? {
+    val a = shrink(short)
+    val b = shrink(long)
+    var coarse: Pair<Int, Float>? = null
+    for (lag in -a.size / 10..b.size - a.size + a.size / 10) {
+        val c = correlation(a, b, lag) ?: continue
+        if (coarse == null || c > coarse.second) coarse = lag to c
     }
-    val found = best ?: return Verdict(Category.DISTINCT, listOf("Duraciones demasiado distintas para solaparse"))
-    val offset = found.offset * FRAME_STEP_MS
-    val shared = (min(a.frames.size, b.frames.size - found.offset) - max(0, -found.offset)) * FRAME_STEP_MS
-    val detail = "${(found.ratio * 100).roundToInt()} % de los cuadros coincide en ${seconds(shared)}; " +
-        "duran ${seconds(a.durationMs)} y ${seconds(b.durationMs)}; desfase ${seconds(offset)}"
-
-    val score = found.ratio
-    fun verdict(category: Category, reasons: List<String>) = Verdict(category, reasons, offset, score)
-    if (found.ratio < 0.92f) {
-        return if (found.ratio >= 0.4f) verdict(Category.SIMILAR, listOf("Comparten parte de las escenas", detail))
-        else verdict(Category.DISTINCT, listOf(detail))
+    val center = (coarse ?: return null).first * 10
+    var best: Pair<Int, Float>? = null
+    for (lag in center - 15..center + 15) {
+        val c = correlation(short, long, lag) ?: continue
+        if (best == null || c > best.second) best = lag to c
     }
-
-    val sa = a.audio?.takeUnless { it.isNotEmpty() && silent(it) }
-    val sb = b.audio?.takeUnless { it.isNotEmpty() && silent(it) }
-    val lag = (offset / AUDIO_STEP_MS).toInt()
-    // ±3 s: el sonido y la imagen de un archivo recortado no siempre empiezan a la vez.
-    val sound = if (sa == null || sb == null) null else (lag - 60..lag + 60).mapNotNull { correlation(sa, sb, it) }.maxOrNull()
-    val silentBoth = sa == null && sb == null
-
-    val whole = abs(a.durationMs - b.durationMs) <= max(1000L, max(a.durationMs, b.durationMs) / 100) &&
-        shared >= max(a.durationMs, b.durationMs) * 0.97f - 1000
-    val notes = listOf(detail) + listOfNotNull(
-        variant.takeIf { it.isNotEmpty() }?.let { "Coincide $it" },
-        sound?.let { "Parecido del sonido ${(it * 100).roundToInt()} %" },
-        "Primero: ${heard(a.audio)}; segundo: ${heard(b.audio)}".takeIf { sound == null },
-    )
-    // Un tramo largo, con escenas que cambian y casi todo igual, basta para señalar un fragmento (nunca se borra en bloque).
-    val clearFragment = !whole && found.ratio >= 0.97f && shared >= 60_000 && changesScene(cells) && variant != "volteado en espejo"
-    // Con imagen casi fija (misma sala, mismo fondo) la imagen sola no demuestra nada: decide el sonido.
-    if (sound != null && sound < Limits.AUDIO) {
-        return if (clearFragment) verdict(Category.FRAGMENT, listOf("La misma imagen en un tramo largo; el sonido difiere") + notes)
-        else verdict(Category.SIMILAR, listOf("Misma imagen con sonido distinto") + notes)
-    }
-    if (sound == null && !(silentBoth && varied(cells))) {
-        return if (clearFragment) verdict(Category.FRAGMENT, listOf("La misma imagen en un tramo largo, sin sonido que comparar") + notes)
-        else verdict(Category.SIMILAR, listOf("La imagen coincide, pero no hay sonido con que confirmarlo") + notes)
-    }
-    if (variant == "volteado en espejo") return verdict(Category.SIMILAR, listOf("Es el mismo video volteado") + notes)
-
-    return if (whole) verdict(Category.SAME_CAPTURE, listOf("El mismo video de principio a fin") + notes)
-    else verdict(Category.FRAGMENT, listOf("Coinciden ${seconds(shared)}; no duran lo mismo o no empiezan igual") + notes)
+    return best
 }
 
 fun silent(audio: FloatArray): Boolean {
@@ -264,4 +133,125 @@ fun heard(audio: FloatArray?): String = when {
     audio.isEmpty() -> "audio ilegible"
     silent(audio) -> "audio en silencio"
     else -> "con audio"
+}
+
+private fun seconds(ms: Long) = String.format(Locale.ROOT, "%.1f s", ms / 1000.0)
+
+/** [zones]: media de zonas distintas en los cuadros que coinciden. */
+private class Check(val matched: Int, val total: Int, val zones: Float, val scenes: Int, val variant: String) {
+    val ratio get() = if (total == 0) 0f else matched.toFloat() / total
+}
+
+private const val SAMPLES = 12
+
+/** Compara cuadros repartidos del corto con los del largo desplazados [offset] ms. */
+private fun check(short: VideoSource, long: VideoSource, offset: Long, zoomShort: Float, zoomLong: Float, mirrored: Boolean, name: String, pause: () -> Unit): Check {
+    // Repartidos por dentro (la portada no decide) y el último cuadro.
+    val times = (0 until SAMPLES).map { (short.durationMs * (it + 0.5) / SAMPLES).toLong() } + (short.durationMs - 500)
+    val mine = ArrayList<Pair<Long, ByteArray>>()
+    val theirs = ArrayList<ByteArray>()
+    for (t in times) {
+        pause()
+        if (t + offset < 0 || t + offset >= long.durationMs) continue
+        val x = short.frame(t) ?: continue
+        val y = long.frame(t + offset) ?: continue
+        mine += t to x
+        theirs += y
+    }
+    val left = box(mine.map { it.second })
+    val right = box(theirs)
+    var matched = 0
+    var zones = 0
+    var scenes = 0
+    var first: Look? = null
+    for ((i, pair) in mine.withIndex()) {
+        pause()
+        val x = look(pair.second, left, zoomShort, mirrored)
+        if (first == null) first = x else if (differing(first, x) > 10) scenes++
+        var best = differing(x, look(theirs[i], right, zoomLong))
+        // El corte puede no caer en el mismo cuadro: se prueba un poco antes y después.
+        if (best > SPARE_ZONES && matched * 3 >= i) for (shift in longArrayOf(250, -250)) {
+            val y = long.frame((pair.first + offset + shift).coerceIn(0, long.durationMs)) ?: continue
+            best = min(best, differing(x, look(y, right, zoomLong)))
+            if (best <= SPARE_ZONES) break
+        }
+        if (best <= SPARE_ZONES) { matched++; zones += best }
+        if (i >= 6 && matched == 0) return Check(0, mine.size, 0f, scenes, name)
+    }
+    return Check(matched, mine.size, if (matched == 0) 0f else zones.toFloat() / matched, scenes, name)
+}
+
+fun judgeVideos(first: VideoSource, second: VideoSource, pause: () -> Unit = {}): Verdict {
+    val swapped = first.durationMs > second.durationMs
+    val a = if (swapped) second else first
+    val b = if (swapped) first else second
+    if (a.durationMs < 3000) return Verdict(Category.DISTINCT, listOf("Video demasiado breve"))
+    val sa = a.audio?.takeUnless { it.isNotEmpty() && silent(it) }
+    val sb = b.audio?.takeUnless { it.isNotEmpty() && silent(it) }
+    val audible = sa != null && sb != null && sa.isNotEmpty() && sb.isNotEmpty()
+    val found = if (audible) findSound(sa!!, sb!!) else null
+    val soundOffset = found?.takeIf { it.second >= Limits.AUDIO }?.let { it.first * AUDIO_STEP_MS }
+
+    // Dónde probar: donde dice el sonido, alineados al principio y alineados al final.
+    val offsets = listOfNotNull(soundOffset, 0L, b.durationMs - a.durationMs).distinct()
+    var offset = offsets.first()
+    var best: Check? = null
+    for (candidate in offsets) {
+        val seen = check(a, b, candidate, 1f, 1f, false, "", pause)
+        if (best == null || seen.ratio > best.ratio) { best = seen; offset = candidate }
+        if (seen.ratio >= 0.85f) break
+    }
+    var seen = best!!
+    if (seen.ratio < 0.85f && (seen.matched >= 2 || soundOffset != null)) {
+        for ((zoom, mirrored, name) in listOf(
+            Triple(0.9f to 1f, false, "con distinto encuadre"), Triple(1f to 0.9f, false, "con distinto encuadre"),
+            Triple(1f to 1f, true, "volteado en espejo"),
+        )) {
+            val other = check(a, b, offset, zoom.first, zoom.second, mirrored, name, pause)
+            if (other.ratio > seen.ratio + 0.15f) seen = other
+            if (seen.ratio >= 0.85f) break
+        }
+    }
+
+    val sound = when {
+        !audible -> null
+        soundOffset != null && abs(soundOffset - offset) <= 1000 -> found!!.second
+        else -> {
+            val lag = (offset / AUDIO_STEP_MS).toInt()
+            (lag - 20..lag + 20).mapNotNull { correlation(sa!!, sb!!, it) }.maxOrNull()
+        }
+    }
+    val signed = if (swapped) -offset else offset
+    fun verdict(category: Category, title: String) = Verdict(
+        category,
+        listOfNotNull(
+            title,
+            "Coinciden ${seen.matched} de ${seen.total} cuadros; duran ${seconds(first.durationMs)} y ${seconds(second.durationMs)}; desfase ${seconds(signed)}",
+            sound?.let { "Parecido del sonido ${(it * 100).roundToInt()} %" }
+                ?: "Primero: ${heard(first.audio)}; segundo: ${heard(second.audio)}",
+            seen.variant.takeIf { it.isNotEmpty() }?.let { "Coincide $it" },
+            "Hay una zona distinta (parche, marca o texto): mira cuál conservar".takeIf { seen.zones >= 0.5f },
+        ),
+        signed,
+        seen.ratio,
+    )
+
+    val whole = b.durationMs - a.durationMs <= max(1000L, b.durationMs / 100) && abs(offset) <= 1000
+    val noSound = sa == null && sb == null
+    val changes = seen.scenes >= 3
+    if (seen.ratio >= 0.85f && seen.total >= 6) {
+        val confirmed = (sound != null && sound >= Limits.AUDIO) || (noSound && changes)
+        return when {
+            seen.variant == "volteado en espejo" -> verdict(Category.SIMILAR, "Es el mismo video volteado")
+            confirmed && whole -> verdict(Category.SAME_CAPTURE, "El mismo video de principio a fin")
+            confirmed -> verdict(Category.FRAGMENT, "Uno está dentro del otro")
+            !whole && changes && seen.ratio >= 0.97f && a.durationMs >= 60_000 ->
+                verdict(Category.FRAGMENT, "La misma imagen en un tramo largo, sin sonido que lo confirme")
+            else -> verdict(Category.SIMILAR, "La imagen coincide, el sonido no lo confirma")
+        }
+    }
+    // El sonido es una prueba aparte: avisa aunque la imagen no coincida. Nunca basta para borrar en bloque.
+    if (sound != null && sound >= 0.95f) return verdict(Category.SIMILAR, "Suenan igual, pero la imagen no coincide: revísalos")
+    return if (seen.ratio >= 0.4f) verdict(Category.SIMILAR, "Comparten parte de las escenas")
+    else verdict(Category.DISTINCT, "No coinciden")
 }

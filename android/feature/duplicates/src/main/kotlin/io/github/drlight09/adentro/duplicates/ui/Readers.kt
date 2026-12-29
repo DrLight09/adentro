@@ -91,7 +91,7 @@ fun readAudio(context: Context, uri: Uri, pause: () -> Unit): FloatArray? {
         decoder.start()
 
         val levels = ArrayList<Float>()
-        val limit = (20 * 60 * 1000 / AUDIO_STEP_MS).toInt()
+        val limit = (60 * 60 * 1000 / AUDIO_STEP_MS).toInt()
         var perWindow = 0
         var isFloat = false
         var sum = 0.0
@@ -109,9 +109,10 @@ fun readAudio(context: Context, uri: Uri, pause: () -> Unit): FloatArray? {
 
         while (levels.size < limit) {
             pause()
-            if (!inputDone) {
-                val index = decoder.dequeueInputBuffer(10_000)
-                if (index >= 0) {
+            while (!inputDone) {
+                val index = decoder.dequeueInputBuffer(0)
+                if (index < 0) break
+                run {
                     val size = extractor.readSampleData(decoder.getInputBuffer(index)!!, 0)
                     if (size < 0) {
                         decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

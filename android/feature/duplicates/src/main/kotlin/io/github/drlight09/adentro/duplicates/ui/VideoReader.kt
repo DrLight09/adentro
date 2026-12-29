@@ -9,9 +9,8 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import io.github.drlight09.adentro.duplicates.FRAME_STEP_MS
 import io.github.drlight09.adentro.duplicates.GRID
-import io.github.drlight09.adentro.duplicates.VideoPrint
+import io.github.drlight09.adentro.duplicates.VideoSource
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -27,6 +26,10 @@ private class Video(context: Context, uri: Uri) : AutoCloseable {
     var codec: MediaCodec? = null
     var rotation = 0
     var durationUs = 0L
+    var info = ""
+    private var lastUs = -1L
+    private var primed = false
+    private var inputDone = false
 
     fun open(context: Context, uri: Uri) {
         extractor.setDataSource(context, uri, null)
@@ -43,6 +46,8 @@ private class Video(context: Context, uri: Uri) : AutoCloseable {
         extractor.selectTrack(track)
         if (format.containsKey(MediaFormat.KEY_ROTATION)) rotation = format.getInteger(MediaFormat.KEY_ROTATION)
         if (format.containsKey(MediaFormat.KEY_DURATION)) durationUs = format.getLong(MediaFormat.KEY_DURATION)
+        fun number(key: String) = if (format.containsKey(key)) format.getInteger(key) else 0
+        info = "${format.getString(MediaFormat.KEY_MIME)} ${number(MediaFormat.KEY_WIDTH)}x${number(MediaFormat.KEY_HEIGHT)} giro $rotation"
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         // Decodificar tan rápido como se pueda, no al ritmo de reproducción.
         format.setInteger(MediaFormat.KEY_PRIORITY, 1)
@@ -71,11 +76,16 @@ private class Video(context: Context, uri: Uri) : AutoCloseable {
         }
     }
 
-    /** Recorre los cuadros en orden de presentación hasta que [onFrame] devuelva false. */
-    fun decode(pause: () -> Unit, onFrame: (Long, () -> Image) -> Boolean) {
+    /** El cuadro que se ve en [targetUs]: salta al fotograma clave anterior y decodifica hasta llegar. */
+    fun <T> at(targetUs: Long, pause: () -> Unit, convert: (Image) -> T): T? {
         val decoder = codec!!
-        val info = MediaCodec.BufferInfo()
-        var inputDone = false
+        // Si está un poco más adelante se sigue leyendo; si no, se salta.
+        if (lastUs < 0 || inputDone || targetUs <= lastUs || targetUs - lastUs > 1_500_000) {
+            extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            if (primed) decoder.flush()
+            inputDone = false
+        }
+        val output = MediaCodec.BufferInfo()
         var idle = 0
         while (true) {
             pause()
@@ -91,18 +101,27 @@ private class Video(context: Context, uri: Uri) : AutoCloseable {
                     extractor.advance()
                 }
             }
-            val index = decoder.dequeueOutputBuffer(info, 10_000)
+            val index = decoder.dequeueOutputBuffer(output, 10_000)
             if (index < 0) {
                 check(++idle < 500) { "El decodificador dejó de responder" }
                 continue
             }
             idle = 0
-            var more = true
-            if (info.size > 0) more = onFrame(info.presentationTimeUs) {
-                decoder.getOutputImage(index) ?: error("Formato de video no compatible")
+            val end = output.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+            var result: T? = null
+            if (output.size > 0) {
+                primed = true
+                lastUs = output.presentationTimeUs
+                if (lastUs >= targetUs - 20_000 || end) {
+                    result = (decoder.getOutputImage(index) ?: error("Formato de video no compatible")).use(convert)
+                }
             }
             decoder.releaseOutputBuffer(index, false)
-            if (!more || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            if (result != null) return result
+            if (end) {
+                inputDone = true
+                return null
+            }
         }
     }
 
@@ -149,44 +168,100 @@ private fun grid(image: Image, rotation: Int): ByteArray {
     return out
 }
 
-fun readPrint(context: Context, uri: Uri, pause: () -> Unit, progress: (Int) -> Unit): VideoPrint {
-    val frames = ArrayList<ByteArray>()
-    var duration = 0L
-    Video(context, uri).use { video ->
-        duration = video.durationUs / 1000
-        var first = -1L
-        video.decode(pause) { time, image ->
-            if (first < 0) first = time
-            val at = (time - first) / 1000
-            if (at >= frames.size * FRAME_STEP_MS) {
-                val small = image().use { grid(it, video.rotation) }
-                while (frames.size * FRAME_STEP_MS <= at) frames += small
-                if (duration > 0 && frames.size % 40 == 0) progress((at * 100 / duration).toInt().coerceIn(0, 100))
+/**
+ * Un video del teléfono. El sonido y los cuadros leídos se guardan en la caché de la app; el
+ * decodificador se abre solo si hace falta un cuadro que no está.
+ */
+class PhoneVideo(private val context: Context, private val uri: Uri, key: String, private val pause: () -> Unit) :
+    VideoSource, AutoCloseable {
+    private val folder = File(context.cacheDir, "huellas").apply { mkdirs() }
+    private val file = File(folder, MessageDigest.getInstance("SHA-256")
+        .digest("3|$key".toByteArray()).joinToString("") { "%02x".format(it) })
+    private var decoder: Video? = null
+    private val frames = HashMap<Long, ByteArray>()
+    private var dirty = false
+
+    override var durationMs = 0L
+        private set
+    override var audio: FloatArray? = null
+        private set
+    var info = ""
+        private set
+    var fromCache = false
+        private set
+
+    init {
+        fromCache = runCatching {
+            DataInputStream(GZIPInputStream(file.inputStream()).buffered()).use { input ->
+                durationMs = input.readLong()
+                info = input.readUTF()
+                val size = input.readInt()
+                audio = if (size < 0) null else FloatArray(size) { input.readFloat() }
+                repeat(input.readInt()) {
+                    frames[input.readLong()] = ByteArray(GRID * GRID).also { grid -> input.readFully(grid) }
+                }
             }
-            frames.size < 30 * 60 * 4
+        }.isSuccess
+        if (!fromCache) {
+            frames.clear()
+            val video = open()
+            durationMs = video.durationUs / 1000
+            info = video.info
+            close()
+            check(durationMs > 0) { "No pude leer la duración" }
+            audio = readAudio(context, uri, pause)
+            dirty = true
         }
     }
-    check(frames.isNotEmpty()) { "No pude decodificar el video" }
-    check(frames.size * FRAME_STEP_MS >= duration * 7 / 10) {
-        "Solo pude leer ${frames.size * FRAME_STEP_MS / 1000} s de ${duration / 1000} s"
+
+    private fun open() = decoder ?: Video(context, uri).also { decoder = it }
+
+    override fun frame(ms: Long): ByteArray? {
+        frames[ms]?.let { return it }
+        val video = open()
+        val target = ms.coerceIn(0, maxOf(0, durationMs - 300)) * 1000
+        val grid = video.at(target, pause) { grid(it, video.rotation) } ?: return null
+        frames[ms] = grid
+        dirty = true
+        return grid
     }
-    return VideoPrint(if (duration > 0) duration else frames.size * FRAME_STEP_MS, frames, readAudio(context, uri, pause))
+
+    /** Resumen para el informe: un cuadro «plano» es de un solo color. */
+    fun summary(): String {
+        val flat = frames.values.count { grid ->
+            val values = grid.map { it.toInt() and 255 }
+            values.max() - values.min() < 12
+        }
+        return "${frames.size} cuadros leídos, $flat de un solo color"
+    }
+
+    override fun close() {
+        decoder?.close()
+        decoder = null
+    }
+
+    fun save() {
+        if (!dirty) return
+        val temporary = File(folder, file.name + ".tmp")
+        DataOutputStream(GZIPOutputStream(temporary.outputStream()).buffered()).use { out ->
+            out.writeLong(durationMs)
+            out.writeUTF(info)
+            val sound = audio
+            out.writeInt(sound?.size ?: -1)
+            sound?.forEach { out.writeFloat(it) }
+            out.writeInt(frames.size)
+            frames.forEach { (time, grid) -> out.writeLong(time); out.write(grid) }
+        }
+        temporary.renameTo(file)
+        dirty = false
+    }
 }
 
 /** El cuadro que se ve en [ms] exactamente (no el fotograma clave más cercano). */
 fun exactFrame(context: Context, uri: Uri, ms: Long): Bitmap? = runCatching {
     Video(context, uri).use { video ->
-        video.extractor.seekTo(ms * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        var result: Bitmap? = null
-        video.decode({}) { time, image ->
-            // Si el video termina antes, se queda el último cuadro visto.
-            if (time < ms * 1000 - 20_000) true
-            else {
-                result = image().use { bitmap(it, video.rotation) }
-                false
-            }
-        }
-        result
+        val last = maxOf(0L, video.durationUs - 200_000)
+        video.at(minOf(ms * 1000, if (last > 0) last else ms * 1000), {}) { bitmap(it, video.rotation) }
     }
 }.getOrNull()
 
@@ -213,34 +288,3 @@ private fun bitmap(image: Image, rotation: Int): Bitmap {
     return Bitmap.createBitmap(upright, 0, 0, w, h, Matrix().apply { postRotate(rotation.toFloat()) }, true)
 }
 
-/** Huellas en la caché de la app: Android puede borrarlas si falta espacio y se vuelven a calcular. */
-class Prints(context: Context) {
-    private val folder = File(context.cacheDir, "huellas").apply { mkdirs() }
-
-    private fun file(key: String) = File(folder, MessageDigest.getInstance("SHA-256")
-        .digest("2|$key".toByteArray()).joinToString("") { "%02x".format(it) })
-
-    fun has(key: String) = file(key).exists()
-
-    fun load(key: String): VideoPrint? = runCatching {
-        DataInputStream(GZIPInputStream(file(key).inputStream()).buffered()).use { input ->
-            val duration = input.readLong()
-            val frames = List(input.readInt()) { ByteArray(GRID * GRID).also { input.readFully(it) } }
-            val size = input.readInt()
-            VideoPrint(duration, frames, if (size < 0) null else FloatArray(size) { input.readFloat() })
-        }
-    }.getOrNull()
-
-    fun save(key: String, print: VideoPrint) {
-        val temporary = File(folder, file(key).name + ".tmp")
-        DataOutputStream(GZIPOutputStream(temporary.outputStream()).buffered()).use { out ->
-            out.writeLong(print.durationMs)
-            out.writeInt(print.frames.size)
-            print.frames.forEach { out.write(it) }
-            val audio = print.audio
-            out.writeInt(audio?.size ?: -1)
-            audio?.forEach { out.writeFloat(it) }
-        }
-        temporary.renameTo(file(key))
-    }
-}

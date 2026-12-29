@@ -6,13 +6,12 @@ Código: `core/duplicates` (Kotlin puro) y `feature/duplicates` (lectura en Andr
 - **Idénticos:** mismo tamaño y SHA-256.
 - **Misma toma, fotos:** misma proporción, parecido general alto y ninguna zona pequeña distinta. A igual
   resolución se exige más. Si las dos fotos traen horas de captura distintas, nunca pasa de «parecidos».
-- **Videos (motor 3):** huella con un cuadro cada ¼ s, leída de corrido, más el volumen. Se comparan todas
-  las parejas, con cualquier duración: se busca el desfase que mejor alinea y, si hace falta, otro encuadre
-  (recorte central) o el espejo. Las franjas negras fijas se quitan.
-  - *Misma toma:* mismo video de principio a fin, ≥92 % de cuadros y sonido compatible.
-  - *Fragmento:* ≥92 % en un tramo de al menos el 60 % del más corto. Si falta el sonido o difiere, solo
-    con ≥97 %, 60 s o más y escenas que cambian.
-  - *Parecidos:* comparte 40–92 %, sonido distinto, sin sonido que confirme una imagen casi fija, o en espejo.
+- **Videos (motor 5):** sonido completo y solo unos 13 cuadros repartidos (la portada no decide). Se prueban el
+  desfase que indica el sonido, inicio con inicio y final con final. Cada cuadro se compara en 16 zonas y se
+  toleran 4 (parche, marca, subtítulo).
+  - *Misma toma / fragmento:* ≥85 % de los cuadros y sonido compatible (o ambos sin sonido y escenas que cambian).
+  - *Parecidos:* suenan igual pero la imagen no coincide; o coincide la imagen sin que el sonido la confirme.
+  - Límite: un fragmento del medio sin sonido utilizable no se encuentra.
 - Las imágenes animadas solo comparan el primer cuadro: como mucho «parecidos».
 - Ante un error de lectura no se emite veredicto; se informa.
 

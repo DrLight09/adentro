@@ -16,7 +16,6 @@ import io.github.drlight09.adentro.duplicates.groups
 import io.github.drlight09.adentro.duplicates.heard
 import io.github.drlight09.adentro.duplicates.judgeVideos
 import io.github.drlight09.adentro.duplicates.judgeImages
-import io.github.drlight09.adentro.duplicates.VideoPrint
 import io.github.drlight09.adentro.media.Media
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -218,36 +217,33 @@ object Scanner {
             }
         }
         // Videos: una huella de todo el archivo; después se comparan todas las parejas.
-        val prints = Prints(context)
-        // Dos a la vez: el teléfono tiene decodificadores de sobra y la espera baja.
+        // Primero el sonido y la duración de cada video (dos a la vez); los cuadros, después y a demanda.
         val notes = ArrayList<String>()
+        val opened = java.util.concurrent.ConcurrentHashMap<String, PhoneVideo>()
         val finished = java.util.concurrent.atomic.AtomicInteger()
         val reading = System.currentTimeMillis()
-        publish("Leyendo ${videos.size} videos", 0, videos.size, force = true)
+        publish("Escuchando ${videos.size} videos", 0, videos.size, force = true)
         coroutineScope {
             val gate = Semaphore(2)
             videos.map { item ->
                 async {
                     gate.withPermit {
                         val began = System.currentTimeMillis()
-                        val cached = prints.has(item.key)
-                        if (!cached) attempt(item.name) {
-                            prints.save(item.key, readPrint(context, item.uri, pause) { percent ->
-                                publish("Leyendo videos · ${item.name}: $percent %", finished.get(), videos.size)
-                            })
+                        attempt(item.name) {
+                            val video = PhoneVideo(context, item.uri, item.key, pause)
+                            video.save()
+                            opened[item.key] = video
+                            val time = if (video.fromCache) "ya leído" else "sonido leído en ${(System.currentTimeMillis() - began) / 1000} s"
+                            synchronized(notes) {
+                                notes += "${item.name}: ${video.durationMs / 1000} s, ${heard(video.audio)}, ${video.info}, $time"
+                            }
                         }
-                        val print = prints.load(item.key)
-                        val time = if (cached) "ya estaba leído" else "leído en ${(System.currentTimeMillis() - began) / 1000} s"
-                        synchronized(notes) {
-                            notes += if (print == null) "${item.name}: no se pudo leer"
-                            else "${item.name}: ${print.durationMs / 1000} s, ${heard(print.audio)}, $time"
-                        }
-                        publish("Leyendo videos", finished.incrementAndGet(), videos.size)
+                        publish("Escuchando videos", finished.incrementAndGet(), videos.size)
                     }
                 }
             }.awaitAll()
         }
-        if (videos.isNotEmpty()) notes += "Lectura de videos: ${(System.currentTimeMillis() - reading) / 1000} s"
+        if (videos.isNotEmpty()) notes += "Sonido: ${(System.currentTimeMillis() - reading) / 1000} s"
         val closest = HashMap<Uri, Pair<Float, String>>()
         val comparing = System.currentTimeMillis()
         for (i in videos.indices) for (j in i + 1 until videos.size) candidates += videos[i] to videos[j]
@@ -256,12 +252,8 @@ object Scanner {
         val decoded = object : LruCache<Uri, LoadedImage>(96 * 1024) {
             override fun sizeOf(key: Uri, value: LoadedImage) = value.still.picture.w * value.still.picture.h * 12 / 1024
         }
-        val loaded = object : LruCache<String, VideoPrint>(96 * 1024) {
-            override fun sizeOf(key: String, value: VideoPrint) = value.frames.size * 4
-        }
         fun image(item: Item) = decoded.get(item.uri) ?: readImage(context, item.uri).also { decoded.put(item.uri, it) }
-        fun print(item: Item) = loaded.get(item.key)
-            ?: (prints.load(item.key) ?: error("No se pudo leer")).also { loaded.put(item.key, it) }
+        fun video(item: Item) = opened[item.key] ?: error("No se pudo leer")
 
         candidates.forEachIndexed { index, (first, second) ->
             // Orden fijo: el desfase guardado es «segundo menos primero».
@@ -278,7 +270,15 @@ object Scanner {
                     if ((x.animated || y.animated) && v.category == Category.SAME_CAPTURE)
                         Verdict(Category.SIMILAR, listOf("Imagen animada: solo se comparó el primer cuadro") + v.reasons)
                     else v
-                } else judgeVideos(print(a), print(b), pause)
+                } else {
+                    val x = video(a)
+                    val y = video(b)
+                    try {
+                        judgeVideos(x, y, pause)
+                    } finally {
+                        listOf(x, y).forEach { it.close(); it.save() }
+                    }
+                }
             }?.also { saved.verdicts[key] = it }
             if (index % 100 == 99) saved.save()
             if (verdict != null && a.isVideo) for ((mine, other) in listOf(a to b, b to a)) {
@@ -291,7 +291,8 @@ object Scanner {
                 copies.getValue(b.uri).forEach { y -> relations += Relation(x, y, verdict, primary = x == a && y == b) }
             }
         }
-        notes += "Comparación: ${(System.currentTimeMillis() - comparing) / 1000} s"
+        videos.forEach { item -> opened[item.key]?.let { notes += "${item.name}: ${it.summary()}" } }
+        notes += "Cuadros y comparación: ${(System.currentTimeMillis() - comparing) / 1000} s"
         val related = relations.flatMap { listOf(it.a.uri, it.b.uri) }.toSet()
         videos.filter { it.uri !in related }.forEach { item ->
             notes += "SIN PAREJA ${item.name}. Lo más cercano → ${closest[item.uri]?.second ?: "nada comparable"}"
