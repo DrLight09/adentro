@@ -123,10 +123,10 @@ fun readAudio(context: Context, uri: Uri, pause: () -> Unit): FloatArray? {
                     }
                 }
             }
-            val index = decoder.dequeueOutputBuffer(info, 10_000)
+            val index = decoder.dequeueOutputBuffer(info, 2_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) readFormat(decoder.outputFormat)
             if (index < 0) {
-                if (inputDone && ++idle > 200) break
+                if (inputDone && ++idle > 1000) break
                 continue
             }
             idle = 0
@@ -134,12 +134,23 @@ fun readAudio(context: Context, uri: Uri, pause: () -> Unit): FloatArray? {
             val buffer = decoder.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
             buffer.position(info.offset)
             buffer.limit(info.offset + info.size)
-            val width = if (isFloat) 4 else 2
-            while (buffer.remaining() >= width) {
-                val sample = if (isFloat) buffer.float.toDouble() else buffer.short / 32768.0
-                sum += sample * sample
-                if (++count == perWindow) {
-                    levels += ln(1 + 100 * sqrt(sum / count)).toFloat()
+            // Se copia el búfer de una vez y basta una de cada cuatro muestras para medir el volumen.
+            val floats = if (isFloat) buffer.asFloatBuffer().let { b -> FloatArray(b.remaining()).also { b.get(it) } } else null
+            val shorts = if (isFloat) null else buffer.asShortBuffer().let { b -> ShortArray(b.remaining()).also { b.get(it) } }
+            val length = floats?.size ?: shorts!!.size
+            var at = 0
+            while (at < length) {
+                val take = minOf(perWindow - count, length - at)
+                var k = at + (4 - count % 4) % 4
+                while (k < at + take) {
+                    val sample = if (floats != null) floats[k].toDouble() else shorts!![k] / 32768.0
+                    sum += sample * sample
+                    k += 4
+                }
+                at += take
+                count += take
+                if (count == perWindow) {
+                    levels += ln(1 + 100 * sqrt(sum / ((count + 3) / 4))).toFloat()
                     sum = 0.0
                     count = 0
                 }

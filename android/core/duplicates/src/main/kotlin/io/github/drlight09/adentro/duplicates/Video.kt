@@ -170,13 +170,13 @@ private fun check(short: VideoSource, long: VideoSource, offset: Long, zoomShort
         if (first == null) first = x else if (differing(first, x) > 10) scenes++
         var best = differing(x, look(theirs[i], right, zoomLong))
         // El corte puede no caer en el mismo cuadro: se prueba un poco antes y después.
-        if (best > SPARE_ZONES && matched * 3 >= i) for (shift in longArrayOf(250, -250)) {
+        if (best > SPARE_ZONES && (i < 2 || matched * 3 >= i)) for (shift in longArrayOf(250, -250)) {
             val y = long.frame((pair.first + offset + shift).coerceIn(0, long.durationMs)) ?: continue
             best = min(best, differing(x, look(y, right, zoomLong)))
             if (best <= SPARE_ZONES) break
         }
         if (best <= SPARE_ZONES) { matched++; zones += best }
-        if (i >= 6 && matched == 0) return Check(0, mine.size, 0f, scenes, name)
+        if (i >= 3 && matched == 0) return Check(0, mine.size, 0f, scenes, name)
     }
     return Check(matched, mine.size, if (matched == 0) 0f else zones.toFloat() / matched, scenes, name)
 }
@@ -193,7 +193,8 @@ fun judgeVideos(first: VideoSource, second: VideoSource, pause: () -> Unit = {})
     val soundOffset = found?.takeIf { it.second >= Limits.AUDIO }?.let { it.first * AUDIO_STEP_MS }
 
     // Dónde probar: donde dice el sonido, alineados al principio y alineados al final.
-    val offsets = listOfNotNull(soundOffset, 0L, b.durationMs - a.durationMs).distinct()
+    val unrelatedSound = found != null && found.second < 0.5f && b.durationMs - a.durationMs > b.durationMs / 100
+    val offsets = if (unrelatedSound) listOf(0L) else listOfNotNull(soundOffset, 0L, b.durationMs - a.durationMs).distinct()
     var offset = offsets.first()
     var best: Check? = null
     for (candidate in offsets) {
@@ -239,7 +240,8 @@ fun judgeVideos(first: VideoSource, second: VideoSource, pause: () -> Unit = {})
     val whole = b.durationMs - a.durationMs <= max(1000L, b.durationMs / 100) && abs(offset) <= 1000
     val noSound = sa == null && sb == null
     val changes = seen.scenes >= 3
-    if (seen.ratio >= 0.85f && seen.total >= 6) {
+    val needed = if (sound != null && sound >= 0.95f) 0.75f else 0.85f
+    if (seen.ratio >= needed && seen.total >= 6) {
         val confirmed = (sound != null && sound >= Limits.AUDIO) || (noSound && changes)
         return when {
             seen.variant == "volteado en espejo" -> verdict(Category.SIMILAR, "Es el mismo video volteado")

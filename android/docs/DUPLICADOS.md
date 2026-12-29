@@ -9,7 +9,7 @@ Código: `core/duplicates` (Kotlin puro) y `feature/duplicates` (lectura en Andr
 - **Videos (motor 5):** sonido completo y solo unos 13 cuadros repartidos (la portada no decide). Se prueban el
   desfase que indica el sonido, inicio con inicio y final con final. Cada cuadro se compara en 16 zonas y se
   toleran 4 (parche, marca, subtítulo).
-  - *Misma toma / fragmento:* ≥85 % de los cuadros y sonido compatible (o ambos sin sonido y escenas que cambian).
+  - *Misma toma / fragmento:* ≥85 % de los cuadros (75 % si el sonido coincide ≥95 %) y sonido compatible (o ambos sin sonido y escenas que cambian).
   - *Parecidos:* suenan igual pero la imagen no coincide; o coincide la imagen sin que el sonido la confirme.
   - Límite: un fragmento del medio sin sonido utilizable no se encuentra.
 - Las imágenes animadas solo comparan el primer cuadro: como mucho «parecidos».

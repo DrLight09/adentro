@@ -167,4 +167,14 @@ class JudgeTest {
         judge(video(1257) { shot(it) }, video(1257, patch = true) { shot(it) })
         assertEquals(26, requested)
     }
+
+    @Test fun sonidoIdenticoToleraAlgunCuadroDistinto() {
+        val base = video(276) { shot(it) }
+        // Dos de los trece instantes muestran otra cosa.
+        val short = video(167) { shot(it) }
+        val other = object : VideoSource by short {
+            override fun frame(ms: Long) = if (ms / 1000 in 30L..50L) cell(7000) else cell(shot((ms / 1000).toInt()))
+        }
+        assertEquals(Category.FRAGMENT, judge(other, base).category)
+    }
 }
