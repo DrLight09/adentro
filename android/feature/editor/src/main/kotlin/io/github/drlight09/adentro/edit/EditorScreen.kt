@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.drlight09.adentro.editor.Timeline
 import io.github.drlight09.adentro.editor.outputSize
+import io.github.drlight09.adentro.editor.visible
+import io.github.drlight09.adentro.editor.Borders
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -156,6 +158,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
     var jobs by remember { mutableStateOf(emptyList<ExportJob>()) }
+    var panel by remember { mutableStateOf<String?>(null) }
     fun startExport() {
         panel = null
         Exporter.start(context.applicationContext, jobs)
@@ -163,7 +166,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startExport() }
 
     var full by rememberSaveable { mutableStateOf(false) }
-    var panel by remember { mutableStateOf<String?>(null) }
     var cropping by remember { mutableStateOf<Int?>(null) }
     fun toggle(name: String) { panel = if (panel == name) null else name }
     val clip = timeline.clips.firstOrNull { it.id == state.selected }
@@ -185,7 +187,12 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 }
                 Box(Modifier.safeDrawingPadding()) {
                     picture?.let { frame ->
-                        CropScreen(frame, target.crop, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
+                        val source = state.sources[target.source]
+                        val detect: suspend () -> Borders? = {
+                            frames.borders(context, source.uri, target.startMs, target.endMs, target.rotation, target.mirror)
+                        }
+                        val pixels = target.copy(crop = null).visible(source.size)
+                        CropScreen(frame, pixels, target.crop, detect, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
                     } ?: TextButton(onClick = { cropping = null }) { Text("Leyendo el cuadro… (cancelar)") }
                 }
             } else Column(Modifier.safeDrawingPadding()) {
@@ -357,7 +364,7 @@ private fun Tool(path: String, label: String, enabled: Boolean = true, onClick: 
     }
 }
 
-private fun Bitmap.oriented(rotation: Int, mirror: Boolean): Bitmap {
+internal fun Bitmap.oriented(rotation: Int, mirror: Boolean): Bitmap {
     val matrix = android.graphics.Matrix().apply {
         postRotate(rotation.toFloat())
         if (mirror) postScale(-1f, 1f)

@@ -1,5 +1,12 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: quitar bordes y borradores en el editor nativo (29 dic, lo más nuevo). Android sin compilar ni probar
+- Arreglado `panel` usado antes de declararse (`EditorScreen.kt`).
+- «Encuadre»: Quitar bordes (`core/editor/Borders.kt`, portado de `project/crop.js`), tiradores en los lados, más proporciones y medidas en píxeles.
+- Borradores (`Drafts.kt`): uno por video de partida, se retoma al volver a abrirlo. **Falta** la lista para verlos, renombrar y borrar.
+- Faltan del editor web: corte previo y ordenar arrastrando.
+- `core/editor`: compilado y pruebas pasadas fuera de Gradle.
+
 ## LEER PRIMERO: encuadre, lona y exportación (29 dic, lo más nuevo). Sin compilar ni probar
 - Modelo (`core/editor`): `Clip.crop` (`Area`) y `Timeline.format` (`Format`), con deshacer. `Output.kt` calcula tamaño y bitrate; lo usan vista previa y exportación.
 - Editor nativo: «Encuadre» (esquinas y proporciones), «Lona» (proporción, ajustar/rellenar) y panel de exportación (resolución, calidad, peso aproximado, cada bloque aparte). `Panels.kt`.

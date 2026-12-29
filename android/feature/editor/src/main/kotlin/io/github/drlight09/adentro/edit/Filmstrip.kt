@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.drlight09.adentro.editor.Borders
+import io.github.drlight09.adentro.editor.contentBox
 import io.github.drlight09.adentro.editor.Timeline
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -76,6 +78,30 @@ internal class Frames {
         runCatching {
             val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
             reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 720, 720)
+        }.getOrNull()
+    }
+
+    /** Busca franjas lisas en varios momentos del tramo, para no tomar por borde una escena oscura. */
+    suspend fun borders(
+        context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, rotation: Int, mirror: Boolean,
+    ): Borders? = withContext(thread) {
+        if (closed) return@withContext null
+        runCatching {
+            val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
+            var width = 0
+            var height = 0
+            val shots = (0 until 7).mapNotNull { n ->
+                val us = (startMs + (endMs - startMs) * (n + 0.5) / 7).toLong() * 1000
+                reader.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, 1280, 1280)
+                    ?.oriented(rotation, mirror)
+                    ?.let { frame ->
+                        width = frame.width
+                        height = frame.height
+                        IntArray(width * height).also { frame.getPixels(it, 0, width, 0, 0, width, height) }
+                    }
+            }
+            if (shots.isEmpty()) null
+            else Borders(contentBox(shots, width, height), contentBox(shots, width, height, text = true))
         }.getOrNull()
     }
 

@@ -2,6 +2,7 @@ package io.github.drlight09.adentro.edit
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -24,6 +25,8 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import io.github.drlight09.adentro.editor.Timeline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -71,13 +74,50 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val mutable = MutableStateFlow(ProjectState())
     val state = mutable.asStateFlow()
 
+    private var drafts: Drafts? = null
+
+    /** Retoma el borrador de este video, si lo hay, y desde ahí guarda cada cambio. */
     fun open(uri: Uri) {
-        if (mutable.value.sources.isEmpty() && !mutable.value.loading) add(uri)
+        if (drafts != null) return
+        val store = Drafts(getApplication(), uri).also { drafts = it }
+        mutable.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                runCatching {
+                    store.read()?.let { saved ->
+                        val sources = saved.uris.map { probe(getApplication(), it) }
+                        check(sources.map { it.durationMs } == saved.durations) { "Los videos cambiaron" }
+                        saved.state.copy(sources = sources)
+                    }
+                }
+            }
+            val state = restored.getOrNull()
+            if (state != null) mutable.value = state
+            else {
+                add(uri)
+                if (restored.isFailure) mutable.update { it.copy(error = "No pude recuperar el borrador.") }
+            }
+            autosave(store)
+        }
+    }
+
+    private fun autosave(store: Drafts) = viewModelScope.launch {
+        mutable.collectLatest { state ->
+            // Sin cambios no hay borrador.
+            if (state.loading || (state.undo.isEmpty() && state.redo.isEmpty())) return@collectLatest
+            delay(400)
+            withContext(Dispatchers.IO) { runCatching { store.write(state) } }
+                .onFailure { mutable.update { it.copy(error = "No se pudo guardar el borrador.") } }
+        }
     }
 
     /** Añade un video al final (unir). */
     fun add(uri: Uri) {
         mutable.update { it.copy(loading = true, error = null) }
+        // Para poder reabrir el borrador; no todos los orígenes lo permiten.
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { probe(getApplication(), uri) } }
             mutable.update { state ->

@@ -12,19 +12,23 @@ data class Format(val ratio: Float = 0f, val fill: Boolean = false)
 data class Area(val x: Float = 0f, val y: Float = 0f, val w: Float = 1f, val h: Float = 1f) {
     fun move(dx: Float, dy: Float) = copy(x = (x + dx).coerceIn(0f, 1f - w), y = (y + dy).coerceIn(0f, 1f - h))
 
-    /** Arrastra una esquina; la opuesta queda fija. [k] = w/h en fracciones (0 = libre). */
-    fun drag(west: Boolean, north: Boolean, dx: Float, dy: Float, k: Float): Area {
-        val ax = if (west) x + w else x
-        val ay = if (north) y + h else y
-        val maxW = if (west) ax else 1 - ax
-        val maxH = if (north) ay else 1 - ay
-        var nw = (w + if (west) -dx else dx).coerceIn(min(MIN, maxW), maxW)
-        var nh = (h + if (north) -dy else dy).coerceIn(min(MIN, maxH), maxH)
+    /**
+     * Arrastra una esquina o un lado; lo opuesto queda fijo. [west]/[north] en null = ese eje no se arrastra.
+     * [k] = w/h en fracciones (0 = libre).
+     */
+    fun drag(west: Boolean?, north: Boolean?, dx: Float, dy: Float, k: Float): Area {
+        val ax = if (west == true) x + w else x
+        val ay = if (north == true) y + h else y
+        val maxW = if (west == true) ax else 1 - ax
+        val maxH = if (north == true) ay else 1 - ay
+        var nw = if (west == null) w else (w + if (west) -dx else dx).coerceIn(min(MIN, maxW), maxW)
+        var nh = if (north == null) h else (h + if (north) -dy else dy).coerceIn(min(MIN, maxH), maxH)
         if (k > 0) {
-            nw = min(nw, maxH * k)
+            if (west == null) nw = nh * k
+            nw = minOf(nw, maxW, maxH * k)
             nh = nw / k
         }
-        return Area(if (west) ax - nw else ax, if (north) ay - nh else ay, nw, nh)
+        return Area(if (west == true) ax - nw else min(ax, 1 - nw), if (north == true) ay - nh else min(ay, 1 - nh), nw, nh)
     }
 
     companion object {
