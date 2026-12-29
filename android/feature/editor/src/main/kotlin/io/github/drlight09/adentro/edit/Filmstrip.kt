@@ -1,5 +1,13 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.mutableIntStateOf
+import java.util.TreeMap
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -61,22 +69,46 @@ import kotlinx.coroutines.withContext
 internal class Frames {
     private val thread = Dispatchers.IO.limitedParallelism(1)
     private val readers = HashMap<Uri, MediaMetadataRetriever>()
-    val cache = LruCache<Pair<Uri, Long>, Bitmap>(240)
-    private var closed = false
+    private val exactThread = Dispatchers.IO.limitedParallelism(1)
+    private val exactReaders = HashMap<Uri, MediaMetadataRetriever>()
+    @Volatile private var closed = false
 
-    suspend fun load(context: android.content.Context, uri: Uri, ms: Long): Bitmap? = withContext(thread) {
-        if (closed) return@withContext null
-        cache.get(uri to ms) ?: runCatching {
-            val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
-            reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160)
-        }.getOrNull()?.also { cache.put(uri to ms, it) }
+    /** Miniaturas de cada video completo; solo se tocan desde el hilo principal. */
+    private val strips = HashMap<Uri, TreeMap<Long, ImageBitmap>>()
+    var version by mutableIntStateOf(0)
+        private set
+
+    /** La miniatura más cercana que ya exista: la tira nunca espera. */
+    fun nearest(uri: Uri, ms: Long): ImageBitmap? {
+        val map = strips[uri] ?: return null
+        val a = map.floorEntry(ms)
+        val b = map.ceilingEntry(ms)
+        return if (a == null || (b != null && b.key - ms < ms - a.key)) b?.value else a.value
+    }
+
+    /** Lee el video entero una sola vez, primero salteado para cubrirlo pronto. */
+    suspend fun prepare(context: android.content.Context, uri: Uri, durationMs: Long) {
+        val map = strips.getOrPut(uri) { TreeMap() }
+        val step = maxOf(500L, durationMs / 180)
+        for (stride in intArrayOf(16, 4, 1)) for (i in 0..(durationMs / step).toInt() step stride) {
+            val ms = i * step
+            if (ms in map) continue
+            val frame = withContext(thread) {
+                if (closed) null else runCatching {
+                    val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
+                    reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160)
+                }.getOrNull()
+            } ?: continue
+            map[ms] = frame.asImageBitmap()
+            version++
+        }
     }
 
     /** Cuadro exacto y grande, para ver dónde queda un borde. Sin caché. */
-    suspend fun exact(context: android.content.Context, uri: Uri, ms: Long): Bitmap? = withContext(thread) {
+    suspend fun exact(context: android.content.Context, uri: Uri, ms: Long): Bitmap? = withContext(exactThread) {
         if (closed) return@withContext null
         runCatching {
-            val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
+            val reader = exactReaders.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
             reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 720, 720)
         }.getOrNull()
     }
@@ -84,10 +116,10 @@ internal class Frames {
     /** Busca franjas lisas en varios momentos del tramo, para no tomar por borde una escena oscura. */
     suspend fun borders(
         context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, rotation: Int, mirror: Boolean,
-    ): Borders? = withContext(thread) {
+    ): Borders? = withContext(exactThread) {
         if (closed) return@withContext null
         runCatching {
-            val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
+            val reader = exactReaders.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
             var width = 0
             var height = 0
             val shots = (0 until 7).mapNotNull { n ->
@@ -110,6 +142,11 @@ internal class Frames {
             closed = true
             readers.values.forEach { it.release() }
             readers.clear()
+        })
+        exactThread.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable {
+            closed = true
+            exactReaders.values.forEach { it.release() }
+            exactReaders.clear()
         })
     }
 }
@@ -208,8 +245,11 @@ internal fun Filmstrip(
                     if (!moving && !pinched && !wasFlinging) {
                         val at = now + (down.position.x - size.width / 2f) / (perSecond.dp.toPx() / 1000f)
                         if (at >= 0 && at <= project.durationMs) {
-                            project.locate(at.toLong())?.let { select(project.clips[it.first].id) }
-                        }
+                            project.locate(at.toLong())?.let {
+                                val id = project.clips[it.first].id
+                                select(if (id == chosen) 0 else id)
+                            }
+                        } else select(0)
                     }
                 } finally {
                     if (moving && atStart != null) trimEnd()
@@ -237,33 +277,29 @@ internal fun Filmstrip(
         val width = constraints.maxWidth.toFloat()
         val perMs = with(density) { perSecond.dp.toPx() } / 1000f
         val slot = with(density) { 64.dp.toPx() }
-        var clipStart = 0L
-        timeline.clips.forEach { clip ->
-            val left = width / 2 + (clipStart - position) * perMs
-            val length = clip.outputMs * perMs
-            clipStart += clip.outputMs
-            // Solo se crean las casillas visibles.
-            val first = floor(maxOf(0f, -left) / slot).toInt()
-            val last = ceil(minOf(length, width - left) / slot).toInt()
-            for (i in first until last) key(clip.id, i) {
-                val px = minOf(slot, length - i * slot) - if ((i + 1) * slot >= length) 4f else 0f
-                if (px > 0) {
-                    val uri = sources[clip.source].uri
-                    val at = clip.startMs + (i * slot / perMs * clip.speed).toLong()
-                    val bucket = at / 500 * 500
-                    val image by produceState(frames.cache.get(uri to bucket), uri, bucket) {
-                        value = frames.load(context, uri, bucket)
-                    }
-                    Box(
-                        Modifier
-                            .offset { IntOffset((left + i * slot).roundToInt(), 0) }
-                            .width(with(density) { px.toDp() })
-                            .height(64.dp)
-                            .background(MaterialTheme.colorScheme.secondaryContainer),
-                    ) {
-                        image?.let {
-                            Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+            frames.version // redibuja al llegar miniaturas
+            var clipStart = 0L
+            timeline.clips.forEach { clip ->
+                val left = width / 2 + (clipStart - position) * perMs
+                clipStart += clip.outputMs
+                val from = maxOf(0f, left)
+                val to = minOf(size.width, left + clip.outputMs * perMs - 2.dp.toPx())
+                if (to > from) clipRect(from, 0f, to, size.height) {
+                    drawRect(Color.DarkGray)
+                    // Rejilla anclada al video original: cortar no mueve ni recarga ningún cuadro.
+                    val origin = left - clip.startMs / clip.speed * perMs
+                    var x = origin + floor((from - origin) / slot) * slot
+                    while (x < to) {
+                        val at = ((x - origin + slot / 2) / perMs * clip.speed).toLong()
+                        frames.nearest(sources[clip.source].uri, at)?.let {
+                            val side = minOf(it.width, it.height)
+                            drawImage(
+                                it, IntOffset((it.width - side) / 2, (it.height - side) / 2), IntSize(side, side),
+                                IntOffset(x.roundToInt(), 0), IntSize(ceil(slot).toInt(), size.height.toInt()),
+                            )
                         }
+                        x += slot
                     }
                 }
             }
@@ -275,10 +311,14 @@ internal fun Filmstrip(
             val left = width / 2 + (timeline.startOf(index) - position) * perMs
             val length = clip.outputMs * perMs
             val tab = with(density) { 22.dp.toPx() }
-            Box(at(left).width(with(density) { length.toDp() }).height(64.dp).border(3.dp, Color.White)) {
+            // Se dibuja en lienzo: una caja quedaría recortada al ancho de la pantalla.
+            Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+                drawRect(Color.White, Offset(left, 0f), androidx.compose.ui.geometry.Size(length, size.height), style = Stroke(3.dp.toPx()))
+            }
+            Box(at(minOf(left + length, width) - with(density) { 46.dp.toPx() })) {
                 Text(
                     "%.1f s".format(clip.outputMs / 1000.0), color = Color.White, fontSize = 11.sp,
-                    modifier = Modifier.align(Alignment.TopEnd).background(Color(0x99000000)).padding(3.dp),
+                    modifier = Modifier.background(Color(0x99000000)).padding(3.dp),
                 )
             }
             // Pestañas por fuera del bloque, encima de los vecinos.
@@ -286,6 +326,14 @@ internal fun Filmstrip(
                 Box(at(x).width(22.dp).height(64.dp).background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) {
                     Text(mark, color = Color.Black)
                 }
+            }
+        }
+        // Un círculo debajo de cada separación.
+        Canvas(Modifier.fillMaxWidth().height(86.dp)) {
+            var edge = 0L
+            timeline.clips.dropLast(1).forEach {
+                edge += it.outputMs
+                drawCircle(Color.White, 5.dp.toPx(), Offset(width / 2 + (edge - position) * perMs, 71.dp.toPx()))
             }
         }
         val start = width / 2 - position * perMs

@@ -1,5 +1,13 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: vista previa estable, tira y exportar (29 dic, lo más nuevo). Sin compilar ni probar
+- Se mantiene Kotlin + Compose + Media3 para el APK.
+- El editor no se desmonta: Encuadre y Exportar van encima; paneles y mensajes no cambian el tamaño del video.
+- Tira: miniaturas de todo el video una sola vez (`Frames.prepare`), dibujada en lienzo con rejilla anclada al original; círculo en cada corte.
+- Sin selección al abrir; tocar de nuevo o fuera la quita. Sin selección, las herramientas usan el bloque bajo el cursor.
+- Búsquedas de una en una (la última gana). Exportar arriba a la derecha, con pantalla propia.
+- Por comprobar en el teléfono: bordes en pantalla completa y fluidez. Si `CompositionPlayer` sigue lento al buscar, evaluar `ExoPlayer` para la vista previa.
+
 ## LEER PRIMERO: quitar bordes y borradores en el editor nativo (29 dic, lo más nuevo). Android sin compilar ni probar
 - Arreglado `panel` usado antes de declararse (`EditorScreen.kt`).
 - «Encuadre»: Quitar bordes (`core/editor/Borders.kt`, portado de `project/crop.js`), tiradores en los lados, más proporciones y medidas en píxeles.

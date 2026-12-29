@@ -1,5 +1,12 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import android.Manifest
 import android.graphics.Bitmap
 import android.os.Build
@@ -145,9 +152,19 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         }
     }
 
+    // Una sola búsqueda en curso y siempre hacia la última posición pedida: no se acumulan.
+    val seeks = remember { Channel<Long>(Channel.CONFLATED) }
+    LaunchedEffect(player) {
+        for (ms in seeks) {
+            player.seekTo(ms)
+            withTimeoutOrNull(500) { do delay(8) while (player.playbackState == Player.STATE_BUFFERING) }
+        }
+    }
+    LaunchedEffect(state.sources) { state.sources.forEach { frames.prepare(context, it.uri, it.durationMs) } }
+
     fun seek(ms: Long) {
         position = ms.coerceIn(0, model.state.value.timeline.durationMs)
-        player.seekTo(position)
+        seeks.trySend(position)
     }
 
     fun frame(direction: Int) {
@@ -167,8 +184,11 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
 
     var full by rememberSaveable { mutableStateOf(false) }
     var cropping by remember { mutableStateOf<Int?>(null) }
+    var exporting by remember { mutableStateOf(false) }
     fun toggle(name: String) { panel = if (panel == name) null else name }
+    // Sin selección, las herramientas actúan sobre el bloque que está bajo el cursor.
     val clip = timeline.clips.firstOrNull { it.id == state.selected }
+        ?: timeline.locate(position)?.let { timeline.clips[it.first] }
     fun togglePlay() {
         if (playing) player.pause() else {
             if (position >= duration - 100) seek(0)
@@ -178,25 +198,16 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
 
     MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF262626))) {
         Surface(Modifier.fillMaxSize()) {
-            val target = timeline.clips.firstOrNull { it.id == cropping }
-            if (target != null) {
-                BackHandler { cropping = null }
-                val at = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == target.id }?.second ?: target.startMs
-                val picture by produceState<Bitmap?>(null, target.id) {
-                    value = frames.exact(context, state.sources[target.source].uri, at)?.oriented(target.rotation, target.mirror)
+            Box(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding()) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
+                    Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null) {
+                        player.pause()
+                        panel = null
+                        exporting = true
+                    }
                 }
-                Box(Modifier.safeDrawingPadding()) {
-                    picture?.let { frame ->
-                        val source = state.sources[target.source]
-                        val detect: suspend () -> Borders? = {
-                            frames.borders(context, source.uri, target.startMs, target.endMs, target.rotation, target.mirror)
-                        }
-                        val pixels = target.copy(crop = null).visible(source.size)
-                        CropScreen(frame, pixels, target.crop, detect, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
-                    } ?: TextButton(onClick = { cropping = null }) { Text("Leyendo el cuadro… (cancelar)") }
-                }
-            } else Column(Modifier.safeDrawingPadding()) {
-                TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 // La vista mide lo mismo que el video: alrededor queda el fondo de la app, sin franjas negras.
                 val output = if (timeline.clips.isEmpty()) null else timeline.outputSize { state.sources[it.source].size }
@@ -212,7 +223,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     },
                     update = { it.player = player },
                     onRelease = { it.player = null },
-                    modifier = shape,
+                    modifier = shape.onSizeChanged { seeks.trySend(position) }, // redibuja al cambiar de tamaño
                 )
                 val active = trim
                 val edited = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
@@ -225,14 +236,12 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     }
                     Text("${if (active.atStart) "Empieza" else "Termina"} en ${time(if (active.atStart) edited.startMs else edited.endMs)}")
                 }
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (export.running) LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                }
             }
-                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (export.running) {
-                    LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
-                } else if (export.message.isNotEmpty()) Text(export.message, style = MaterialTheme.typography.bodySmall)
-
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(Modifier.align(Alignment.CenterStart)) {
                         Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty(), model::undo)
@@ -242,24 +251,12 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Glyph(if (playing) "M8 5V19M16 5V19" else "M7 4L20 12L7 20Z", "Reproducir o pausar") { togglePlay() }
                     }
                     Row(Modifier.align(Alignment.CenterEnd)) {
-                        Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null && !export.running) {
-                            player.pause()
-                            full = false
-                            toggle("export")
-                        }
-                        Glyph("M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15", "Pantalla completa") { full = !full }
+                        Glyph("M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15", "Pantalla completa") { full = !full; panel = null }
                     }
                 }
-                if (!full) {
-                    if (panel == "speed" && clip != null) Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
-                    if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
-                    if (panel == "export" && clip != null) ExportPanel(state.sources, timeline) {
-                        jobs = it
-                        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else startExport()
-                    }
+                if (!full) Box { Column {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        val id = state.selected
+                        val id = clip?.id ?: 0
                         Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { model.edit { it.split(position) } }
                         Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
                         Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", "Velocidad") { toggle("speed") }
@@ -314,6 +311,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 onScrubEnd = {
                     dragging = false
                     player.setScrubbingModeEnabled(false)
+                    seeks.trySend(position) // cuadro exacto al soltar
                 },
                 onSelect = model::select,
             )
@@ -325,10 +323,61 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         ) { Text("+", color = Color.White, fontSize = 30.sp) }
                     }
                 }
+                if (panel != null && clip != null) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        TextButton(onClick = { panel = null }, Modifier.align(Alignment.End)) { Text("Listo") }
+                        if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
+                        if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
+                    }
+                }
+                }
                 Box(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text(time(position), Modifier.align(Alignment.Center), color = Color.White)
                     Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
                 }
+            }
+            val target = timeline.clips.firstOrNull { it.id == cropping }
+            if (target != null) Surface(Modifier.fillMaxSize()) {
+                BackHandler { cropping = null }
+                val at = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == target.id }?.second ?: target.startMs
+                // Se abre al instante con la miniatura y se afina con el cuadro exacto.
+                val from = state.sources[target.source].uri
+                val picture by produceState(frames.nearest(from, at)?.asAndroidBitmap()?.oriented(target.rotation, target.mirror), target.id) {
+                    frames.exact(context, from, at)?.let { value = it.oriented(target.rotation, target.mirror) }
+                }
+                Box(Modifier.safeDrawingPadding()) {
+                    picture?.let { frame ->
+                        val source = state.sources[target.source]
+                        val detect: suspend () -> Borders? = {
+                            frames.borders(context, source.uri, target.startMs, target.endMs, target.rotation, target.mirror)
+                        }
+                        val pixels = target.copy(crop = null).visible(source.size)
+                        CropScreen(frame, pixels, target.crop, detect, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
+                    } ?: TextButton(onClick = { cropping = null }) { Text("Cancelar") }
+                }
+            }
+            if (exporting) Surface(Modifier.fillMaxSize()) {
+                BackHandler { exporting = false }
+                Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { exporting = false }) { Text("←  Exportar video", color = Color.White) }
+                    timeline.clips.firstOrNull()?.let { first ->
+                        frames.nearest(state.sources[first.source].uri, first.startMs)?.let {
+                            Image(it, null, Modifier.fillMaxWidth().height(220.dp).padding(12.dp), contentScale = ContentScale.Fit)
+                        }
+                    }
+                    if (export.running) {
+                        LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                        TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
+                    } else {
+                        ExportPanel(state.sources, timeline) {
+                            jobs = it
+                            if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            else startExport()
+                        }
+                        if (export.message.isNotEmpty()) Text(export.message, Modifier.padding(12.dp))
+                    }
+                }
+            }
             }
         }
     }

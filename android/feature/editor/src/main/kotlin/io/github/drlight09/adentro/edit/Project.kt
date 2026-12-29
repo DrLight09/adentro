@@ -87,7 +87,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     store.read()?.let { saved ->
                         val sources = saved.uris.map { probe(getApplication(), it) }
                         check(sources.map { it.durationMs } == saved.durations) { "Los videos cambiaron" }
-                        saved.state.copy(sources = sources)
+                        saved.state.copy(sources = sources, selected = 0)
                     }
                 }
             }
@@ -129,7 +129,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                             timeline = timeline,
                             undo = if (state.timeline.clips.isEmpty()) emptyList() else state.undo + state.timeline,
                             redo = emptyList(),
-                            selected = timeline.clips.last().id,
+                            selected = 0,
                             loading = false,
                         )
                     },
@@ -146,7 +146,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         if (next == state.timeline) state
         else state.copy(
             timeline = next, undo = state.undo + state.timeline, redo = emptyList(),
-            selected = if (next.clips.any { it.id == state.selected }) state.selected else next.clips.first().id,
+            selected = if (next.clips.any { it.id == state.selected }) state.selected else 0,
         )
     }
 
