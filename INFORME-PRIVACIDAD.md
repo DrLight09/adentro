@@ -23,6 +23,11 @@
 
 «Bloqueado» = la app no pide el permiso INTERNET. No cubre lo que hagan otros procesos del sistema por encargo de la app (compartir, métricas).
 
+## Motor de video de la app nativa (Media3, de Google)
+- Por defecto entrega a Android (MediaMetricsManager) estados de reproducción, formatos, errores y rendimiento; en edición, datos de la exportación. Si el teléfono comparte diagnósticos, Google puede recibirlos.
+- Desactivado en el reproductor y en la exportación. CompositionPlayer (vista previa del editor) no lo permite en sus reproductores internos.
+- Android puede registrar datos de sus códecs con cualquier motor.
+
 ## Conexiones
 - Necesarias: ninguna. La web se sirve desde dentro del APK.
 - Eliminada: permiso INTERNET (vale para WebView, parte nativa y librerías).

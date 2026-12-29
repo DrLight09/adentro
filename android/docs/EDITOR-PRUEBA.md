@@ -35,3 +35,22 @@ https://developer.android.com/media/media3/transformer/compositionplayer
 
 Se prueba A primero por ser barato. Si falla algún caso obligatorio, se prototipa B con los casos 5 y 1 y se
 decide con las medidas. No se sigue sin aprobación.
+
+## Prueba del motor A (en curso)
+Implementado: `core/editor` (línea de tiempo), `feature/editor` (CompositionPlayer para ver, Transformer para
+exportar, desde la misma composición). Todavía sin recorte de imagen, escala, segunda pista ni HDR conservado
+(se convierte a SDR).
+
+| Comprobar en el POCO | Resultado |
+|---|---|
+| La vista previa se ve y suena al abrir un video | |
+| Arrastrar la barra responde con fluidez | |
+| Cortar, quitar y mover; la unión no da saltos | |
+| 0,25× a 4×: el tono de la voz se conserva y el audio no se desfasa | |
+| Unir dos videos de distinto tamaño | |
+| Lo exportado coincide con la vista previa | |
+| Exportar con la pantalla apagada y cancelar | |
+
+**Privacidad:** el reproductor y la exportación desactivan las métricas de Android (`setUsePlatformDiagnostics`).
+CompositionPlayer no permite desactivarlas en sus reproductores internos: Android puede registrar métricas de
+reproducción de la vista previa (la app sigue sin permiso de red). Cuenta en contra del motor A.

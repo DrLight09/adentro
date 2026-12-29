@@ -1,12 +1,10 @@
 package io.github.drlight09.adentro.gallery
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -48,7 +46,12 @@ import io.github.drlight09.adentro.media.mediaPermissions
 import io.github.drlight09.adentro.media.trashRequest
 
 @Composable
-fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewModel()) {
+fun GalleryScreen(
+    onOpenSettings: () -> Unit,
+    /** Abre un elemento; [album] indica entre cuáles se puede deslizar (null: todos). */
+    onOpen: (Media, album: Long?) -> Unit,
+    library: LibraryViewModel = viewModel(),
+) {
     val state by library.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { library.refresh() }
@@ -112,10 +115,10 @@ fun GalleryScreen(onOpenSettings: () -> Unit, library: LibraryViewModel = viewMo
             selected != null -> {
                 val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
                 TextButton(onClick = { album = null }) { Text("← ${items.firstOrNull()?.albumName ?: "Álbumes"}") }
-                MediaGrid(items, rememberLazyGridState(), selection, onOpen = { open(context, it) }, onSelect = toggle)
+                MediaGrid(items, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle)
             }
             albums -> AlbumList(state.items) { album = it }
-            else -> MediaGrid(state.items, photosGrid, selection, onOpen = { open(context, it) }, onSelect = toggle)
+            else -> MediaGrid(state.items, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle)
         }
     }
 }
@@ -141,17 +144,6 @@ private fun Message(text: String, action: String, onClick: () -> Unit) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(text)
         Button(onClick = onClick) { Text(action) }
-    }
-}
-
-private fun open(context: Context, media: Media) {
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(media.uri, media.mimeType)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    try {
-        context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, "No hay ninguna app que abra este archivo.", Toast.LENGTH_SHORT).show()
     }
 }
 

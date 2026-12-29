@@ -31,7 +31,7 @@ jobs:
           unzip -q "gradle-$GRADLE_VERSION-bin.zip"
           echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
       - name: Pruebas
-        run: gradle -p android :core:duplicates:test :core:media:testDebugUnitTest
+        run: gradle -p android :core:duplicates:test :core:editor:test :core:media:testDebugUnitTest
       - name: Compilar y firmar
         env:
           KEY_B64: ${{ secrets.ADENTRO_KEYSTORE_B64 }}

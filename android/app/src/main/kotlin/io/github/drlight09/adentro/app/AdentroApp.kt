@@ -1,6 +1,15 @@
 package io.github.drlight09.adentro.app
 
 import androidx.activity.compose.BackHandler
+import io.github.drlight09.adentro.viewer.ViewerScreen
+import io.github.drlight09.adentro.media.LibraryViewModel
+import io.github.drlight09.adentro.edit.EditorScreen
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,26 +67,54 @@ fun AdentroApp(
     }
     BackHandler(enabled = tab != Tab.GALLERY) { tab = Tab.GALLERY }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach {
-                    NavigationBarItem(
-                        selected = tab == it,
-                        onClick = { tab = it },
-                        icon = { Icon(painterResource(it.icon), contentDescription = null) },
-                        label = { Text(it.label) },
+    // El visor y el editor van encima: la galería conserva su posición y su álbum.
+    var viewing by rememberSaveable { mutableStateOf(-1L) }
+    var viewingAlbum by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) editing = uri.toString()
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar {
+                    Tab.entries.forEach {
+                        NavigationBarItem(
+                            selected = tab == it,
+                            onClick = { tab = it },
+                            icon = { Icon(painterResource(it.icon), contentDescription = null) },
+                            label = { Text(it.label) },
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                when (tab) {
+                    Tab.GALLERY -> GalleryScreen(
+                        onOpenSettings = { settings = true },
+                        onOpen = { media, album -> viewingAlbum = album; viewing = media.id },
                     )
+                    Tab.TOOLS -> ToolsScreen(
+                        onDuplicates = { duplicates = true },
+                        onEditVideo = { pickVideo.launch(arrayOf("video/*")) },
+                    )
+                    Tab.PROJECTS -> Placeholder("Proyectos", "Llega con el editor. Tus proyectos siguen en la app actual.")
                 }
             }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            when (tab) {
-                Tab.GALLERY -> GalleryScreen(onOpenSettings = { settings = true })
-                Tab.TOOLS -> ToolsScreen(onDuplicates = { duplicates = true })
-                Tab.PROJECTS -> Placeholder("Proyectos", "Llega con el editor. Tus proyectos siguen en la app actual.")
-            }
         }
+
+        if (viewing >= 0 && editing == null) {
+            val library: LibraryViewModel = viewModel()
+            val state by library.state.collectAsStateWithLifecycle()
+            val items = remember(state.items, viewingAlbum) {
+                state.items.filter { viewingAlbum == null || it.albumId == viewingAlbum }
+            }
+            if (items.isNotEmpty()) ViewerScreen(
+                items, viewing, onClose = { viewing = -1L }, onEdit = { editing = it.uri.toString() },
+            )
+        }
+        editing?.let { EditorScreen(Uri.parse(it), onClose = { editing = null }) }
     }
 }

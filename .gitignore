@@ -20,3 +20,7 @@ android/local.properties
 *.pfx
 *.b64
 secretos.txt
+
+# Archivos de otro proyecto (Voy Pagando)
+google-services.json
+**/com/voypagando/

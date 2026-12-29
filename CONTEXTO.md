@@ -1,5 +1,19 @@
 # Adentro: traspaso para continuar en otro chat
 
+## LEER PRIMERO: bordes arrastrables y zoom en video (29 dic). Sin compilar ni probar
+- Editor: se arrastran los bordes del tramo elegido (`Timeline.setEdge`); mientras tanto se ve el cuadro del borde.
+- Reproductor: pellizco y arrastre; doble toque a los lados ±10 s, en el centro acerca.
+- `.gitignore` excluye lo de Voy Pagando. Extraer el ZIP no borra archivos viejos: hay que borrarlos a mano.
+- `feature/editor` y `feature/viewer` nunca se han subido a GitHub: su primera compilación está pendiente.
+- Falta: borradores del editor.
+
+## LEER PRIMERO: app nativa `android/`, visor y editor (29 dic, lo más nuevo). Sin compilar ni probar
+- El trabajo del APK sigue en `android/` (Kotlin + Compose). Ver `android/docs/`. `apk/` es la app anterior.
+- Editor: tira de fotogramas (`Filmstrip.kt`) con cursor central, bloques y pellizco; reemplaza la barra. Paso por cuadro según FPS del origen (aproximado si son variables). Miniaturas del fotograma clave más cercano.
+- Visor: la barra superior se oculta con los controles del video; se conserva la posición al girar; la foto no se sale al arrastrar; doble toque acerca el punto tocado.
+- Se retiraron archivos de Voy Pagando mezclados (java, pruebas, google-services.json, 4 recursos, `web.yml`). No volver a copiarlos: el repositorio es público.
+- Falta: arrastrar bordes de los bloques, zoom en video, borradores.
+
 ## LEER PRIMERO: Proyectos + Herramientas (27 dic, lo más nuevo). Sin compilar ni probar
 - Al tocar un proyecto: «Continuar editando» / «Abrir proyecto» en la web. Ese toque es necesario: sin él el WebView no abre el selector que recupera archivos (causa probable de que no pasara nada).
 - Herramientas nativa: tipo de archivo → elegir → hoja nativa con las acciones que sirven (`nativeTools` / `offer` en `ui/drafts-list.js`). Un proyecto guardado ofrece la misma hoja.

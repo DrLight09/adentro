@@ -48,6 +48,8 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":feature:gallery"))
     implementation(project(":feature:duplicates"))
+    implementation(project(":feature:viewer"))
+    implementation(project(":feature:editor"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
 }

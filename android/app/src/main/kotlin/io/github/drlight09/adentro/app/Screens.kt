@@ -26,21 +26,25 @@ import io.github.drlight09.adentro.ui.ThemeMode
 
 private val tools = listOf(
     "Liberar espacio" to "Buscar y revisar duplicados",
-    "Editar video" to "Cortar, unir, combinar, comprimir y convertir (etapas 4 a 6)",
+    "Editar video" to "Cortar, unir y cambiar velocidad (en prueba). Combinar, comprimir y convertir: después",
     "Editar imagen" to "Recortar, mejorar y convertir (etapa 6)",
     "Privacidad" to "Ver y quitar metadatos (etapa 6)",
     "Documentos" to "PDF, SVG y Markdown: en la versión web",
 )
 
 @Composable
-fun ToolsScreen(onDuplicates: () -> Unit) {
+fun ToolsScreen(onDuplicates: () -> Unit, onEditVideo: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
         item { Text("Herramientas", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium) }
         items(tools) { (title, detail) ->
             ListItem(
                 headlineContent = { Text(title) },
                 supportingContent = { Text(detail) },
-                modifier = if (title == "Liberar espacio") Modifier.clickable(onClick = onDuplicates) else Modifier,
+                modifier = when (title) {
+                    "Liberar espacio" -> Modifier.clickable(onClick = onDuplicates)
+                    "Editar video" -> Modifier.clickable(onClick = onEditVideo)
+                    else -> Modifier
+                },
             )
             HorizontalDivider()
         }

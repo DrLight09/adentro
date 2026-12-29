@@ -8,13 +8,13 @@ Nada se retira de la app actual sin estar aquí marcado como hecho y aprobado.
 | Fotos por mes y álbumes | Nativo | 0 | Base instalada y actualizada en el POCO |
 | Selección múltiple, compartir, papelera | Nativo | 2 | En prueba |
 | Búsqueda y columnas ajustables | Nativo (nueva) | 3 | Pendiente |
-| Visor de foto y video | Nativo | 3 | Pendiente |
+| Visor de foto y reproductor de video | Nativo | 3 | En prueba |
 | «Abrir con» y «Compartir a Adentro» | Nativo | 3 | Pendiente |
 | Duplicados | Reconstruir | 1–2 | En prueba, sin medir con casos reales |
 | Comparar básico (lado a lado, cortina, alternar, zoom) | Nativo | 2 | En prueba (desde duplicados) |
 | Comparar avanzado (hasta 4, desfase, cuadro a cuadro, diferencia, calidad) | Nativo | 3b | Pendiente |
 | «Unir lo mejor» / combinar dos videos | Nativo | 5 | Pendiente |
-| Editor: corte previo, cortes por cuadro, orden, recorte por bloque, unir | Nativo | 4–5 | Pendiente |
+| Editor: cortar, ordenar, velocidad, silenciar, unir, exportar | Nativo | 4–5 | Prueba técnica |
 | Borradores del editor | Nativo | 5 | Pendiente |
 | Exportar en segundo plano con progreso y cancelación | Nativo | 5 | Pendiente |
 | Convertir y comprimir video | Nativo | 6 | Pendiente |

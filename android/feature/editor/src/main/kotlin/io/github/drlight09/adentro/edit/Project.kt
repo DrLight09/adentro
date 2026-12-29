@@ -1,0 +1,158 @@
+package io.github.drlight09.adentro.edit
+
+import android.app.Application
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.SpeedParameters
+import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import io.github.drlight09.adentro.editor.Timeline
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class SourceInfo(val uri: Uri, val name: String, val durationMs: Long, val width: Int, val height: Int, val fps: Double)
+
+data class ProjectState(
+    val sources: List<SourceInfo> = emptyList(),
+    val timeline: Timeline = Timeline(),
+    val undo: List<Timeline> = emptyList(),
+    val redo: List<Timeline> = emptyList(),
+    val selected: Int = 0,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+private fun probe(context: Context, uri: Uri): SourceInfo {
+    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "video"
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(context, uri)
+        fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
+        val duration = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        check(duration > 0) { "No pude leer la duración" }
+        var width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+        var height = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+        val rotation = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+        if (rotation == 90L || rotation == 270L) width = height.also { height = width }
+        val frames = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+        val fps = if (frames > 0) frames * 1000.0 / duration else 30.0
+        return SourceInfo(uri, name, duration, width, height, fps)
+    } finally {
+        retriever.release()
+    }
+}
+
+class EditorViewModel(application: Application) : AndroidViewModel(application) {
+    private val mutable = MutableStateFlow(ProjectState())
+    val state = mutable.asStateFlow()
+
+    fun open(uri: Uri) {
+        if (mutable.value.sources.isEmpty() && !mutable.value.loading) add(uri)
+    }
+
+    /** Añade un video al final (unir). */
+    fun add(uri: Uri) {
+        mutable.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { probe(getApplication(), uri) } }
+            mutable.update { state ->
+                result.fold(
+                    onSuccess = { info ->
+                        val timeline = state.timeline.append(state.sources.size, info.durationMs)
+                        state.copy(
+                            sources = state.sources + info,
+                            timeline = timeline,
+                            undo = if (state.timeline.clips.isEmpty()) emptyList() else state.undo + state.timeline,
+                            redo = emptyList(),
+                            selected = timeline.clips.last().id,
+                            loading = false,
+                        )
+                    },
+                    onFailure = { state.copy(loading = false, error = "No pude abrir el video: ${it.message}") },
+                )
+            }
+        }
+    }
+
+    fun select(id: Int) = mutable.update { it.copy(selected = id) }
+
+    fun edit(change: (Timeline) -> Timeline) = mutable.update { state ->
+        val next = change(state.timeline)
+        if (next == state.timeline) state
+        else state.copy(
+            timeline = next, undo = state.undo + state.timeline, redo = emptyList(),
+            selected = if (next.clips.any { it.id == state.selected }) state.selected else next.clips.first().id,
+        )
+    }
+
+    /** Cambio en vivo mientras se arrastra: no entra en el historial hasta [commit]. */
+    fun preview(timeline: Timeline) = mutable.update { it.copy(timeline = timeline) }
+
+    fun commit(before: Timeline) = mutable.update {
+        if (it.timeline == before) it else it.copy(undo = it.undo + before, redo = emptyList())
+    }
+
+    fun undo() = mutable.update { s ->
+        if (s.undo.isEmpty()) s else s.copy(timeline = s.undo.last(), undo = s.undo.dropLast(1), redo = s.redo + s.timeline)
+    }
+
+    fun redo() = mutable.update { s ->
+        if (s.redo.isEmpty()) s else s.copy(timeline = s.redo.last(), redo = s.redo.dropLast(1), undo = s.undo + s.timeline)
+    }
+}
+
+/**
+ * La única traducción del proyecto a Media3: la usan la vista previa y la exportación, para que lo que
+ * se ve sea lo que sale.
+ */
+fun composition(sources: List<SourceInfo>, timeline: Timeline): Composition {
+    val items = timeline.clips.map { clip ->
+        val source = sources[clip.source]
+        val media = MediaItem.Builder()
+            .setUri(source.uri)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(clip.startMs)
+                    .setEndPositionMs(clip.endMs)
+                    .build(),
+            )
+            .build()
+        val edited = EditedMediaItem.Builder(media)
+            .setDurationUs(source.durationMs * 1000)
+            .setRemoveAudio(clip.muted)
+        if (clip.speed != 1f) {
+            val provider = object : SpeedProvider {
+                override fun getSpeed(timeUs: Long) = clip.speed
+                override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+            }
+            // Se conserva el tono de la voz, igual al ver y al exportar.
+            edited.setSpeed(SpeedParameters(provider, true))
+        }
+        edited.build()
+    }
+    val result = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
+        .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    // Al unir videos de distinto tamaño, todos se ajustan al del primero (con franjas si hace falta).
+    val used = timeline.clips.map { sources[it.source] }
+    val first = used.firstOrNull()
+    if (first != null && first.width > 0 && used.any { it.width != first.width || it.height != first.height }) {
+        val size = Presentation.createForWidthAndHeight(first.width / 2 * 2, first.height / 2 * 2, Presentation.LAYOUT_SCALE_TO_FIT)
+        result.setEffects(Effects(emptyList(), listOf(size)))
+    }
+    return result.build()
+}
