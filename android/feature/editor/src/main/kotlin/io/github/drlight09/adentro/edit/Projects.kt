@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.draw.clip
 import android.net.Uri
 import android.provider.OpenableColumns
