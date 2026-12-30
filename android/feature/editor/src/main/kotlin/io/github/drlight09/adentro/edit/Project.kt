@@ -50,7 +50,17 @@ data class ProjectState(
 
 const val AUDIO_BITRATE = 128_000L
 
+private fun isStill(uri: Uri) = uri.scheme == "file" && uri.path.orEmpty().endsWith(".png")
+
+internal val SourceInfo.still get() = isStill(uri)
+
 internal fun probe(context: Context, uri: Uri): SourceInfo {
+    if (isStill(uri)) {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(uri.path, bounds)
+        check(bounds.outWidth > 0) { "Falta una imagen congelada" }
+        return SourceInfo(uri, "congelado", 0, bounds.outWidth, bounds.outHeight, 30.0, 0)
+    }
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "video"
     val retriever = MediaMetadataRetriever()
@@ -147,6 +157,59 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Guarda el cuadro que está en [ms], a resolución completa, y lo inserta como bloque. */
+    fun freeze(ms: Long) {
+        val now = mutable.value
+        if (now.loading) return
+        val (index, at) = now.timeline.locate(ms) ?: return
+        val clip = now.timeline.clips[index]
+        if (clip.holdMs > 0) return
+        val source = now.sources[clip.source]
+        mutable.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(getApplication(), source.uri)
+                        val last = (source.durationMs - 1000 / source.fps).toLong().coerceAtLeast(0)
+                        val bitmap = checkNotNull(retriever.getFrameAtTime(at.coerceAtMost(last) * 1000, MediaMetadataRetriever.OPTION_CLOSEST))
+                        val folder = java.io.File(getApplication<Application>().filesDir, "congelados").apply { mkdirs() }
+                        val file = java.io.File(folder, "${java.util.UUID.randomUUID()}.png")
+                        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        probe(getApplication(), Uri.fromFile(file)).copy(bitrate = source.bitrate)
+                    } finally {
+                        retriever.release()
+                    }
+                }
+            }
+            mutable.update { state ->
+                val still = result.getOrNull()
+                if (still == null) state.copy(loading = false, error = "No pude congelar el fotograma.")
+                else {
+                    val next = state.timeline.freeze(ms, state.sources.size)
+                    state.copy(sources = state.sources + still, timeline = next, undo = state.undo + state.timeline,
+                        redo = emptyList(), selected = next.nextId - 1, loading = false)
+                }
+            }
+        }
+    }
+
+    /** Guarda ya, aunque no haya cambios, para que aparezca en Proyectos. */
+    fun keep(): Boolean {
+        val store = drafts ?: return false
+        saving?.cancel()
+        val ok = runCatching { store.write(mutable.value) }.isSuccess
+        if (!ok) mutable.update { it.copy(error = "No se pudo guardar el proyecto.") }
+        saving = autosave(store)
+        return ok
+    }
+
+    fun discard() {
+        saving?.cancel()
+        drafts?.discard()
+    }
+
     fun select(id: Int) = mutable.update { it.copy(selected = id) }
 
     fun edit(change: (Timeline) -> Timeline) = mutable.update { state ->
@@ -182,7 +245,9 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
     val size = canvas ?: timeline.outputSize(side) { sources[it.source].size }
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
-        val media = MediaItem.Builder()
+        val media = if (clip.holdMs > 0) MediaItem.Builder()
+            .setUri(source.uri).setMimeType(androidx.media3.common.MimeTypes.IMAGE_PNG).setImageDurationMs(clip.holdMs).build()
+        else MediaItem.Builder()
             .setUri(proxies[source.uri] ?: source.uri)
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
@@ -192,8 +257,9 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
             )
             .build()
         val edited = EditedMediaItem.Builder(media)
-            .setDurationUs(source.durationMs * 1000)
+            .setDurationUs((if (clip.holdMs > 0) clip.holdMs else source.durationMs) * 1000)
             .setRemoveAudio(clip.muted)
+        if (clip.holdMs > 0) edited.setFrameRate(30)
         if (clip.speed != 1f) {
             val provider = object : SpeedProvider {
                 override fun getSpeed(timeUs: Long) = clip.speed

@@ -19,9 +19,11 @@ data class Clip(
     val crop: Area? = null,
     /** 0 a 200; 100 es el original. */
     val volume: Int = 100,
+    /** Mayor que 0: imagen fija que dura esto (el origen es la imagen). */
+    val holdMs: Long = 0,
 ) {
     /** Lo que dura en el resultado. */
-    val outputMs get() = ((endMs - startMs) / speed).roundToLong()
+    val outputMs get() = if (holdMs > 0) holdMs else ((endMs - startMs) / speed).roundToLong()
 }
 
 const val MIN_CLIP_MS = 100L
@@ -87,6 +89,18 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
     fun toggleMute(id: Int) = change(id) { it.copy(muted = !it.muted) }
 
     fun volume(id: Int, value: Int) = change(id) { it.copy(volume = value.coerceIn(0, 200), muted = value <= 0) }
+
+    fun hold(id: Int, ms: Long) = change(id) { if (it.holdMs > 0) it.copy(holdMs = ms.coerceIn(100, 60_000)) else it }
+
+    /** Inserta en [ms] la imagen fija del origen [still], partiendo el bloque si hace falta. Queda con id nextId del resultado menos 1. */
+    fun freeze(ms: Long, still: Int, duration: Long = 3000): Timeline {
+        val (index, at) = locate(ms) ?: return this
+        val clip = clips[index]
+        val base = split(ms)
+        val place = if (base != this || at - clip.startMs > clip.endMs - at) index + 1 else index
+        val frozen = Clip(base.nextId, still, 0, 0, rotation = clip.rotation, mirror = clip.mirror, crop = clip.crop, holdMs = duration)
+        return base.copy(clips = base.clips.take(place) + frozen + base.clips.drop(place), nextId = base.nextId + 1)
+    }
 
     fun rotate(id: Int) = change(id) { it.copy(rotation = (it.rotation + 90) % 360, crop = null) }
 

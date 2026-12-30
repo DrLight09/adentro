@@ -55,7 +55,7 @@ fun Clip.visible(source: Size): Pair<Float, Float> {
     return w * (crop?.w ?: 1f) to h * (crop?.h ?: 1f)
 }
 
-/** Tamaño del resultado. [side] limita el lado corto (0 = sin límite). */
+/** Tamaño del resultado. [side] fija el lado corto, subiendo o bajando (0 = el del original). */
 fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
     val sizes = clips.map { it.visible(sourceOf(it)) }
     val (w, h) = sizes.firstOrNull() ?: return Size(0, 0)
@@ -64,7 +64,7 @@ fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
     var width = if (aspect < 1) long * aspect else long
     var height = if (aspect < 1) long else long / aspect
     val short = min(width, height)
-    if (side in 1 until short.toInt()) {
+    if (side > 0) {
         width *= side / short
         height *= side / short
     }

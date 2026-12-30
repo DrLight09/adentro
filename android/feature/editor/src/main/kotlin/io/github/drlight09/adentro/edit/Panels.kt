@@ -1,5 +1,8 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,6 +44,7 @@ internal fun FormatPanel(format: Format, onChange: (Format) -> Unit) {
 @Composable
 internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, onExport: (List<ExportJob>) -> Unit) {
     var side by remember { mutableIntStateOf(0) }
+    var custom by remember { mutableStateOf<String?>(null) }
     var level by remember { mutableFloatStateOf(1f) }
     var apart by remember { mutableStateOf(false) }
     val separate = apart && timeline.clips.size > 1
@@ -52,12 +56,25 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, onExport
     val bytes = parts.sumOf { (bitrate(it) + AUDIO_BITRATE) * it.durationMs / 8000 }
     val size = timeline.outputSize(side) { sources[it.source].size }
     if (timeline.clips.size > 1) Choices(listOf("Un solo video" to false, "Cada bloque aparte" to true), apart) { apart = it }
-    Choices(listOf("Original" to 0, "1080p" to 1080, "720p" to 720, "480p" to 480), side) { side = it }
+    Choices(listOf("Original" to 0, "4K" to 2160, "1440p" to 1440, "1080p" to 1080, "720p" to 720, "480p" to 480, "A medida" to -1), if (custom != null) -1 else side) {
+        if (it < 0) custom = "" else { custom = null; side = it }
+    }
+    custom?.let { text ->
+        androidx.compose.material3.OutlinedTextField(
+            text, { typed ->
+                custom = typed.filter(Char::isDigit).take(4)
+                side = custom?.toIntOrNull()?.takeIf { it in 144..2160 } ?: 0
+            },
+            Modifier.padding(horizontal = 12.dp), singleLine = true,
+            label = { Text("Lado corto en píxeles (144 a 2160)") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        )
+    }
     Choices(listOf("Como el original" to 1f, "Equilibrada" to 0.6f, "Liviana" to 0.35f), level) { level = it }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val what = if (separate) "${parts.size} videos" else "${size.width} × ${size.height}"
         Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.weight(1f))
-        Button(onClick = {
+        Button(enabled = custom == null || side > 0, onClick = {
             onExport(parts.mapIndexed { i, part ->
                 ExportJob(composition(sources, part, side), bitrate(part), if (separate) "-bloque-${i + 1}" else "")
             })

@@ -97,6 +97,7 @@ internal fun CropControls(
     draft: CropDraft, shape: Float, pixels: Pair<Float, Float>, playing: Boolean, position: Long, length: Long,
     detect: suspend () -> Borders?, onChange: (CropDraft) -> Unit, onPlay: () -> Unit, onSeek: (Long) -> Unit,
     onApply: (Area?) -> Unit, onCancel: () -> Unit,
+    onRotate: () -> Unit, onFlip: () -> Unit,
 ) {
     BackHandler(onBack = onCancel)
     val scope = rememberCoroutineScope()
@@ -118,6 +119,8 @@ internal fun CropControls(
         Text("${(area.w * pixels.first).roundToInt()} × ${(area.h * pixels.second).roundToInt()}", color = Color.White)
         if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         Row {
+            TextButton(onClick = onRotate) { Text("Girar 90°") }
+            TextButton(onClick = onFlip) { Text("Voltear") }
             TextButton(enabled = !searching, onClick = {
                 searching = true
                 withText = null

@@ -108,11 +108,14 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val export by Exporter.state.collectAsStateWithLifecycle()
     LaunchedEffect(uri) { model.open(uri) }
-    BackHandler(onBack = onClose)
+    var leaving by remember { mutableStateOf(false) }
+    var discarded by remember { mutableStateOf(false) }
+    fun close() { if (state.loading || state.timeline.clips.isEmpty()) onClose() else leaving = true }
+    BackHandler { close() }
 
     val saved = remember { context.getSharedPreferences("posiciones", 0) }
     var position by rememberSaveable(uri.toString()) { mutableLongStateOf(saved.getLong(uri.toString(), 0L)) }
-    DisposableEffect(uri) { onDispose { saved.edit().putLong(uri.toString(), position).apply() } }
+    DisposableEffect(uri) { onDispose { if (!discarded) saved.edit().putLong(uri.toString(), position).apply() } }
     var playing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -152,7 +155,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         }
     }
     LifecycleStartEffect(player) {
-        onStopOrDispose { player.pause(); saved.edit().putLong(uri.toString(), position).apply() }
+        onStopOrDispose { player.pause(); if (!discarded) saved.edit().putLong(uri.toString(), position).apply() }
     }
 
     val preview = remember(player) {
@@ -166,6 +169,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     var trim by remember { mutableStateOf<Trim?>(null) }
     var preCut by remember { mutableStateOf<PreCutDraft?>(null) }
     var held by remember { mutableStateOf<Long?>(null) }
+    var beforeCrop by remember { mutableStateOf<Clip?>(null) }
     var ordering by remember { mutableStateOf(false) }
     var crop by remember { mutableStateOf<CropDraft?>(null) }
     var cropMs by remember { mutableLongStateOf(0L) }
@@ -203,7 +207,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val failed = remember { mutableStateListOf<Uri>() }
     val ready = remember { mutableStateMapOf<Uri, Uri>() }
     var proxies by remember { mutableStateOf(emptyMap<Uri, Uri>()) }
-    LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = proxy(context, s)
+    LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = if (s.still) s.uri else proxy(context, s)
         if (copy != null) ready[s.uri] = copy else failed.add(s.uri) } }
     LaunchedEffect(ready.size, dragging, playing) { if (!dragging && !playing) proxies = ready.toMap() }
     var rate by remember { mutableIntStateOf(0) }
@@ -212,6 +216,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val fast = under?.let { (i, ms) ->
         val c = timeline.clips[i]
         val s = state.sources[c.source]
+        if (c.holdMs > 0) return@let null
         val same = canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
         if (same && c.crop == null && c.rotation == 0 && !c.mirror) (ready[s.uri] ?: s.uri) to ms else null
     }
@@ -297,7 +302,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         model.select(timeline.nextId) // siempre el de la derecha
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF262626))) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFF6B4A), onPrimary = Color(0xFF210A04), background = Color(0xFF110F14), surface = Color(0xFF110F14), surfaceContainer = Color(0xFF1C1922))) {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
             val video: @Composable (Modifier) -> Unit = { area ->
@@ -368,7 +373,10 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                             player.pause()
                             position = timeline.startOf(timeline.clips.indexOfFirst { it.id == framing.id }) + cropMs
                             crop = null
+                            beforeCrop?.let { old -> model.edit { t -> t.copy(clips = t.clips.map { if (it.id == old.id) old else it }) } }
                         },
+                        onRotate = { model.edit { it.rotate(framing.id) }; crop = CropDraft(framing.id, Area()) },
+                        onFlip = { model.edit { it.flip(framing.id) }; crop = CropDraft(framing.id, Area()) },
                     )
                     return@dock
                 }
@@ -406,7 +414,24 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     if (panel != null && clip != null) {
                         Column(Modifier.fillMaxWidth().heightIn(max = panelMax).verticalScroll(rememberScrollState())) {
                             TextButton(onClick = { panel = null }, Modifier.align(Alignment.End)) { Text("Listo") }
-                            if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed ->
+                            if (panel == "speed" && clip.holdMs > 0) {
+                                var text by remember(clip.id, clip.holdMs) { mutableStateOf((clip.holdMs / 1000.0).toString()) }
+                                fun set(ms: Long) { model.edit { it.hold(clip.id, ms) } }
+                                fun typed() { text.replace(',', '.').toDoubleOrNull()?.let { set((it * 1000).roundToLong()) } }
+                                Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { set(clip.holdMs - 500) }) { Text("−0,5") }
+                                    androidx.compose.material3.OutlinedTextField(
+                                        text, { text = it }, Modifier.width(120.dp), singleLine = true, suffix = { Text("s") },
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                                            imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { typed() }),
+                                    )
+                                    TextButton(onClick = { set(clip.holdMs + 500) }) { Text("+0,5") }
+                                }
+                                TextButton(onClick = { typed() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Aplicar") }
+                                Choices(listOf(1, 2, 3, 5, 10).map { "$it s" to it * 1000L }, clip.holdMs) { set(it) }
+                            } else if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed ->
                                 val at = timeline.locate(position)
                                 val next = timeline.speed(clip.id, speed)
                                 model.edit { next }
@@ -429,27 +454,31 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         val id = clip?.id ?: 0
                         Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { cut() }
-                        Tool("M4 6V18M20 6V18M8 12H16M12 8V16", "Corte previo", clip != null) {
+                        Tool("M12 3V21M4 7L20 17M20 7L4 17", "Congelar", clip != null && clip.holdMs == 0L && !state.loading) {
                             player.pause()
                             panel = null
-                            held = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == clip?.id }?.second
-                            clip?.let { preCut = PreCutDraft.start(it, PreCutMode.TRIM) }
+                            model.freeze(position)
                         }
-                        Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
-                        Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", "Velocidad") { toggle("speed") }
+                        Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", if ((clip?.holdMs ?: 0) > 0) "Duración" else "Velocidad") { toggle("speed") }
                         Tool("M6 2V18H22M2 6H18V22", "Encuadre", clip != null) {
                             player.pause()
                             panel = null
+                            beforeCrop = clip
                             clip?.let { c ->
                                 val here = timeline.locate(position)?.first?.takeIf { timeline.clips[it].id == c.id }
                                 cropMs = if (here == null) 0L else position - timeline.startOf(here)
                                 crop = CropDraft(c.id, c.crop ?: Area())
                             }
                         }
+                        Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", "Volumen", clip != null && clip.holdMs == 0L) { toggle("volume") }
+                        Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
                         Tool("M3 6H21V18H3Z", "Lona") { toggle("format") }
-                        Tool("M19 12A7 7 0 1 1 12 5H17M14 2L17 5L14 8", "Girar") { model.edit { it.rotate(id) } }
-                        Tool("M12 3V21M9 7L3 17H9ZM15 7L21 17H15Z", "Voltear") { model.edit { it.flip(id) } }
-                        Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", "Volumen", clip != null) { toggle("volume") }
+                        Tool("M4 6V18M20 6V18M8 12H16M12 8V16", "Corte previo", clip != null && clip.holdMs == 0L) {
+                            player.pause()
+                            panel = null
+                            held = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == clip?.id }?.second
+                            clip?.let { preCut = PreCutDraft.start(it, PreCutMode.TRIM) }
+                        }
                     }
                     }
                     Box(contentAlignment = Alignment.TopStart) {
@@ -516,12 +545,12 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         }
             val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("✕  Cerrar", color = Color.White) }
-                    Glyph("M12 4V16M7 11L12 16L17 11M5 20H19", "Exportar", clip != null) {
+                    TextButton(onClick = { player.pause(); close() }) { Text("✕  Cerrar", color = Color.White) }
+                    androidx.compose.material3.Button(enabled = clip != null, onClick = {
                         player.pause()
                         panel = null
                         exporting = true
-                    }
+                    }) { Text("Exportar") }
                 }
             }
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -540,6 +569,21 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     dock(height * 0.3f)
                 }
             }
+            if (leaving) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { leaving = false },
+                title = { Text("¿Guardar el proyecto?") },
+                text = { Text("Borrar elimina el montaje, no tu video original. Toca fuera para seguir editando.") },
+                confirmButton = { TextButton(onClick = { if (model.keep()) { leaving = false; onClose() } else leaving = false }) { Text("Guardar en proyectos") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        discarded = true
+                        saved.edit().remove(uri.toString()).apply()
+                        model.discard()
+                        leaving = false
+                        onClose()
+                    }) { Text("Borrar") }
+                },
+            )
             if (exporting) Surface(Modifier.fillMaxSize()) {
                 BackHandler { exporting = false }
                 Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {

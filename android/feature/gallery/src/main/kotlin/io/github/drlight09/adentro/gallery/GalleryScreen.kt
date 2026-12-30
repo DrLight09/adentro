@@ -57,6 +57,7 @@ fun GalleryScreen(
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { library.refresh() }
     var albums by rememberSaveable { mutableStateOf(false) }
     var album by rememberSaveable { mutableStateOf<Long?>(null) }
+    var hidden by remember { mutableStateOf(hiddenAlbums(context)) }
     val photosGrid = rememberLazyGridState()
     var selection by remember { mutableStateOf(emptySet<Long>()) }
     val chosen = state.items.filter { it.id in selection }
@@ -117,24 +118,8 @@ fun GalleryScreen(
                 TextButton(onClick = { album = null }) { Text("← ${items.firstOrNull()?.albumName ?: "Álbumes"}") }
                 MediaGrid(items, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle)
             }
-            albums -> AlbumList(state.items) { album = it }
-            else -> MediaGrid(state.items, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle)
-        }
-    }
-}
-
-@Composable
-private fun AlbumList(items: List<Media>, onSelect: (Long) -> Unit) {
-    val albums = remember(items) { items.groupBy { it.albumId }.values.sortedByDescending { it.first().dateMillis } }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(albums, key = { it.first().albumId }) { list ->
-            val cover = list.first()
-            ListItem(
-                leadingContent = { Thumbnail(cover, Modifier.thumbnailSize()) },
-                headlineContent = { Text(cover.albumName) },
-                supportingContent = { Text("${list.size} elementos") },
-                modifier = Modifier.clickableRow { onSelect(cover.albumId) },
-            )
+            albums -> AlbumsView(state.items, hidden, { hidden = it }) { album = it }
+            else -> MediaGrid(remember(state.items, hidden) { state.items.filter { it.albumId !in hidden } }, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle)
         }
     }
 }

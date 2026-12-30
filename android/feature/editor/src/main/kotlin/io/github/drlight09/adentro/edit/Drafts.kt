@@ -25,6 +25,7 @@ private fun nameFile(draft: File) = File(draft.parentFile, draft.nameWithoutExte
 /** Un borrador por video de partida, en el almacenamiento privado de la app. No copia los videos. */
 internal class Drafts(context: Context, uri: Uri) {
     private val file: AtomicFile
+    private val key = uri.toString()
 
     init {
         val name = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
@@ -53,6 +54,12 @@ internal class Drafts(context: Context, uri: Uri) {
             nameFile(entry.file).delete()
             removed += entry.uri.toString()
         }
+    }
+
+    fun discard() {
+        file.delete()
+        nameFile(file.baseFile).delete()
+        removed += key
     }
 
     fun read(): Draft? {
@@ -98,7 +105,7 @@ internal class Drafts(context: Context, uri: Uri) {
             JSONObject()
                 .put("id", clip.id).put("source", clip.source)
                 .put("start", clip.startMs).put("end", clip.endMs)
-                .put("volume", clip.volume).put("speed", clip.speed.toDouble()).put("muted", clip.muted)
+                .put("hold", clip.holdMs).put("volume", clip.volume).put("speed", clip.speed.toDouble()).put("muted", clip.muted)
                 .put("rotation", clip.rotation).put("mirror", clip.mirror)
                 .apply { clip.crop?.let { put("crop", JSONArray(listOf(it.x, it.y, it.w, it.h).map(Float::toDouble))) } }
         }))
@@ -112,6 +119,7 @@ internal class Drafts(context: Context, uri: Uri) {
                     Area(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
                 },
                 c.optInt("volume", 100),
+                c.optLong("hold", 0),
             )
         },
         json.getInt("nextId"),

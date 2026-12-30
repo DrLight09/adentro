@@ -90,6 +90,11 @@ internal class Frames {
     /** Lee el video entero una sola vez, primero salteado para cubrirlo pronto. */
     suspend fun prepare(context: android.content.Context, uri: Uri, durationMs: Long) {
         val map = strips.getOrPut(uri) { TreeMap() }
+        if (uri.path.orEmpty().endsWith(".png")) {
+            withContext(thread) { android.graphics.BitmapFactory.decodeFile(uri.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) }
+                ?.let { map[0L] = it.asImageBitmap(); version++ }
+            return
+        }
         val step = maxOf(500L, durationMs / 180)
         val folder = java.io.File(context.cacheDir, "miniaturas/${uri.toString().hashCode()}-$durationMs").apply { mkdirs() }
         for (stride in intArrayOf(16, 4, 1, 1, 1)) for (i in 0..(durationMs / step).toInt() step stride) {
@@ -205,7 +210,7 @@ internal fun Filmstrip(
                 val index = project.clips.indexOfFirst { it.id == chosen }
                 val clip = project.clips.getOrNull(index)
                 var atStart: Boolean? = null
-                if (clip != null) {
+                if (clip != null && clip.holdMs == 0L) {
                     val left = size.width / 2f + (project.startOf(index) - now) * perMsAtDown
                     val right = left + clip.outputMs * perMsAtDown
                     val reach = 32.dp.toPx()
@@ -356,7 +361,7 @@ internal fun Filmstrip(
                     val origin = left - clip.startMs / clip.speed * perMs
                     var x = origin + floor((from - origin) / slot) * slot
                     while (x < to) {
-                        val at = ((x - origin + slot / 2) / perMs * clip.speed).toLong()
+                        val at = if (clip.holdMs > 0) 0L else ((x - origin + slot / 2) / perMs * clip.speed).toLong()
                         frames.nearest(sources[clip.source].uri, at)?.let {
                             val side = minOf(it.width, it.height)
                             drawImage(
@@ -387,7 +392,7 @@ internal fun Filmstrip(
                 )
             }
             // Pestañas por fuera del bloque, encima de los vecinos.
-            listOf(left - tab to "❮", left + length to "❯").forEach { (x, mark) ->
+            (if (clip.holdMs > 0) emptyList() else listOf(left - tab to "❮", left + length to "❯")).forEach { (x, mark) ->
                 Box(at(x).width(22.dp).height(64.dp).background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) {
                     Text(mark, color = Color.Black)
                 }
