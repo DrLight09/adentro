@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,10 +28,10 @@ import io.github.drlight09.adentro.ui.ThemeMode
 
 private val tools = listOf(
     "Liberar espacio" to "Buscar y revisar duplicados",
-    "Editar video" to "Cortar, unir y cambiar velocidad (en prueba). Combinar: después",
-    "Comprimir o convertir video" to "Reducir el peso o pasar a MP4 (en prueba)",
-    "Editar imagen" to "Recortar, mejorar y convertir (etapa 6)",
-    "Privacidad" to "Ver y quitar metadatos (etapa 6)",
+    "Editar video" to "Cortar, unir y cambiar velocidad ",
+    "Comprimir o convertir video" to "Reducir el peso o pasar a MP4",
+    "Editar imagen" to "Recortar, mejorar y convertir (próximamente)",
+    "Privacidad" to "Ver y quitar metadatos (próximamente)",
     "Documentos" to "PDF, SVG y Markdown: en la versión web",
 )
 
@@ -38,17 +40,25 @@ fun ToolsScreen(onDuplicates: () -> Unit, onEditVideo: () -> Unit, onCompress: (
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
         item { Text("Herramientas", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium) }
         items(tools) { (title, detail) ->
-            ListItem(
-                headlineContent = { Text(title) },
-                supportingContent = { Text(detail) },
-                modifier = when (title) {
-                    "Liberar espacio" -> Modifier.clickable(onClick = onDuplicates)
-                    "Editar video" -> Modifier.clickable(onClick = onEditVideo)
-                    "Comprimir o convertir video" -> Modifier.clickable(onClick = onCompress)
-                    else -> Modifier
-                },
-            )
-            HorizontalDivider()
+            val action = when (title) {
+                "Liberar espacio" -> onDuplicates
+                "Editar video" -> onEditVideo
+                "Comprimir o convertir video" -> onCompress
+                else -> null
+            }
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                    .clip(RoundedCornerShape(18.dp)).clickable(enabled = action != null) { action?.invoke() },
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (action != null) Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     }
 }
@@ -62,13 +72,11 @@ fun SettingsScreen(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit, onBack: (
             TextButton(onClick = onBack) { Text("Volver") }
             Text("Ajustes", style = MaterialTheme.typography.headlineMedium)
             Text("Tema", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
-            listOf(ThemeMode.SYSTEM to "Igual que el teléfono", ThemeMode.LIGHT to "Claro", ThemeMode.DARK to "Oscuro")
-                .forEach { (value, label) ->
-                    Row(Modifier.fillMaxWidth().clickable { onModeChange(value) }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = mode == value, onClick = { onModeChange(value) })
-                        Text(label)
-                    }
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                listOf(ThemeMode.SYSTEM to "Teléfono", ThemeMode.LIGHT to "Claro", ThemeMode.DARK to "Oscuro").forEach { (value, label) ->
+                    androidx.compose.material3.FilterChip(mode == value, { onModeChange(value) }, { Text(label) })
                 }
+            }
             Text("Versión $version", Modifier.padding(top = 24.dp))
         }
     }

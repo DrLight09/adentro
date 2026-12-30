@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.ui.draw.clip
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
@@ -65,24 +66,29 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri) -> Unit) {
                 }
             }
             val title = draft.name ?: info?.first.orEmpty()
-            ListItem(
-                leadingContent = {
-                    Box(Modifier.size(64.dp)) {
+            var menu by remember { mutableStateOf(false) }
+            androidx.compose.material3.Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable { onOpen(draft.uri) },
+                color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))) {
                         info?.second?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
-                },
-                headlineContent = { Text(title) },
-                supportingContent = {
-                    Column {
-                        Text(DateUtils.getRelativeTimeSpanString(draft.modified).toString())
-                        Row {
-                            TextButton(onClick = { renaming = draft }) { Text("Renombrar") }
-                            TextButton(onClick = { deleting = draft }) { Text("Borrar") }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(title, maxLines = 2)
+                        Text(DateUtils.getRelativeTimeSpanString(draft.modified).toString(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                    }
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("⋮") }
+                        androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                            androidx.compose.material3.DropdownMenuItem({ Text("Renombrar") }, { menu = false; renaming = draft })
+                            androidx.compose.material3.DropdownMenuItem({ Text("Borrar") }, { menu = false; deleting = draft })
                         }
                     }
-                },
-                modifier = Modifier.clickable { onOpen(draft.uri) },
-            )
+                }
+            }
         }
     }
 

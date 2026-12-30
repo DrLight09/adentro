@@ -1,5 +1,8 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
@@ -164,8 +167,26 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
             }
             items(albums, key = { it.first().albumId }) { list ->
                 val id = list.first().albumId
-                CheckRow("${list.first().albumName} (${list.size})", id in selected) {
-                    selected = if (it) selected + id else selected - id
+                val cover by produceState<android.graphics.Bitmap?>(null, list.first().uri) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.loadThumbnail(list.first().uri, android.util.Size(160, 160), null) }.getOrNull()
+                    }
+                }
+                Surface(
+                    Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp))
+                        .clickable { selected = if (id in selected) selected - id else selected + id },
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))) {
+                            cover?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(list.first().albumName, style = MaterialTheme.typography.titleMedium)
+                            Text("${list.size} archivos", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Checkbox(checked = id in selected, onCheckedChange = { selected = if (it) selected + id else selected - id })
+                    }
                 }
             }
         }
@@ -256,8 +277,7 @@ private fun Results(state: ScanState, onBack: () -> Unit, onNew: () -> Unit, onC
                     }
                 }
                 items(state.groups, key = { "g" + it.first.uri }) { (keeper, members) ->
-                    Column {
-                        HorizontalDivider()
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
                         val allIdentical = members.all { it.second == Category.IDENTICAL }
                         Text(if (allIdentical) "Idénticos" else "Misma toma", style = MaterialTheme.typography.titleMedium)
                         FileRow(keeper, "Conservar (propuesta)", state.marked) { onCompareIn(state, keeper, members.first().first, onCompare) }
@@ -271,8 +291,7 @@ private fun Results(state: ScanState, onBack: () -> Unit, onNew: () -> Unit, onC
                 }
                 items(loose, key = { "p" + it.a.uri + it.b.uri }) { relation ->
                     val open = { onCompare(relation.a, relation.b) }
-                    Column {
-                        HorizontalDivider()
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
                         Text(label(relation.verdict.category), style = MaterialTheme.typography.titleMedium)
                         Text(relation.verdict.reasons.first(), style = MaterialTheme.typography.bodySmall)
                         FileRow(relation.a, "A", state.marked, open)

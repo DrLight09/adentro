@@ -6,6 +6,7 @@ Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas*
 Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
+- **30 dic, rediseño parte 3 (sin compilar ni probar):** Herramientas, Proyectos y grupos de Duplicados en tarjetas, carpetas con miniatura, tema en Ajustes como botones. Las partes 1 y 2 compilaron. Falta: Exportar como pantalla aparte, visor, comparar, Comprimir, iconos de la barra y de las tarjetas.
 - **30 dic, rediseño parte 2 (sin compilar ni probar):** Álbumes (`gallery/Albums.kt`) con portadas, buscador, filtros, orden, fijar, cambiar portada y ocultar (preferencias `albumes`).
 - **30 dic, rediseño aprobado, parte 1 (sin compilar ni probar):** editor en una fila, Girar y Voltear dentro de Encuadre, resolución a medida, cuadro Guardar/Borrar al salir. Pendiente según la maqueta: Galería, Álbumes (portadas, ocultar, filtros), Herramientas, Duplicados, Proyectos, Ajustes, Exportar como pantalla nueva.
 - **30 dic, Congelar (sin compilar ni probar):** bloque con `holdMs`; su origen es un PNG en `files/congelados`. Sigue: rediseño (mostrar antes) y revisión de pantallas y consumo. Arrastre: mejoró (21 c/s), falta acercarlo a InShot.
