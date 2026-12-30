@@ -200,6 +200,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         cropClip != null -> cropMs
         else -> position
     }
+    val failed = remember { mutableStateListOf<Uri>() }
     val ready = remember { mutableStateMapOf<Uri, Uri>() }
     var proxies by remember { mutableStateOf(emptyMap<Uri, Uri>()) }
     LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = proxy(context, s)
@@ -214,7 +215,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         val same = canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
         if (same && c.crop == null && c.rotation == 0 && !c.mirror) (ready[s.uri] ?: s.uri) to ms else null
     }
-    val failed = remember { mutableStateListOf<Uri>() }
     val latestTarget by rememberUpdatedState(target)
     LaunchedEffect(player, shown, canvas, proxies) {
         if (state.loading || shown.clips.isEmpty()) return@LaunchedEffect
