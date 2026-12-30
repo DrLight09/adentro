@@ -1,6 +1,0 @@
-<resources>
-  <!-- Fondo de la ventana antes de que Compose dibuje, para que no haya destello -->
-  <style name="VoyPagando" parent="@android:style/Theme.DeviceDefault.NoActionBar">
-    <item name="android:windowBackground">@color/fondo</item>
-  </style>
-</resources>
