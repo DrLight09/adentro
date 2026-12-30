@@ -24,6 +24,10 @@ Añadido además «Compartir» → editor para videos. `INFORME-PRIVACIDAD.md` d
 Añadido (sin compilar ni probar): pantalla Proyectos (`Projects.kt`) y «Comprimir o convertir» (`CompressScreen.kt`).
 Orden propuesto en video: probar en teléfono → ordenar arrastrando → «Abrir con» → comparar avanzado y unir lo mejor.
 
+## Compilación en GitHub (ejecución #15)
+Falló por `panel` sin declarar en `EditorScreen.kt` (borrado al extraer `ExportControls.kt`). Corregido; falta confirmar con otra ejecución. `:app` aún no se ha compilado con estos cambios. `setup-gradle` pasa de v4 a v6 con `cache-provider: basic` (licencia MIT).
+Antes de entregar, revisar que un recorte de código no se lleve declaraciones: la comprobación local de sintaxis no detecta referencias sin resolver.
+
 ## Pendiente
 - Liberar el reproductor en segundo plano y durante la exportación (hoy solo se pausa y compite por los decodificadores).
 - `setComposition` recrea los reproductores internos en cada edición: medir antes de cambiar.

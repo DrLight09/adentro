@@ -186,6 +186,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
+    var panel by remember { mutableStateOf<String?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
     var cropping by remember { mutableStateOf<Int?>(null) }
     var exporting by remember { mutableStateOf(false) }
