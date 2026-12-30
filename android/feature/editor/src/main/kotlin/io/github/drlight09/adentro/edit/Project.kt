@@ -178,8 +178,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
  * La única traducción del proyecto a Media3: la usan la vista previa y la exportación, para que lo que
  * se ve sea lo que sale.
  */
-fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0): Composition {
-    val size = timeline.outputSize(side) { sources[it.source].size }
+fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, canvas: io.github.drlight09.adentro.editor.Size? = null): Composition {
+    val size = canvas ?: timeline.outputSize(side) { sources[it.source].size }
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
         val media = MediaItem.Builder()

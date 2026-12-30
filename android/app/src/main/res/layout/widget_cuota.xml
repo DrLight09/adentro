@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raiz" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="14dp"
+    android:background="@drawable/widget_azul">
+  <TextView android:id="@+id/rotulo" android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textColor="#FFC542"
+      android:fontFamily="@font/figtree_700"/>
+  <TextView android:id="@+id/cifra" android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:maxLines="1" android:ellipsize="end" android:textSize="28sp" android:textColor="#FFFFFF"
+      android:fontFamily="@font/bricolage_700"/>
+  <TextView android:id="@+id/detalle" android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textColor="#E0FFFFFF"
+      android:fontFamily="@font/figtree_600"/>
+  <ImageView android:id="@+id/camino" android:layout_width="match_parent" android:layout_height="14dp"
+      android:layout_marginTop="6dp" android:scaleType="fitXY" android:contentDescription="Avance de las cuotas"/>
+  <TextView android:id="@+id/pie" android:layout_width="match_parent" android:layout_height="wrap_content"
+      android:maxLines="1" android:ellipsize="end" android:textSize="11sp" android:textColor="#B3FFFFFF"
+      android:fontFamily="@font/figtree_400" android:layout_marginTop="4dp"/>
+</LinearLayout>

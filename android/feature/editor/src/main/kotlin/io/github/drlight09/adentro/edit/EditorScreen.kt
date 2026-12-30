@@ -1,14 +1,19 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.drlight09.adentro.editor.Area
+import io.github.drlight09.adentro.editor.Clip
+import io.github.drlight09.adentro.editor.jump
+import io.github.drlight09.adentro.editor.whole
+import io.github.drlight09.adentro.editor.uncropped
+import kotlin.math.roundToLong
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.drlight09.adentro.editor.Timeline
@@ -141,25 +146,59 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     var trim by remember { mutableStateOf<Trim?>(null) }
     var preCut by remember { mutableStateOf<PreCutDraft?>(null) }
     var ordering by remember { mutableStateOf(false) }
+    var crop by remember { mutableStateOf<CropDraft?>(null) }
+    var cropMs by remember { mutableLongStateOf(0L) }
     val frames = remember { Frames() }
     DisposableEffect(frames) { onDispose { frames.close() } }
 
     val timeline = state.timeline
     val duration = timeline.durationMs
-    // Mientras se arrastra un borde no se rehace la vista previa en cada paso.
-    LaunchedEffect(timeline, trim == null) {
-        if (trim != null || timeline.clips.isEmpty()) return@LaunchedEffect
-        position = position.coerceIn(0, maxOf(0, duration - 1))
+    // Qué muestra el reproductor. Para mover bordes, corte previo y encuadre enseña solo ese bloque:
+    // es el mismo video fluido, sin fotos superpuestas.
+    fun sizeOf(value: Timeline) = value.outputSize { state.sources[it.source].size }
+    fun frameMs(value: Clip) = (1000.0 / state.sources[value.source].fps).roundToLong()
+    val trimmed = trim?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
+    val preCutClip = preCut?.let { d -> timeline.clips.firstOrNull { it.id == d.id } }
+    val cropClip = crop?.let { d -> timeline.clips.firstOrNull { it.id == d.id } }
+    val edgeClip = trimmed ?: preCutClip
+    val shown = when {
+        trimmed != null -> trim!!.base.whole(trimmed.id, state.sources[trimmed.source].durationMs)
+        preCutClip != null -> timeline.whole(preCutClip.id, state.sources[preCutClip.source].durationMs)
+        cropClip != null -> timeline.uncropped(cropClip.id)
+        else -> timeline
+    }
+    val canvas = if (shown.clips.isEmpty()) null else when {
+        trimmed != null -> sizeOf(trim!!.base)
+        preCutClip != null -> sizeOf(timeline)
+        else -> sizeOf(shown)
+    }
+    val target = when {
+        trimmed != null -> if (trim!!.atStart) trimmed.startMs else maxOf(trimmed.startMs, trimmed.endMs - frameMs(trimmed))
+        preCutClip != null -> preCut!!.shown(1000.0 / state.sources[preCutClip.source].fps)
+            .coerceIn(0, maxOf(0, state.sources[preCutClip.source].durationMs - frameMs(preCutClip)))
+        cropClip != null -> cropMs
+        else -> position
+    }
+    val latestTarget by rememberUpdatedState(target)
+    LaunchedEffect(shown, canvas) {
+        if (shown.clips.isEmpty()) return@LaunchedEffect
+        if (shown === timeline) position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
             failure = null
-            preview.load(composition(state.sources, timeline), position)
+            preview.load(composition(state.sources, shown, canvas = canvas), latestTarget)
         } catch (e: Exception) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
     }
+    DisposableEffect(player, edgeClip != null) {
+        if (edgeClip != null) player.setScrubbingModeEnabled(true)
+        onDispose { if (edgeClip != null) player.setScrubbingModeEnabled(false) }
+    }
     LaunchedEffect(playing) {
         while (playing) {
-            if (!dragging) position = player.currentPosition
+            if (!dragging) {
+                if (crop != null) cropMs = player.currentPosition else position = player.currentPosition
+            }
             delay(40)
         }
     }
@@ -172,6 +211,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
             withTimeoutOrNull(500) { do delay(8) while (player.playbackState == Player.STATE_BUFFERING) }
         }
     }
+    LaunchedEffect(target, edgeClip != null) { if (edgeClip != null) seeks.trySend(target) }
     LaunchedEffect(state.sources) { state.sources.forEach { frames.prepare(context, it.uri, it.durationMs) } }
 
     fun seek(ms: Long) {
@@ -188,7 +228,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
     var panel by remember { mutableStateOf<String?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
-    var cropping by remember { mutableStateOf<Int?>(null) }
     var exporting by remember { mutableStateOf(false) }
     fun toggle(name: String) { panel = if (panel == name) null else name }
     // Sin selección, las herramientas actúan sobre el bloque que está bajo el cursor.
@@ -201,26 +240,37 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         }
     }
 
+    /** Tocar otro bloque lleva a su borde más cercano y lo elige; tocar el del cursor lo elige o suelta. */
+    fun tap(id: Int) {
+        val tapped = timeline.clips.firstOrNull { it.id == id }
+        val jump = tapped?.let { timeline.jump(id, position, state.sources[it.source].fps) }
+        if (jump != null) {
+            player.pause()
+            model.select(id)
+            seek(jump)
+        } else model.select(if (id == state.selected) 0 else id)
+    }
+
+    fun cut() {
+        val next = timeline.split(position)
+        if (next == timeline) return
+        player.pause()
+        model.edit { next }
+        model.select(timeline.nextId) // siempre el de la derecha
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF262626))) {
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
             val video: @Composable (Modifier) -> Unit = { area ->
                 Box(area, contentAlignment = Alignment.Center) {
-                val output = if (timeline.clips.isEmpty()) null else timeline.outputSize { state.sources[it.source].size }
-                val ratio = if (output == null || output.height == 0) 0f else output.width.toFloat() / output.height
-                PreviewSurface(player, ratio, { if (!playing) seeks.trySend(position) }, Modifier.fillMaxSize())
-                val active = trim
-                val edited = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
-                if (active != null && edited != null) {
-                    val at = if (active.atStart) edited.startMs else maxOf(edited.startMs, edited.endMs - 1)
-                    ExactFrame(frames, state.sources[edited.source].uri, at, edited.rotation, edited.mirror)
-                    Text("${if (active.atStart) "Empieza" else "Termina"} en ${time(if (active.atStart) edited.startMs else edited.endMs)}")
-                }
-                preCut?.let { draft ->
-                    timeline.clips.firstOrNull { it.id == draft.id }?.let { target ->
-                        val source = state.sources[target.source]
-                        ExactFrame(frames, source.uri, draft.shown(1000.0 / source.fps), target.rotation, target.mirror)
-                    }
+                val draft = crop
+                val shape = cropClip?.let { c -> c.copy(crop = null).visible(state.sources[c.source].size).let { it.first / it.second } }
+                PreviewSurface(
+                    player, canvas?.width ?: 0, canvas?.height ?: 0, { if (!playing) seeks.trySend(latestTarget) },
+                    Modifier.fillMaxSize().padding(if (draft != null) 12.dp else 0.dp),
+                ) {
+                    if (draft != null && shape != null) CropOverlay(draft, shape) { crop = it }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -242,6 +292,32 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                             ordering = false
                         },
                         onCancel = { ordering = false },
+                    )
+                    return@dock
+                }
+                val framing = crop
+                if (framing != null && cropClip != null) {
+                    val source = state.sources[cropClip.source]
+                    val full = cropClip.copy(crop = null).visible(source.size)
+                    CropControls(
+                        framing, full.first / full.second, full, playing, cropMs, cropClip.outputMs,
+                        detect = {
+                            frames.borders(context, source.uri, cropClip.startMs, cropClip.endMs, cropClip.rotation, cropClip.mirror)
+                        },
+                        onChange = { crop = it },
+                        onPlay = {
+                            if (playing) player.pause() else {
+                                if (cropMs >= cropClip.outputMs - 100) seeks.trySend(0L)
+                                preview.play()
+                            }
+                        },
+                        onSeek = { player.pause(); cropMs = it; seeks.trySend(it) },
+                        onApply = { area ->
+                            player.pause()
+                            model.edit { it.crop(framing.id, area) }
+                            crop = null
+                        },
+                        onCancel = { player.pause(); crop = null },
                     )
                     return@dock
                 }
@@ -285,7 +361,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     } else {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         val id = clip?.id ?: 0
-                        Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { model.edit { it.split(position) } }
+                        Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { cut() }
                         Tool("M4 6V18M20 6V18M8 12H16M12 8V16", "Corte previo", clip != null) {
                             player.pause()
                             panel = null
@@ -293,7 +369,15 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         }
                         Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
                         Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", "Velocidad") { toggle("speed") }
-                        Tool("M6 2V18H22M2 6H18V22", "Encuadre", clip != null) { player.pause(); cropping = id }
+                        Tool("M6 2V18H22M2 6H18V22", "Encuadre", clip != null) {
+                            player.pause()
+                            panel = null
+                            clip?.let { c ->
+                                val here = timeline.locate(position)?.first?.takeIf { timeline.clips[it].id == c.id }
+                                cropMs = if (here == null) 0L else position - timeline.startOf(here)
+                                crop = CropDraft(c.id, c.crop ?: Area())
+                            }
+                        }
                         Tool("M3 6H21V18H3Z", "Lona") { toggle("format") }
                         Tool("M19 12A7 7 0 1 1 12 5H17M14 2L17 5L14 8", "Girar") { model.edit { it.rotate(id) } }
                         Tool("M12 3V21M9 7L3 17H9ZM15 7L21 17H15Z", "Voltear") { model.edit { it.flip(id) } }
@@ -321,16 +405,18 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         val old = t.base.clips.first { it.id == t.id }
                         val next = t.base.setEdge(t.id, t.atStart, ms, state.sources[old.source].durationMs)
                         model.preview(next)
-                        // Al mover el inicio, lo de la derecha se queda quieto en pantalla.
-                        if (t.atStart) position = t.position + next.clips.first { it.id == t.id }.outputMs - old.outputMs
+                        next
                     }
                 },
+                onShift = { position = it },
                 onTrimEnd = {
                     trim?.let { t ->
                         val now = model.state.value.timeline
                         val index = now.clips.indexOfFirst { it.id == t.id }
                         val start = now.startOf(index)
-                        position = if (t.atStart) start else start + now.clips[index].outputMs - 1
+                        val edge = now.clips[index]
+                        val last = (1000.0 / (state.sources[edge.source].fps * edge.speed)).roundToLong()
+                        position = if (t.atStart) start else maxOf(start, start + edge.outputMs - last)
                         model.commit(t.base)
                     }
                     trim = null
@@ -350,7 +436,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     player.setScrubbingModeEnabled(false)
                     seeks.trySend(position) // cuadro exacto al soltar
                 },
-                onSelect = model::select,
+                onSelect = ::tap,
             )
                         Box(
                             Modifier.padding(start = 12.dp, top = 6.dp).size(52.dp)
@@ -361,7 +447,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     }
                 }
                 Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(time(position), Modifier.align(Alignment.Center), color = Color.White)
+                    Text(time(position.coerceAtLeast(0)), Modifier.align(Alignment.Center), color = Color.White)
                     Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
                 }
                         }
@@ -389,26 +475,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     header()
                     video(Modifier.weight(1f).fillMaxWidth())
                     dock(height * 0.3f)
-                }
-            }
-            val target = timeline.clips.firstOrNull { it.id == cropping }
-            if (target != null) Surface(Modifier.fillMaxSize()) {
-                BackHandler { cropping = null }
-                val at = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == target.id }?.second ?: target.startMs
-                // Se abre al instante con la miniatura y se afina con el cuadro exacto.
-                val from = state.sources[target.source].uri
-                val picture by produceState(frames.nearest(from, at)?.asAndroidBitmap()?.oriented(target.rotation, target.mirror), target.id) {
-                    frames.exact(context, from, at)?.let { value = it.oriented(target.rotation, target.mirror) }
-                }
-                Box(Modifier.safeDrawingPadding()) {
-                    picture?.let { frame ->
-                        val source = state.sources[target.source]
-                        val detect: suspend () -> Borders? = {
-                            frames.borders(context, source.uri, target.startMs, target.endMs, target.rotation, target.mirror)
-                        }
-                        val pixels = target.copy(crop = null).visible(source.size)
-                        CropScreen(frame, pixels, target.crop, detect, { area -> model.edit { it.crop(target.id, area) }; cropping = null }, { cropping = null })
-                    } ?: TextButton(onClick = { cropping = null }) { Text("Cancelar") }
                 }
             }
             if (exporting) Surface(Modifier.fillMaxSize()) {

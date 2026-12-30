@@ -1,0 +1,6 @@
+<resources>
+  <string name="widget_cuota">Próxima cuota</string>
+  <string name="widget_deuda">Debo hoy</string>
+  <string name="desc_widget_cuota">Cuánto es, cuándo vence y cómo vas</string>
+  <string name="desc_widget_deuda">Lo que debes hoy y tu avance</string>
+</resources>

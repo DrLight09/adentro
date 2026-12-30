@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.drlight09.adentro.editor.Borders
+import io.github.drlight09.adentro.editor.MIN_CLIP_MS
 import io.github.drlight09.adentro.editor.contentBox
 import io.github.drlight09.adentro.editor.Timeline
 import kotlin.math.abs
@@ -104,15 +105,6 @@ internal class Frames {
         }
     }
 
-    /** Cuadro exacto y grande, para ver dónde queda un borde. Sin caché. */
-    suspend fun exact(context: android.content.Context, uri: Uri, ms: Long): Bitmap? = withContext(exactThread) {
-        if (closed) return@withContext null
-        runCatching {
-            val reader = exactReaders.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
-            reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 720, 720)
-        }.getOrNull()
-    }
-
     /** Busca franjas lisas en varios momentos del tramo, para no tomar por borde una escena oscura. */
     suspend fun borders(
         context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, rotation: Int, mirror: Boolean,
@@ -156,7 +148,8 @@ internal class Frames {
 internal fun Filmstrip(
     frames: Frames,
     onTrimStart: (atStart: Boolean) -> Unit,
-    onTrim: (sourceMs: Long) -> Unit,
+    onTrim: (sourceMs: Long) -> Timeline?,
+    onShift: (positionMs: Long) -> Unit,
     onTrimEnd: () -> Unit,
     playing: Boolean,
     onMuteAll: () -> Unit,
@@ -185,6 +178,8 @@ internal fun Filmstrip(
     val trimStart by rememberUpdatedState(onTrimStart)
     val trim by rememberUpdatedState(onTrim)
     val trimEnd by rememberUpdatedState(onTrimEnd)
+    val shift by rememberUpdatedState(onShift)
+    val files by rememberUpdatedState(sources)
 
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(86.dp).clipToBounds().pointerInput(Unit) {
@@ -213,6 +208,36 @@ internal fun Filmstrip(
                     else if (down.position.x in (right - inside)..(right + reach)) atStart = false
                 }
                 var dragged = 0f
+                // Topes de las pestañas mientras se arrastran: a la izquierda, después del botón «+».
+                val center = size.width / 2f
+                val leftStop = 96.dp.toPx()
+                val rightStop = size.width - 30.dp.toPx()
+                val from = now
+                val edgeX = if (clip == null) 0f else
+                    center + (project.startOf(index) + (if (atStart == false) clip.outputMs else 0L) - from) * perMsAtDown
+                var fingerX = down.position.x
+                var auto: Job? = null
+                val autoSpeed = 240.dp.toPx() // por segundo
+
+                /** Aplica el arrastre; si la pestaña pasaría el tope, lo que se mueve es la tira. */
+                fun applyTrim() {
+                    val atLeft = atStart ?: return
+                    val c = clip ?: return
+                    val total = files[c.source].durationMs
+                    val low = if (atLeft) -c.startMs else c.startMs + MIN_CLIP_MS - c.endMs
+                    val high = if (atLeft) c.endMs - MIN_CLIP_MS - c.startMs else total - c.endMs
+                    val perSource = perMsAtDown / c.speed
+                    dragged = dragged.coerceIn(minOf(low, 0L) * perSource, maxOf(high, 0L) * perSource)
+                    val next = trim((if (atLeft) c.startMs else c.endMs) + (dragged / perSource).toLong()) ?: return
+                    val moved = next.clips[index]
+                    // Al mover el inicio, lo de la derecha se queda quieto en pantalla.
+                    val base = if (atLeft) from + moved.outputMs - c.outputMs else from
+                    val edgeMs = next.startOf(index) + if (atLeft) 0L else moved.outputMs
+                    val x = center + (edgeMs - base) * perMsAtDown
+                    val held = x.coerceIn(minOf(leftStop, edgeX), maxOf(rightStop, edgeX))
+                    shift(edgeMs - ((held - center) / perMsAtDown).toLong())
+                }
+
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -230,12 +255,32 @@ internal fun Filmstrip(
                         if (!moving && travelled > viewConfiguration.touchSlop) {
                             moving = true
                             val edge = atStart
-                            if (edge != null) trimStart(edge) else start()
+                            if (edge != null) {
+                                trimStart(edge)
+                                // Con el dedo en un tope, el borde sigue avanzando solo.
+                                auto = scope.launch {
+                                    var last = withFrameNanos { it }
+                                    while (true) {
+                                        val frame = withFrameNanos { it }
+                                        val seconds = (frame - last) / 1e9f
+                                        last = frame
+                                        val push = when {
+                                            fingerX > rightStop && dragged > 0 -> 1f
+                                            fingerX < leftStop && dragged < 0 -> -1f
+                                            else -> 0f
+                                        }
+                                        if (push != 0f) {
+                                            dragged += push * autoSpeed * seconds
+                                            applyTrim()
+                                        }
+                                    }
+                                }
+                            } else start()
                         }
                         val edge = atStart
+                        event.changes.firstOrNull { it.id == down.id }?.let { fingerX = it.position.x }
                         if (moving && edge != null && clip != null) {
-                            val from = if (edge) clip.startMs else clip.endMs
-                            trim(from + (dragged / perMsAtDown * clip.speed).toLong())
+                            applyTrim()
                         } else if (moving) {
                             time = (time - pan / (perSecond.dp.toPx() / 1000f)).coerceIn(0.0, project.durationMs.toDouble())
                             scrub(time.toLong())
@@ -247,11 +292,12 @@ internal fun Filmstrip(
                         if (at >= 0 && at <= project.durationMs) {
                             project.locate(at.toLong())?.let {
                                 val id = project.clips[it.first].id
-                                select(if (id == chosen) 0 else id)
+                                select(id)
                             }
                         } else select(0)
                     }
                 } finally {
+                    auto?.cancel()
                     if (moving && atStart != null) trimEnd()
                     else if (moving) {
                         val speed = tracker.calculateVelocity().x

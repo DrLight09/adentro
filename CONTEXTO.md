@@ -28,6 +28,14 @@ Orden propuesto en video: probar en teléfono → ordenar arrastrando → «Abri
 Falló por `panel` sin declarar en `EditorScreen.kt` (borrado al extraer `ExportControls.kt`). Corregido; falta confirmar con otra ejecución. `:app` aún no se ha compilado con estos cambios. `setup-gradle` pasa de v4 a v6 con `cache-provider: basic` (licencia MIT).
 Antes de entregar, revisar que un recorte de código no se lleve declaraciones: la comprobación local de sintaxis no detecta referencias sin resolver.
 
+## Cambios tras la primera prueba en el teléfono (sin compilar)
+- Cortar elige el bloque derecho. Tocar otro bloque salta a su borde cercano (`core/editor/Views.kt`).
+- La superficie del video tiene tamaño fijo y solo se escala (`PreviewSurface.kt`); no volver a redimensionarla con la interfaz.
+- Bordes, corte previo y encuadre usan el propio reproductor mostrando solo ese bloque. No superponer fotos (`ExactFrame` eliminado).
+- Encuadre sobre el video, con reproducción (`Crop.kt`). Topes de las pestañas en `Filmstrip.kt`.
+- Propuesto, no hecho: prueba con emulador en GitHub que abra un video en el editor.
+- Si el arrastre salta en videos con pocos cuadros clave: copias ligeras para la vista previa.
+
 ## Pendiente
 - Liberar el reproductor en segundo plano y durante la exportación (hoy solo se pausa y compite por los decodificadores).
 - `setComposition` recrea los reproductores internos en cada edición: medir antes de cambiar.
