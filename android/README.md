@@ -1,6 +1,6 @@
 # Adentro para Android (nativo)
 
-La app web y el APK actual (`apk/`) siguen intactos. Esto es la reconstrucción.
+La única app Android. El APK anterior se retiró (historial de Git); la web sigue en `src/`.
 
 ## Primera vez: clave de firma
 1. Ejecuta `bash android/tools/crear-clave.sh` (Linux, Git Bash o Termux).

@@ -3,7 +3,7 @@
 Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas**. La historia está en `android/docs/HISTORIAL.md` (consultar solo si hace falta). Pedir siempre el ZIP más reciente.
 
 ## Criterios del usuario
-Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. Web y `apk/` pueden quedar atrás; no borrarlos.
+Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
 - **Cierre al abrir el editor (corregido, sin probar en teléfono).** `onSizeChanged` de la vista previa pedía `seekTo(0)` antes de `setComposition`; en Media3 1.11.2 `handleSeekInternal` hace `checkNotNull(compositionPlayerInternal)`, que solo existe tras `setComposition`. Ahora todo pasa por `PreviewGate` (`core/editor/Preview.kt`). No llamar `seekTo` directo al reproductor.
@@ -17,9 +17,20 @@ Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`)
 3. Que el cuadro se redibuje tras cambiar de tamaño en pausa; fluidez al arrastrar.
 4. Encuadre y Exportar.
 
+## APK viejo retirado
+El ZIP no borra archivos: hay que ejecutar `rm -rf apk .github/workflows/apk.yml` antes de subir. La app vieja instalada en el teléfono no se desinstala hasta terminar sus borradores (no se migran; ver `DECISIONES.md`).
+Añadido además «Compartir» → editor para videos. `INFORME-PRIVACIDAD.md` describe la app vieja; el flujo nativo solo comprueba permisos de red.
+
+Añadido (sin compilar ni probar): pantalla Proyectos (`Projects.kt`) y «Comprimir o convertir» (`CompressScreen.kt`).
+Orden propuesto en video: probar en teléfono → ordenar arrastrando → «Abrir con» → comparar avanzado y unir lo mejor.
+
 ## Pendiente
 - Liberar el reproductor en segundo plano y durante la exportación (hoy solo se pausa y compite por los decodificadores).
 - `setComposition` recrea los reproductores internos en cada edición: medir antes de cambiar.
-- Lista de borradores, corte previo, ordenar arrastrando.
+- (Ordenar arrastrando ya está: `OrderSheet.kt` + `core/editor/Order.kt`, sustituye a «Mover antes/después»; sin compilar ni probar.)
+- Siguiente: «Abrir con» y luego comparar avanzado, pero antes compilar en GitHub.
+
+## Corte previo (añadido, sin compilar ni probar)
+Modelo en `core/editor/PreCut.kt`; pantalla en `PreCutSheet.kt`. `ExactFrame.kt` sirve a este y al arrastre de bordes (antes podía no refrescar al arrastrar sin parar y no aplicaba giro ni volteo). Cuadro a cuadro según FPS medios.
 
 Arquitectura y rendimiento: `android/docs/ARQUITECTURA.md`.

@@ -16,10 +16,10 @@ Nada se retira de la app actual sin estar aquí marcado como hecho y aprobado.
 | «Unir lo mejor» / combinar dos videos | Nativo | 5 | Pendiente |
 | Editor: cortar, ordenar, velocidad, silenciar, unir, exportar | Nativo | 4–5 | Prueba técnica |
 | Editor: encuadre, lona, resolución/calidad, exportar por bloques | Nativo | 5 | Sin compilar ni probar |
-| Editor: quitar bordes | Nativo | 5 | Pendiente |
-| Borradores del editor | Nativo | 5 | Pendiente |
-| Exportar en segundo plano con progreso y cancelación | Nativo | 5 | Pendiente |
-| Convertir y comprimir video | Nativo | 6 | Pendiente |
+| Editor: quitar bordes | Nativo | 5 | Sin probar |
+| Borradores del editor (lista, renombrar, borrar) | Nativo | 5 | Sin compilar. Falta duplicar |
+| Exportar en segundo plano con progreso y cancelación | Nativo | 5 | Sin probar |
+| Convertir y comprimir video | Nativo | 6 | Sin compilar. Faltan muestras, FPS y formatos que Android no decodifica |
 | Imagen: recortar, formas, tamaño, mejorar, quitar fondo, vectorizar | Nativo | 6 | Pendiente |
 | Guardar conservando fecha y metadatos | Nativo | 6 | Pendiente |
 | Ver, editar y borrar metadatos; limpiar en lote | Nativo | 6 | Pendiente |
@@ -29,6 +29,11 @@ Nada se retira de la app actual sin estar aquí marcado como hecho y aprobado.
 | Herramientas PDF (unir, ordenar, rotar, dividir, sellar, numerar, firmar) | Web por ahora | sin fecha | En la web |
 | Editor SVG (nodos, optimizador, variantes, referencia) | Web por ahora | sin fecha | En la web |
 | Markdown (leer y editar), crear archivo, pegar, atajos | Web por ahora | sin fecha | En la web |
+| Editor: corte previo (recortar, cortar, dividir) | Nativo | 5 | Sin compilar |
+| Editor: ordenar arrastrando | Nativo | 5 | Sin compilar |
+| «Compartir a Adentro» (video → editor) | Nativo | 3 | Sin compilar |
+
+El APK anterior se retiró del repositorio; lo pendiente de esta tabla se consulta en la web (`src/`) o en el historial de Git.
 
 ## Comparar
 - **Importancia:** alta. La usan la revisión de duplicados y la combinación de videos.

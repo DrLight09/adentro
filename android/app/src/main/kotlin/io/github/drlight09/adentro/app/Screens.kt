@@ -26,14 +26,15 @@ import io.github.drlight09.adentro.ui.ThemeMode
 
 private val tools = listOf(
     "Liberar espacio" to "Buscar y revisar duplicados",
-    "Editar video" to "Cortar, unir y cambiar velocidad (en prueba). Combinar, comprimir y convertir: después",
+    "Editar video" to "Cortar, unir y cambiar velocidad (en prueba). Combinar: después",
+    "Comprimir o convertir video" to "Reducir el peso o pasar a MP4 (en prueba)",
     "Editar imagen" to "Recortar, mejorar y convertir (etapa 6)",
     "Privacidad" to "Ver y quitar metadatos (etapa 6)",
     "Documentos" to "PDF, SVG y Markdown: en la versión web",
 )
 
 @Composable
-fun ToolsScreen(onDuplicates: () -> Unit, onEditVideo: () -> Unit) {
+fun ToolsScreen(onDuplicates: () -> Unit, onEditVideo: () -> Unit, onCompress: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
         item { Text("Herramientas", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium) }
         items(tools) { (title, detail) ->
@@ -43,19 +44,12 @@ fun ToolsScreen(onDuplicates: () -> Unit, onEditVideo: () -> Unit) {
                 modifier = when (title) {
                     "Liberar espacio" -> Modifier.clickable(onClick = onDuplicates)
                     "Editar video" -> Modifier.clickable(onClick = onEditVideo)
+                    "Comprimir o convertir video" -> Modifier.clickable(onClick = onCompress)
                     else -> Modifier
                 },
             )
             HorizontalDivider()
         }
-    }
-}
-
-@Composable
-fun Placeholder(title: String, message: String) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Text(message)
     }
 }
 

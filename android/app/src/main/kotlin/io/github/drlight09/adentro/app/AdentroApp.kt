@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import io.github.drlight09.adentro.viewer.ViewerScreen
 import io.github.drlight09.adentro.media.LibraryViewModel
 import io.github.drlight09.adentro.edit.EditorScreen
+import io.github.drlight09.adentro.edit.ProjectsScreen
+import io.github.drlight09.adentro.edit.CompressScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
@@ -22,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,16 +46,27 @@ fun AdentroApp(
     onModeChange: (ThemeMode) -> Unit,
     openDuplicates: Boolean,
     onDuplicatesOpened: () -> Unit,
+    shared: String?,
+    onSharedOpened: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.GALLERY) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var duplicates by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(shared) {
+        if (shared != null) {
+            settings = false
+            duplicates = false
+            editing = shared
+            onSharedOpened()
+        }
+    }
 
     if (settings) {
         BackHandler { settings = false }
         SettingsScreen(mode, onModeChange, onBack = { settings = false })
         return
     }
-    var duplicates by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openDuplicates) {
         if (openDuplicates) {
             settings = false
@@ -70,9 +84,13 @@ fun AdentroApp(
     // El visor y el editor van encima: la galería conserva su posición y su álbum.
     var viewing by rememberSaveable { mutableStateOf(-1L) }
     var viewingAlbum by rememberSaveable { mutableStateOf<Long?>(null) }
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) editing = uri.toString()
+    }
+
+    var compressing by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickToCompress = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) compressing = uri.toString()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -99,8 +117,9 @@ fun AdentroApp(
                     Tab.TOOLS -> ToolsScreen(
                         onDuplicates = { duplicates = true },
                         onEditVideo = { pickVideo.launch(arrayOf("video/*")) },
+                        onCompress = { pickToCompress.launch(arrayOf("video/*")) },
                     )
-                    Tab.PROJECTS -> Placeholder("Proyectos", "Llega con el editor. Tus proyectos siguen en la app actual.")
+                    Tab.PROJECTS -> ProjectsScreen(refresh = editing, onOpen = { editing = it.toString() })
                 }
             }
         }
@@ -115,6 +134,7 @@ fun AdentroApp(
                 items, viewing, onClose = { viewing = -1L }, onEdit = { editing = it.uri.toString() },
             )
         }
-        editing?.let { EditorScreen(Uri.parse(it), onClose = { editing = null }) }
+        compressing?.let { CompressScreen(Uri.parse(it), onClose = { compressing = null }) }
+        editing?.let { key(it) { EditorScreen(Uri.parse(it), onClose = { editing = null }) } }
     }
 }

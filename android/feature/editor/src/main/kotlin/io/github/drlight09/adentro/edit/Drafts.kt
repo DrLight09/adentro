@@ -14,6 +14,14 @@ import org.json.JSONObject
 
 internal data class Draft(val uris: List<Uri>, val durations: List<Long>, val state: ProjectState)
 
+/** Lo que Proyectos muestra de cada borrador. [uri] es el video de partida. */
+internal data class DraftEntry(val file: File, val uri: Uri, val name: String?, val modified: Long)
+
+private fun folder(context: Context) = File(context.filesDir, "borradores").apply { mkdirs() }
+
+/** El nombre va aparte: así el autoguardado no lo pisa. */
+private fun nameFile(draft: File) = File(draft.parentFile, draft.nameWithoutExtension + ".nombre")
+
 /** Un borrador por video de partida, en el almacenamiento privado de la app. No copia los videos. */
 internal class Drafts(context: Context, uri: Uri) {
     private val file: AtomicFile
@@ -21,7 +29,30 @@ internal class Drafts(context: Context, uri: Uri) {
     init {
         val name = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
-        file = AtomicFile(File(File(context.filesDir, "borradores").apply { mkdirs() }, "$name.json"))
+        file = AtomicFile(File(folder(context), "$name.json"))
+    }
+
+    companion object {
+        /** Borrados en esta sesión: el editor no debe reutilizar lo que tenía en memoria. */
+        val removed = mutableSetOf<String>()
+
+        /** Los más recientes primero. Un archivo dañado no oculta los demás. */
+        fun list(context: Context): List<DraftEntry> = folder(context).listFiles { f -> f.extension == "json" }.orEmpty()
+            .mapNotNull { file ->
+                runCatching {
+                    val source = JSONObject(AtomicFile(file).readFully().decodeToString()).getJSONArray("sources").getJSONObject(0)
+                    val name = nameFile(file).takeIf { it.exists() }?.readText()
+                    DraftEntry(file, Uri.parse(source.getString("uri")), name, file.lastModified())
+                }.getOrNull()
+            }.sortedByDescending { it.modified }
+
+        fun rename(entry: DraftEntry, name: String) = nameFile(entry.file).writeText(name)
+
+        fun delete(entry: DraftEntry) {
+            AtomicFile(entry.file).delete()
+            nameFile(entry.file).delete()
+            removed += entry.uri.toString()
+        }
     }
 
     fun read(): Draft? {

@@ -2,6 +2,7 @@ package io.github.drlight09.adentro.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,14 +22,23 @@ class MainActivity : ComponentActivity() {
 
     private fun asksForDuplicates(intent: Intent) = intent.getStringExtra("abrir") == "duplicados"
 
+    private var shared by mutableStateOf<String?>(null)
+
+    /** Video que otra app manda con «Compartir». */
+    @Suppress("DEPRECATION") // la variante con tipo llega en Android 13
+    private fun sharedVideo(intent: Intent) =
+        if (intent.action == Intent.ACTION_SEND) intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.toString() else null
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (asksForDuplicates(intent)) openDuplicates = true
+        sharedVideo(intent)?.let { shared = it }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null && asksForDuplicates(intent)) openDuplicates = true
+        if (savedInstanceState == null) shared = sharedVideo(intent)
         val prefs = getSharedPreferences("ajustes", MODE_PRIVATE)
         setContent {
             var mode by remember {
@@ -49,6 +59,8 @@ class MainActivity : ComponentActivity() {
                     onModeChange = { mode = it; prefs.edit().putString("tema", it.name).apply() },
                     openDuplicates = openDuplicates,
                     onDuplicatesOpened = { openDuplicates = false },
+                    shared = shared,
+                    onSharedOpened = { shared = null },
                 )
             }
         }

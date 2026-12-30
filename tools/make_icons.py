@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera los iconos de Adentro (PWA y APK). Necesita Playwright."""
+"""Genera los iconos de Adentro (PWA; los del APK están en android/app/src/main/res). Necesita Playwright."""
 import glob, os
 from playwright.sync_api import sync_playwright
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -17,9 +17,4 @@ with sync_playwright() as p:
         open(d + '/icon.svg', 'w').write(svg(16, view=V))
         for name, n, s in [('icon-192', 192, svg(16, view=V)), ('icon-512', 512, svg(16, view=V)), ('favicon-32', 32, svg(16, view=V)), ('apple-touch-icon', 180, svg(0, view=V)), ('icon-maskable-512', 512, svg(0))]:
             png(f'{d}/{name}.png', n, s)
-    for dens, k in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)]:
-        d = f'apk/res/mipmap-{dens}'
-        png(d + '/ic_launcher.png', int(48 * k), svg(16, view=V)); png(d + '/ic_launcher_round.png', int(48 * k), svg(36, view=V))
-        png(d + '/ic_bg.png', int(108 * k), svg(0, fg=False)); png(d + '/ic_fg.png', int(108 * k), svg())
-        png(d + '/ic_mono.png', int(108 * k), svg().replace('#FF6B4A', '#fff').replace('#F4F1EA', '#fff'))
     b.close()

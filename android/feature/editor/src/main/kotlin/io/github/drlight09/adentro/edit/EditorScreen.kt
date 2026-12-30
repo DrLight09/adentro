@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
-import android.Manifest
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.asImageBitmap
@@ -61,6 +59,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Dp
 import io.github.drlight09.adentro.editor.PreviewGate
+import io.github.drlight09.adentro.editor.PreCutMode
+import io.github.drlight09.adentro.editor.arrange
+import io.github.drlight09.adentro.editor.precut
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -138,6 +139,8 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
 
     var trim by remember { mutableStateOf<Trim?>(null) }
+    var preCut by remember { mutableStateOf<PreCutDraft?>(null) }
+    var ordering by remember { mutableStateOf(false) }
     val frames = remember { Frames() }
     DisposableEffect(frames) { onDispose { frames.close() } }
 
@@ -183,14 +186,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
-    var jobs by remember { mutableStateOf(emptyList<ExportJob>()) }
-    var panel by remember { mutableStateOf<String?>(null) }
-    fun startExport() {
-        panel = null
-        Exporter.start(context.applicationContext, jobs)
-    }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startExport() }
-
     var full by rememberSaveable { mutableStateOf(false) }
     var cropping by remember { mutableStateOf<Int?>(null) }
     var exporting by remember { mutableStateOf(false) }
@@ -217,12 +212,14 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 val edited = active?.let { t -> timeline.clips.firstOrNull { it.id == t.id } }
                 if (active != null && edited != null) {
                     val at = if (active.atStart) edited.startMs else maxOf(edited.startMs, edited.endMs - 1)
-                    val uri = state.sources[edited.source].uri
-                    val frame by produceState<Bitmap?>(null, uri, at) { frames.exact(context, uri, at)?.let { value = it } }
-                    Surface(Modifier.fillMaxSize()) {
-                        frame?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                    }
+                    ExactFrame(frames, state.sources[edited.source].uri, at, edited.rotation, edited.mirror)
                     Text("${if (active.atStart) "Empieza" else "Termina"} en ${time(if (active.atStart) edited.startMs else edited.endMs)}")
+                }
+                preCut?.let { draft ->
+                    timeline.clips.firstOrNull { it.id == draft.id }?.let { target ->
+                        val source = state.sources[target.source]
+                        ExactFrame(frames, source.uri, draft.shown(1000.0 / source.fps), target.rotation, target.mirror)
+                    }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -231,7 +228,39 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 }
             }
             }
-            val dock: @Composable (Dp) -> Unit = { panelMax ->
+            val dock: @Composable (Dp) -> Unit = dock@{ panelMax ->
+                // El corte previo ocupa todo el bloque inferior; la vista previa toma lo que sobre.
+                if (ordering && timeline.clips.isNotEmpty()) {
+                    OrderSheet(
+                        timeline, state.sources, frames, state.selected, panelMax,
+                        onApply = { ids, chosen ->
+                            val next = timeline.arrange(ids)
+                            model.edit { next }
+                            model.select(chosen)
+                            position = next.startOf(next.clips.indexOfFirst { it.id == chosen }.coerceAtLeast(0))
+                            ordering = false
+                        },
+                        onCancel = { ordering = false },
+                    )
+                    return@dock
+                }
+                val draft = preCut
+                val cutting = timeline.clips.firstOrNull { it.id == draft?.id }
+                if (draft != null && cutting != null) {
+                    PreCutSheet(
+                        draft, timeline, state.sources[cutting.source], frames,
+                        onChange = { preCut = it },
+                        onApply = {
+                            val cut = timeline.precut(draft.id, draft.mode, draft.a, draft.b)
+                            model.edit { cut.timeline }
+                            model.select(cut.selected)
+                            position = cut.timeline.startOf(cut.timeline.clips.indexOfFirst { it.id == cut.selected })
+                            preCut = null
+                        },
+                        onCancel = { preCut = null },
+                    )
+                    return@dock
+                }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(Modifier.align(Alignment.CenterStart)) {
                         Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty(), model::undo)
@@ -256,6 +285,11 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         val id = clip?.id ?: 0
                         Tool("M12 3V21M5 8H8V16H5ZM16 8H19V16H16Z", "Cortar") { model.edit { it.split(position) } }
+                        Tool("M4 6V18M20 6V18M8 12H16M12 8V16", "Corte previo", clip != null) {
+                            player.pause()
+                            panel = null
+                            clip?.let { preCut = PreCutDraft.start(it, PreCutMode.TRIM) }
+                        }
                         Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
                         Tool("M4 18A9 9 0 1 1 20 18M12 14L16 9", "Velocidad") { toggle("speed") }
                         Tool("M6 2V18H22M2 6H18V22", "Encuadre", clip != null) { player.pause(); cropping = id }
@@ -263,8 +297,11 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Tool("M19 12A7 7 0 1 1 12 5H17M14 2L17 5L14 8", "Girar") { model.edit { it.rotate(id) } }
                         Tool("M12 3V21M9 7L3 17H9ZM15 7L21 17H15Z", "Voltear") { model.edit { it.flip(id) } }
                         Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", if (clip?.muted == true) "Con sonido" else "Sin sonido") { model.edit { it.toggleMute(id) } }
-                        Tool("M11 6L5 12L11 18M19 6V18", "Mover antes") { model.edit { it.move(id, -1) } }
-                        Tool("M13 6L19 12L13 18M5 6V18", "Mover después") { model.edit { it.move(id, 1) } }
+                        Tool("M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z", "Ordenar", timeline.clips.size > 1) {
+                            player.pause()
+                            panel = null
+                            ordering = true
+                        }
                         Tool("M15 5L8 12L15 19", "Cuadro −") { frame(-1) }
                         Tool("M9 5L16 12L9 19", "Cuadro +") { frame(1) }
                     }
@@ -382,17 +419,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                             Image(it, null, Modifier.fillMaxWidth().height(220.dp).padding(12.dp), contentScale = ContentScale.Fit)
                         }
                     }
-                    if (export.running) {
-                        LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(12.dp))
-                        TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
-                    } else {
-                        ExportPanel(state.sources, timeline) {
-                            jobs = it
-                            if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            else startExport()
-                        }
-                        if (export.message.isNotEmpty()) Text(export.message, Modifier.padding(12.dp))
-                    }
+                    ExportControls(state.sources, timeline)
                 }
             }
             }

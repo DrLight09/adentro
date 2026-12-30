@@ -26,6 +26,7 @@ import androidx.media3.transformer.Effects
 import io.github.drlight09.adentro.editor.Timeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +50,7 @@ data class ProjectState(
 
 const val AUDIO_BITRATE = 128_000L
 
-private fun probe(context: Context, uri: Uri): SourceInfo {
+internal fun probe(context: Context, uri: Uri): SourceInfo {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "video"
     val retriever = MediaMetadataRetriever()
@@ -76,9 +77,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private var drafts: Drafts? = null
 
+    private var saving: Job? = null
+
     /** Retoma el borrador de este video, si lo hay, y desde ahí guarda cada cambio. */
     fun open(uri: Uri) {
-        if (drafts != null) return
+        if (drafts != null) {
+            if (!Drafts.removed.remove(uri.toString())) return
+            // Se borró desde Proyectos: se empieza de cero.
+            saving?.cancel()
+            mutable.value = ProjectState()
+        }
         val store = Drafts(getApplication(), uri).also { drafts = it }
         mutable.update { it.copy(loading = true) }
         viewModelScope.launch {
@@ -97,7 +105,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 add(uri)
                 if (restored.isFailure) mutable.update { it.copy(error = "No pude recuperar el borrador.") }
             }
-            autosave(store)
+            saving = autosave(store)
         }
     }
 
