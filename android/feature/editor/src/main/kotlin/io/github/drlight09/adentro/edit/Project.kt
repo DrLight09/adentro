@@ -95,7 +95,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     store.read()?.let { saved ->
                         val sources = saved.uris.map { probe(getApplication(), it) }
                         check(sources.map { it.durationMs } == saved.durations) { "Los videos cambiaron" }
-                        saved.state.copy(sources = sources, selected = 0)
+                        saved.state.copy(sources = sources)
                     }
                 }
             }
@@ -178,12 +178,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
  * La única traducción del proyecto a Media3: la usan la vista previa y la exportación, para que lo que
  * se ve sea lo que sale.
  */
-fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, canvas: io.github.drlight09.adentro.editor.Size? = null): Composition {
+fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, canvas: io.github.drlight09.adentro.editor.Size? = null, proxies: Map<Uri, Uri> = emptyMap()): Composition {
     val size = canvas ?: timeline.outputSize(side) { sources[it.source].size }
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
         val media = MediaItem.Builder()
-            .setUri(source.uri)
+            .setUri(proxies[source.uri] ?: source.uri)
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(clip.startMs)
@@ -211,11 +211,15 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
             video += Crop(2 * it.x - 1, minOf(1f, 2 * (it.x + it.w) - 1), maxOf(-1f, 1 - 2 * (it.y + it.h)), 1 - 2 * it.y)
         }
         val (w, h) = clip.visible(source.size)
-        if (w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
+        if (source.uri in proxies || w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
             size.width, size.height,
             if (timeline.format.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT,
         )
-        edited.setEffects(Effects(emptyList(), video))
+        val audio = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+        if (clip.volume != 100) audio += androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
+            for (n in 1..2) putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(clip.volume / 100f))
+        }
+        edited.setEffects(Effects(audio, video))
         edited.build()
     }
     val result = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))

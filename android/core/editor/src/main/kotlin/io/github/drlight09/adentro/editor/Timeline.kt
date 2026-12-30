@@ -17,6 +17,8 @@ data class Clip(
     val mirror: Boolean = false,
     /** Encuadre sobre el cuadro ya girado y volteado. */
     val crop: Area? = null,
+    /** 0 a 200; 100 es el original. */
+    val volume: Int = 100,
 ) {
     /** Lo que dura en el resultado. */
     val outputMs get() = ((endMs - startMs) / speed).roundToLong()
@@ -84,6 +86,8 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
 
     fun toggleMute(id: Int) = change(id) { it.copy(muted = !it.muted) }
 
+    fun volume(id: Int, value: Int) = change(id) { it.copy(volume = value.coerceIn(0, 200), muted = value <= 0) }
+
     fun rotate(id: Int) = change(id) { it.copy(rotation = (it.rotation + 90) % 360, crop = null) }
 
     fun flip(id: Int) = change(id) { it.copy(mirror = !it.mirror, crop = null) }
@@ -97,7 +101,7 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
 
     val muted get() = clips.isNotEmpty() && clips.all { it.muted }
 
-    fun muteAll() = muted.let { all -> copy(clips = clips.map { it.copy(muted = !all) }) }
+    fun muteAll() = muted.let { all -> copy(clips = clips.map { it.copy(muted = !all, volume = if (all && it.volume == 0) 100 else it.volume) }) }
 
     /** Mueve un borde del tramo a [at] (tiempo del original), sin salirse del archivo de [sourceMs]. */
     fun setEdge(id: Int, atStart: Boolean, at: Long, sourceMs: Long) = change(id) {

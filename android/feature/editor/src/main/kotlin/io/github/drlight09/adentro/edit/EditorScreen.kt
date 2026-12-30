@@ -1,5 +1,10 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.Slider
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.runtime.rememberUpdatedState
 import io.github.drlight09.adentro.editor.Area
 import io.github.drlight09.adentro.editor.Clip
@@ -103,7 +108,9 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     LaunchedEffect(uri) { model.open(uri) }
     BackHandler(onBack = onClose)
 
-    var position by rememberSaveable(uri.toString()) { mutableLongStateOf(0L) }
+    val saved = remember { context.getSharedPreferences("posiciones", 0) }
+    var position by rememberSaveable(uri.toString()) { mutableLongStateOf(saved.getLong(uri.toString(), 0L)) }
+    DisposableEffect(uri) { onDispose { saved.edit().putLong(uri.toString(), position).apply() } }
     var playing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -132,7 +139,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         }
     }
     LifecycleStartEffect(player) {
-        onStopOrDispose { player.pause() }
+        onStopOrDispose { player.pause(); saved.edit().putLong(uri.toString(), position).apply() }
     }
 
     val preview = remember(player) {
@@ -145,6 +152,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
 
     var trim by remember { mutableStateOf<Trim?>(null) }
     var preCut by remember { mutableStateOf<PreCutDraft?>(null) }
+    var held by remember { mutableStateOf<Long?>(null) }
     var ordering by remember { mutableStateOf(false) }
     var crop by remember { mutableStateOf<CropDraft?>(null) }
     var cropMs by remember { mutableLongStateOf(0L) }
@@ -174,18 +182,22 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
     val target = when {
         trimmed != null -> if (trim!!.atStart) trimmed.startMs else maxOf(trimmed.startMs, trimmed.endMs - frameMs(trimmed))
-        preCutClip != null -> preCut!!.shown(1000.0 / state.sources[preCutClip.source].fps)
+        preCutClip != null -> held ?: preCut!!.shown(1000.0 / state.sources[preCutClip.source].fps)
             .coerceIn(0, maxOf(0, state.sources[preCutClip.source].durationMs - frameMs(preCutClip)))
         cropClip != null -> cropMs
         else -> position
     }
+    val ready = remember { mutableStateMapOf<Uri, Uri>() }
+    var proxies by remember { mutableStateOf(emptyMap<Uri, Uri>()) }
+    LaunchedEffect(state.sources) { state.sources.forEach { s -> proxy(context, s)?.let { ready[s.uri] = it } } }
+    LaunchedEffect(ready.size, dragging, playing) { if (!dragging && !playing) proxies = ready.toMap() }
     val latestTarget by rememberUpdatedState(target)
-    LaunchedEffect(shown, canvas) {
-        if (shown.clips.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(shown, canvas, proxies) {
+        if (state.loading || shown.clips.isEmpty()) return@LaunchedEffect
         if (shown === timeline) position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
             failure = null
-            preview.load(composition(state.sources, shown, canvas = canvas), latestTarget)
+            preview.load(composition(state.sources, shown, canvas = canvas, proxies = proxies), latestTarget)
         } catch (e: Exception) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
@@ -217,12 +229,6 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     fun seek(ms: Long) {
         position = ms.coerceIn(0, model.state.value.timeline.durationMs)
         seeks.trySend(position)
-    }
-
-    fun frame(direction: Int) {
-        val index = timeline.locate(position)?.first ?: return
-        player.pause()
-        seek(timeline.step(position, direction, state.sources[timeline.clips[index].source].fps))
     }
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
@@ -314,10 +320,15 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         onSeek = { player.pause(); cropMs = it; seeks.trySend(it) },
                         onApply = { area ->
                             player.pause()
+                            position = timeline.startOf(timeline.clips.indexOfFirst { it.id == framing.id }) + cropMs
                             model.edit { it.crop(framing.id, area) }
                             crop = null
                         },
-                        onCancel = { player.pause(); crop = null },
+                        onCancel = {
+                            player.pause()
+                            position = timeline.startOf(timeline.clips.indexOfFirst { it.id == framing.id }) + cropMs
+                            crop = null
+                        },
                     )
                     return@dock
                 }
@@ -326,7 +337,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 if (draft != null && cutting != null) {
                     PreCutSheet(
                         draft, timeline, state.sources[cutting.source], frames,
-                        onChange = { preCut = it },
+                        onChange = { held = null; preCut = it },
                         onApply = {
                             val cut = timeline.precut(draft.id, draft.mode, draft.a, draft.b)
                             model.edit { cut.timeline }
@@ -355,7 +366,23 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     if (panel != null && clip != null) {
                         Column(Modifier.fillMaxWidth().heightIn(max = panelMax).verticalScroll(rememberScrollState())) {
                             TextButton(onClick = { panel = null }, Modifier.align(Alignment.End)) { Text("Listo") }
-                            if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed -> model.edit { it.speed(clip.id, speed) } }
+                            if (panel == "speed") Choices(speeds.map { "${it}×" to it }, clip.speed) { speed ->
+                                val at = timeline.locate(position)
+                                val next = timeline.speed(clip.id, speed)
+                                model.edit { next }
+                                if (at != null) next.clips[at.first].let { c -> position = next.startOf(at.first) + ((at.second - c.startMs) / c.speed).toLong() }
+                            }
+                            if (panel == "volume") {
+                                var level by remember(clip.id, clip.volume, clip.muted) { mutableFloatStateOf(if (clip.muted) 0f else clip.volume.toFloat()) }
+                                fun apply(v: Float) { level = v.coerceIn(0f, 200f); model.edit { it.volume(clip.id, level.roundToInt()) } }
+                                Text("${level.roundToInt()}", Modifier.align(Alignment.CenterHorizontally))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { apply(level - 1) }) { Text("−") }
+                                    Slider(level, { level = if (abs(it - 100) < 4) 100f else it }, Modifier.weight(1f), valueRange = 0f..200f, onValueChangeFinished = { apply(level) })
+                                    TextButton(onClick = { apply(level + 1) }) { Text("+") }
+                                }
+                                Text("▲ 100 · original", Modifier.align(Alignment.CenterHorizontally), color = Color.Gray, fontSize = 11.sp)
+                            }
                             if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
                         }
                     } else {
@@ -365,6 +392,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Tool("M4 6V18M20 6V18M8 12H16M12 8V16", "Corte previo", clip != null) {
                             player.pause()
                             panel = null
+                            held = timeline.locate(position)?.takeIf { timeline.clips[it.first].id == clip?.id }?.second
                             clip?.let { preCut = PreCutDraft.start(it, PreCutMode.TRIM) }
                         }
                         Tool("M5 7H19M9 7V4H15V7M7 7L8 20H16L17 7", "Borrar", timeline.clips.size > 1) { model.edit { it.remove(id) } }
@@ -381,14 +409,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                         Tool("M3 6H21V18H3Z", "Lona") { toggle("format") }
                         Tool("M19 12A7 7 0 1 1 12 5H17M14 2L17 5L14 8", "Girar") { model.edit { it.rotate(id) } }
                         Tool("M12 3V21M9 7L3 17H9ZM15 7L21 17H15Z", "Voltear") { model.edit { it.flip(id) } }
-                        Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", if (clip?.muted == true) "Con sonido" else "Sin sonido") { model.edit { it.toggleMute(id) } }
-                        Tool("M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z", "Ordenar", timeline.clips.size > 1) {
-                            player.pause()
-                            panel = null
-                            ordering = true
-                        }
-                        Tool("M15 5L8 12L15 19", "Cuadro −") { frame(-1) }
-                        Tool("M9 5L16 12L9 19", "Cuadro +") { frame(1) }
+                        Tool("M4 9H8L13 5V19L8 15H4ZM16 9Q19 12 16 15", "Volumen", clip != null) { toggle("volume") }
                     }
                     }
                     Box(contentAlignment = Alignment.TopStart) {
@@ -437,6 +458,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     seeks.trySend(position) // cuadro exacto al soltar
                 },
                 onSelect = ::tap,
+                onOrder = { player.pause(); panel = null; model.select(it); ordering = true },
             )
                         Box(
                             Modifier.padding(start = 12.dp, top = 6.dp).size(52.dp)

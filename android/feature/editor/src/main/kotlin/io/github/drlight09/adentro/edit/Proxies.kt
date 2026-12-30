@@ -1,0 +1,38 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+package io.github.drlight09.adentro.edit
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.*
+import java.io.File
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** Copia ligera para la vista previa: todos los cuadros son clave, así buscar (también hacia atrás) decodifica uno solo. La exportación usa el original. */
+internal suspend fun proxy(context: Context, source: SourceInfo): Uri? {
+    val folder = File(context.cacheDir, "copias").apply { mkdirs() }
+    val done = File(folder, "${source.uri.toString().hashCode()}-${source.durationMs}.mp4")
+    if (done.exists()) return Uri.fromFile(done)
+    val part = File(folder, done.name + ".part")
+    return suspendCancellableCoroutine { next ->
+        val encoder = DefaultEncoderFactory.Builder(context).setRequestedVideoEncoderSettings(
+            VideoEncoderSettings.Builder().setiFrameIntervalSeconds(0f).setBitrate(8_000_000).build()).build()
+        val transformer = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264).setEncoderFactory(encoder)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, result: ExportResult) {
+                    next.resume(if (part.renameTo(done)) Uri.fromFile(done) else null)
+                }
+                override fun onError(composition: Composition, result: ExportResult, error: ExportException) {
+                    part.delete(); next.resume(null)
+                }
+            }).build()
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(source.uri))
+        if (minOf(source.width, source.height) > 540)
+            item.setEffects(Effects(emptyList(), listOf(Presentation.createForShortSide(540))))
+        next.invokeOnCancellation { transformer.cancel(); part.delete() }
+        transformer.start(item.build(), part.path)
+    }
+}

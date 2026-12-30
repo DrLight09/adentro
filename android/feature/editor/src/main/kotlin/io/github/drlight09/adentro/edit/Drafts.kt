@@ -98,7 +98,7 @@ internal class Drafts(context: Context, uri: Uri) {
             JSONObject()
                 .put("id", clip.id).put("source", clip.source)
                 .put("start", clip.startMs).put("end", clip.endMs)
-                .put("speed", clip.speed.toDouble()).put("muted", clip.muted)
+                .put("volume", clip.volume).put("speed", clip.speed.toDouble()).put("muted", clip.muted)
                 .put("rotation", clip.rotation).put("mirror", clip.mirror)
                 .apply { clip.crop?.let { put("crop", JSONArray(listOf(it.x, it.y, it.w, it.h).map(Float::toDouble))) } }
         }))
@@ -111,6 +111,7 @@ internal class Drafts(context: Context, uri: Uri) {
                 c.optJSONArray("crop")?.let { a ->
                     Area(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())
                 },
+                c.optInt("volume", 100),
             )
         },
         json.getInt("nextId"),

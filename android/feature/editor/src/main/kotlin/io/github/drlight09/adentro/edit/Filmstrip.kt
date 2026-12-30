@@ -91,13 +91,17 @@ internal class Frames {
     suspend fun prepare(context: android.content.Context, uri: Uri, durationMs: Long) {
         val map = strips.getOrPut(uri) { TreeMap() }
         val step = maxOf(500L, durationMs / 180)
-        for (stride in intArrayOf(16, 4, 1)) for (i in 0..(durationMs / step).toInt() step stride) {
+        val folder = java.io.File(context.cacheDir, "miniaturas/${uri.toString().hashCode()}-$durationMs").apply { mkdirs() }
+        for (stride in intArrayOf(16, 4, 1, 1, 1)) for (i in 0..(durationMs / step).toInt() step stride) {
             val ms = i * step
             if (ms in map) continue
             val frame = withContext(thread) {
                 if (closed) null else runCatching {
+                    val saved = java.io.File(folder, "$ms.jpg")
+                    android.graphics.BitmapFactory.decodeFile(saved.path)?.let { return@runCatching it }
                     val reader = readers.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
                     reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160)
+                        ?.also { bitmap -> saved.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) } }
                 }.getOrNull()
             } ?: continue
             map[ms] = frame.asImageBitmap()
@@ -161,6 +165,7 @@ internal fun Filmstrip(
     onScrub: (Long) -> Unit,
     onScrubEnd: () -> Unit,
     onSelect: (Int) -> Unit,
+    onOrder: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -174,6 +179,7 @@ internal fun Filmstrip(
     val scrub by rememberUpdatedState(onScrub)
     val end by rememberUpdatedState(onScrubEnd)
     val select by rememberUpdatedState(onSelect)
+    val order by rememberUpdatedState(onOrder)
     val chosen by rememberUpdatedState(selected)
     val trimStart by rememberUpdatedState(onTrimStart)
     val trim by rememberUpdatedState(onTrim)
@@ -238,6 +244,18 @@ internal fun Filmstrip(
                     shift(edgeMs - ((held - center) / perMsAtDown).toLong())
                 }
 
+                var held = false
+                val hold = scope.launch {
+                    kotlinx.coroutines.delay(viewConfiguration.longPressTimeoutMillis)
+                    if (!held && !moving && !pinched && !wasFlinging) {
+                        val at = now + (down.position.x - size.width / 2f) / perMsAtDown
+                        if (at >= 0 && at <= project.durationMs) project.locate(at.toLong())?.let {
+                            held = true
+                            order(project.clips[it.first].id)
+                        }
+                    }
+                }
+
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -298,6 +316,7 @@ internal fun Filmstrip(
                     }
                 } finally {
                     auto?.cancel()
+                    hold.cancel()
                     if (moving && atStart != null) trimEnd()
                     else if (moving) {
                         val speed = tracker.calculateVelocity().x
