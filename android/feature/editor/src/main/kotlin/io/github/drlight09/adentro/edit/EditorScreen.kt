@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material3.Slider
@@ -115,7 +117,9 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
 
-    val player = remember {
+    var generation by remember { mutableIntStateOf(0) }
+    var retries by remember { mutableIntStateOf(0) }
+    val player = remember(generation) {
         CompositionPlayer.Builder(context)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true,
@@ -129,7 +133,16 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                failure = "La vista previa falló: ${error.errorCodeName}"
+                // Un tirón del teléfono agota el tiempo: se rehace el reproductor, hasta dos veces seguidas.
+                if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT && retries < 2) {
+                    retries++
+                    playing = false
+                    generation++
+                } else failure = "La vista previa falló: ${error.errorCodeName}"
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) retries = 0
             }
         }
         player.addListener(listener)
@@ -189,10 +202,21 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     }
     val ready = remember { mutableStateMapOf<Uri, Uri>() }
     var proxies by remember { mutableStateOf(emptyMap<Uri, Uri>()) }
-    LaunchedEffect(state.sources) { state.sources.forEach { s -> proxy(context, s)?.let { ready[s.uri] = it } } }
+    LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = proxy(context, s)
+        if (copy != null) ready[s.uri] = copy else failed.add(s.uri) } }
     LaunchedEffect(ready.size, dragging, playing) { if (!dragging && !playing) proxies = ready.toMap() }
+    var rate by remember { mutableIntStateOf(0) }
+    var settling by remember { mutableStateOf(false) }
+    val under = timeline.locate(position)
+    val fast = under?.let { (i, ms) ->
+        val c = timeline.clips[i]
+        val s = state.sources[c.source]
+        val same = canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
+        if (same && c.crop == null && c.rotation == 0 && !c.mirror) (ready[s.uri] ?: s.uri) to ms else null
+    }
+    val failed = remember { mutableStateListOf<Uri>() }
     val latestTarget by rememberUpdatedState(target)
-    LaunchedEffect(shown, canvas, proxies) {
+    LaunchedEffect(player, shown, canvas, proxies) {
         if (state.loading || shown.clips.isEmpty()) return@LaunchedEffect
         if (shown === timeline) position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
@@ -226,9 +250,17 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     LaunchedEffect(target, edgeClip != null) { if (edgeClip != null) seeks.trySend(target) }
     LaunchedEffect(state.sources) { state.sources.forEach { frames.prepare(context, it.uri, it.durationMs) } }
 
+    LaunchedEffect(settling) {
+        if (settling) {
+            delay(120)
+            withTimeoutOrNull(1500) { while (player.playbackState == Player.STATE_BUFFERING) delay(16) }
+            settling = false
+        }
+    }
+
     fun seek(ms: Long) {
         position = ms.coerceIn(0, model.state.value.timeline.durationMs)
-        seeks.trySend(position)
+        if (!dragging || fast == null) seeks.trySend(position)
     }
 
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
@@ -277,8 +309,16 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     Modifier.fillMaxSize().padding(if (draft != null) 12.dp else 0.dp),
                 ) {
                     if (draft != null && shape != null) CropOverlay(draft, shape) { crop = it }
+                    else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing) { rate = it }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    if (state.sources.any { it.uri !in ready && it.uri !in failed }) Text("Preparando vista fluida…", color = Color.Gray, fontSize = 11.sp)
+                    else if (failed.isNotEmpty()) Text("Sin vista fluida: no se pudo crear la copia", color = Color.Gray, fontSize = 11.sp)
+                    Text(
+                        (if (fast == null) "Arrastre normal" else if (fast.first.scheme == "file") "Arrastre rápido · copia" else "Arrastre rápido · original") + " · $rate c/s",
+                        color = Color.Gray, fontSize = 11.sp,
+                    )
+                    if (failure != null) TextButton(onClick = { failure = null; retries = 0; generation++ }) { Text("Reintentar") }
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (export.running) LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth())
@@ -455,6 +495,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 onScrubEnd = {
                     dragging = false
                     player.setScrubbingModeEnabled(false)
+                    settling = true // la capa se queda hasta que el reproductor principal llegue
                     seeks.trySend(position) // cuadro exacto al soltar
                 },
                 onSelect = ::tap,
