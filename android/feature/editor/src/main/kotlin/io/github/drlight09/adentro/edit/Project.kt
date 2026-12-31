@@ -90,14 +90,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private var saving: Job? = null
 
     /** Retoma el borrador de este video, si lo hay, y desde ahí guarda cada cambio. */
-    fun open(uri: Uri) {
+    fun open(uri: Uri, project: String) {
         if (drafts != null) {
-            if (!Drafts.removed.remove(uri.toString())) return
+            if (!Drafts.removed.remove(project)) return
             // Se borró desde Proyectos: se empieza de cero.
             saving?.cancel()
             mutable.value = ProjectState()
         }
-        val store = Drafts(getApplication(), uri).also { drafts = it }
+        val store = Drafts(getApplication(), project).also { drafts = it }
         mutable.update { it.copy(loading = true) }
         viewModelScope.launch {
             val restored = withContext(Dispatchers.IO) {
@@ -285,7 +285,9 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
         if (clip.volume != 100) audio += androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
             for (n in 1..2) putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(clip.volume / 100f))
         }
-        edited.setEffects(Effects(audio, video))
+        val restore = if ((proxies[source.uri] ?: source.uri) == source.uri) null else androidx.media3.effect.Presentation.createForWidthAndHeight(
+            source.width, source.height, androidx.media3.effect.Presentation.LAYOUT_STRETCH_TO_FIT)
+        edited.setEffects(Effects(audio, listOfNotNull(restore) + video))
         edited.build()
     }
     val result = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))

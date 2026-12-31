@@ -103,20 +103,20 @@ private val speeds = listOf(0.25f, 0.5f, 1f, 1.5f, 2f, 4f)
 
 /** Prueba técnica del editor: la vista previa usa CompositionPlayer y la exportación, Transformer. */
 @Composable
-fun EditorScreen(uri: Uri, onClose: () -> Unit) {
+fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    val model: EditorViewModel = viewModel(key = uri.toString())
+    val model: EditorViewModel = viewModel(key = project)
     val state by model.state.collectAsStateWithLifecycle()
     val export by Exporter.state.collectAsStateWithLifecycle()
-    LaunchedEffect(uri) { model.open(uri) }
+    LaunchedEffect(uri) { model.open(uri, project) }
     var leaving by remember { mutableStateOf(false) }
     var discarded by remember { mutableStateOf(false) }
     fun close() { if (state.loading || state.timeline.clips.isEmpty()) onClose() else leaving = true }
     BackHandler { close() }
 
     val saved = remember { context.getSharedPreferences("posiciones", 0) }
-    var position by rememberSaveable(uri.toString()) { mutableLongStateOf(saved.getLong(uri.toString(), 0L)) }
-    DisposableEffect(uri) { onDispose { if (!discarded) saved.edit().putLong(uri.toString(), position).apply() } }
+    var position by rememberSaveable(project) { mutableLongStateOf(saved.getLong(project, 0L)) }
+    DisposableEffect(project) { onDispose { if (!discarded) saved.edit().putLong(project, position).apply() } }
     var playing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -156,7 +156,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         }
     }
     LifecycleStartEffect(player) {
-        onStopOrDispose { player.pause(); if (!discarded) saved.edit().putLong(uri.toString(), position).apply() }
+        onStopOrDispose { player.pause(); if (!discarded) saved.edit().putLong(project, position).apply() }
     }
 
     val preview = remember(player) {
@@ -221,6 +221,11 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = if (s.still) s.uri else proxy(context, s)
         if (copy != null) ready[s.uri] = copy else failed.add(s.uri) } }
     LaunchedEffect(ready.size, dragging, playing) { if (!dragging && !playing) proxies = ready.toMap() }
+    // Modo de pruebas oculto: cinco toques sobre el tiempo actual.
+    var testing by rememberSaveable { mutableStateOf(false) }
+    var taps by remember { mutableIntStateOf(0) }
+    var method by rememberSaveable { mutableIntStateOf(0) }
+    val methods = listOf("Copia", "Original", "Sin capa", "Superficie directa")
     var rate by remember { mutableIntStateOf(0) }
     var settling by remember { mutableStateOf(false) }
     val under = timeline.locate(position)
@@ -229,7 +234,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
         val s = state.sources[c.source]
         if (c.holdMs > 0) return@let null
         val same = canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
-        if (same && c.crop == null && c.rotation == 0 && !c.mirror) (ready[s.uri] ?: s.uri) to ms else null
+        if (method != 2 && same && c.crop == null && c.rotation == 0 && !c.mirror) (if (method == 1) s.uri else ready[s.uri] ?: s.uri) to ms else null
     }
     val latestTarget by rememberUpdatedState(target)
     LaunchedEffect(player, shown, canvas, proxies) {
@@ -333,15 +338,13 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     Modifier.fillMaxSize().padding(if (draft != null) 12.dp else 0.dp),
                 ) {
                     if (draft != null && shape != null) CropOverlay(draft, shape) { crop = it }
-                    else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing) { rate = it }
+                    else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing, method == 3) { rate = it }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    if (state.sources.any { it.uri !in ready && it.uri !in failed }) Text("Preparando vista fluida…", color = Color.Gray, fontSize = 11.sp)
-                    else if (failed.isNotEmpty()) Text("Sin vista fluida: no se pudo crear la copia", color = Color.Gray, fontSize = 11.sp)
-                    Text(
-                        (if (fast == null) "Arrastre normal" else if (fast.first.scheme == "file") "Arrastre rápido · copia" else "Arrastre rápido · original") + " · $rate c/s",
-                        color = Color.Gray, fontSize = 11.sp,
-                    )
+                    if (testing) TextButton(onClick = { method = (method + 1) % methods.size }) {
+                        val copy = if (failed.isNotEmpty()) "copia falló" else if (state.sources.all { it.uri in ready }) "copia lista" else "creando copia"
+                        Text("Prueba: ${methods[method]} · $rate c/s · $copy" + if (fast == null) " · sin capa" else "", fontSize = 11.sp)
+                    }
                     if (failure != null) TextButton(onClick = { failure = null; retries = 0; generation++ }) { Text("Reintentar") }
                     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     (failure ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -571,7 +574,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     }
                 }
                 Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(time(position.coerceAtLeast(0)), Modifier.align(Alignment.Center), color = Color.White)
+                    Text(time(position.coerceAtLeast(0)), Modifier.align(Alignment.Center).clickable { if (++taps % 5 == 0) { testing = !testing; if (!testing) method = 0 } }, color = Color.White)
                     Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
                 }
                         }
@@ -609,7 +612,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 dismissButton = {
                     TextButton(onClick = {
                         discarded = true
-                        saved.edit().remove(uri.toString()).apply()
+                        saved.edit().remove(project).apply()
                         model.discard()
                         leaving = false
                         onClose()

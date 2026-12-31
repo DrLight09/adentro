@@ -6,6 +6,8 @@ Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas*
 Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
+- **31 dic, arrastre (sin compilar ni probar):** copia en múltiplos de 16 para evitar el corrimiento; sin letreros; modo de pruebas (5 toques en el tiempo): Copia, Original, Sin capa, Superficie directa.
+- **30 dic, proyectos separados (sin compilar ni probar):** cada edición nueva tiene su propio id; el mismo video puede estar en varios proyectos. Solo Proyectos continúa una edición.
 - **30 dic, 10 mejoras (sin compilar ni probar):** corte previo con reproducción, barra, flechas verdes y recortado atenuado (`Clip.originMs`); avisos de deshacer/rehacer/sonido (`Changes.kt`); duración sujeta al bloque; se suelta la selección al salir del bloque.
 - **30 dic, rediseño parte 3 (sin compilar ni probar):** Herramientas, Proyectos y grupos de Duplicados en tarjetas, carpetas con miniatura, tema en Ajustes como botones. Las partes 1 y 2 compilaron. Falta: Exportar como pantalla aparte, visor, comparar, Comprimir, iconos de la barra y de las tarjetas.
 - **30 dic, rediseño parte 2 (sin compilar ni probar):** Álbumes (`gallery/Albums.kt`) con portadas, buscador, filtros, orden, fijar, cambiar portada y ocultar (preferencias `albumes`).

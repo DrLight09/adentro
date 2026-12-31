@@ -8,7 +8,6 @@ import io.github.drlight09.adentro.editor.Clip
 import io.github.drlight09.adentro.editor.Format
 import io.github.drlight09.adentro.editor.Timeline
 import java.io.File
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -22,16 +21,9 @@ private fun folder(context: Context) = File(context.filesDir, "borradores").appl
 /** El nombre va aparte: así el autoguardado no lo pisa. */
 private fun nameFile(draft: File) = File(draft.parentFile, draft.nameWithoutExtension + ".nombre")
 
-/** Un borrador por video de partida, en el almacenamiento privado de la app. No copia los videos. */
-internal class Drafts(context: Context, uri: Uri) {
-    private val file: AtomicFile
-    private val key = uri.toString()
-
-    init {
-        val name = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        file = AtomicFile(File(folder(context), "$name.json"))
-    }
+/** Un archivo por proyecto: el mismo video puede tener varios. No copia los videos. */
+internal class Drafts(context: Context, private val key: String) {
+    private val file = AtomicFile(File(folder(context), "$key.json"))
 
     companion object {
         /** Borrados en esta sesión: el editor no debe reutilizar lo que tenía en memoria. */
@@ -52,7 +44,7 @@ internal class Drafts(context: Context, uri: Uri) {
         fun delete(entry: DraftEntry) {
             AtomicFile(entry.file).delete()
             nameFile(entry.file).delete()
-            removed += entry.uri.toString()
+            removed += entry.file.nameWithoutExtension
         }
     }
 

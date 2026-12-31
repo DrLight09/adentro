@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 /** Videos en edición. [refresh] cambia al abrir o cerrar el editor para volver a leer la lista. */
 @Composable
-fun ProjectsScreen(refresh: Any?, onOpen: (Uri) -> Unit) {
+fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
     val context = LocalContext.current
     var changes by remember { mutableIntStateOf(0) }
     val drafts by produceState<List<DraftEntry>?>(null, refresh, changes) {
@@ -70,7 +70,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri) -> Unit) {
             var menu by remember { mutableStateOf(false) }
             androidx.compose.material3.Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable { onOpen(draft.uri) },
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable { onOpen(draft.uri, draft.file.nameWithoutExtension) },
                 color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

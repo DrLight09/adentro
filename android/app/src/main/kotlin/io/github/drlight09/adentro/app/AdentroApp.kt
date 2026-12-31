@@ -57,7 +57,7 @@ fun AdentroApp(
         if (shared != null) {
             settings = false
             duplicates = false
-            editing = shared
+            editing = newProject(shared.toString())
             onSharedOpened()
         }
     }
@@ -85,7 +85,7 @@ fun AdentroApp(
     var viewing by rememberSaveable { mutableStateOf(-1L) }
     var viewingAlbum by rememberSaveable { mutableStateOf<Long?>(null) }
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) editing = uri.toString()
+        if (uri != null) editing = newProject(uri.toString())
     }
 
     var compressing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -119,7 +119,7 @@ fun AdentroApp(
                         onEditVideo = { pickVideo.launch(arrayOf("video/*")) },
                         onCompress = { pickToCompress.launch(arrayOf("video/*")) },
                     )
-                    Tab.PROJECTS -> ProjectsScreen(refresh = editing, onOpen = { editing = it.toString() })
+                    Tab.PROJECTS -> ProjectsScreen(refresh = editing, onOpen = { uri, id -> editing = "$id\n$uri" })
                 }
             }
         }
@@ -133,10 +133,13 @@ fun AdentroApp(
                 state.items.filter { if (viewingAlbum == null) it.albumId !in hidden else it.albumId == viewingAlbum }
             }
             if (items.isNotEmpty()) ViewerScreen(
-                items, viewing, onClose = { viewing = -1L }, onEdit = { editing = it.uri.toString() },
+                items, viewing, onClose = { viewing = -1L }, onEdit = { editing = newProject(it.uri.toString()) },
             )
         }
         compressing?.let { CompressScreen(Uri.parse(it), onClose = { compressing = null }) }
-        editing?.let { key(it) { EditorScreen(Uri.parse(it), onClose = { editing = null }) } }
+        editing?.let { key(it) { val (id, uri) = it.split('\n', limit = 2); EditorScreen(Uri.parse(uri), id, onClose = { editing = null }) } }
     }
 }
+
+/** Cada edición nueva es un proyecto aparte, aunque sea del mismo video. */
+private fun newProject(uri: String) = "${java.util.UUID.randomUUID()}\n$uri"

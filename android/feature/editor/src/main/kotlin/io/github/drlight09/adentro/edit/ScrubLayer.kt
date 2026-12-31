@@ -19,7 +19,7 @@ import androidx.media3.exoplayer.SeekParameters
  * composición. Solo decodifica durante el arrastre (y hasta que [active] se apague).
  */
 @Composable
-internal fun ScrubLayer(uri: Uri, sourceMs: Long, active: Boolean, playing: Boolean, onRate: (Int) -> Unit) {
+internal fun ScrubLayer(uri: Uri, sourceMs: Long, active: Boolean, playing: Boolean, direct: Boolean, onRate: (Int) -> Unit) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     val player = remember {
@@ -57,9 +57,15 @@ internal fun ScrubLayer(uri: Uri, sourceMs: Long, active: Boolean, playing: Bool
             onRate(frames.get())
         }
     }
-    // Nunca alfa 0: la superficie debe existir antes de empezar a arrastrar.
-    AndroidView(
-        factory = { TextureView(it).also(player::setVideoTextureView) },
-        modifier = Modifier.fillMaxSize().alpha(if (active && visible) 1f else 0.005f),
-    )
+    key(direct) {
+        if (direct) AndroidView(
+            factory = { android.view.SurfaceView(it).apply { setZOrderMediaOverlay(true) }.also(player::setVideoSurfaceView) },
+            update = { it.visibility = if (active) android.view.View.VISIBLE else android.view.View.INVISIBLE },
+            modifier = Modifier.fillMaxSize(),
+        ) else AndroidView(
+            // Nunca alfa 0: la superficie debe existir antes de empezar a arrastrar.
+            factory = { TextureView(it).also(player::setVideoTextureView) },
+            modifier = Modifier.fillMaxSize().alpha(if (active && visible) 1f else 0.005f),
+        )
+    }
 }

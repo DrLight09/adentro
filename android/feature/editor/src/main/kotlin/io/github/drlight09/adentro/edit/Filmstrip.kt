@@ -1,5 +1,8 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -408,7 +411,10 @@ internal fun Filmstrip(
         }
         val start = width / 2 - position * perMs
         TextButton(onClick = onMuteAll, modifier = at(start - with(density) { 110.dp.toPx() }).height(64.dp)) {
-            Text(if (timeline.muted) "🔇 Activar" else "🔊 Silenciar", color = Color.White, fontSize = 11.sp, maxLines = 1, softWrap = false)
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SpeakerIcon(timeline.muted)
+                Text(if (timeline.muted) "Activar" else "Silenciar", color = Color(0xFF8E8E8E), fontSize = 11.sp, maxLines = 1, softWrap = false)
+            }
         }
         // Regla: una marca cada tantos segundos según la escala.
         val every = listOf(1, 2, 5, 10, 30, 60, 300).firstOrNull { it * perSecond >= 70 } ?: 600
@@ -421,5 +427,21 @@ internal fun Filmstrip(
             )
         }
         Box(Modifier.align(Alignment.TopCenter).width(3.dp).height(68.dp).background(Color.White))
+    }
+}
+
+/** Altavoz relleno: con ondas si hay sonido, con aspa si todo está silenciado. */
+@Composable
+private fun SpeakerIcon(muted: Boolean) {
+    fun path(d: String) = androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath()
+    val body = remember { path("M3 9H7L13 4V20L7 15H3Z") }
+    val marks = remember(muted) { path(if (muted) "M16 9L22 15M22 9L16 15" else "M16 9Q18.5 12 16 15M19 6Q24 12 19 18") }
+    val tint = Color(0xFFBDBDBD)
+    Canvas(Modifier.size(28.dp)) {
+        val k = size.width / 24f
+        drawContext.transform.scale(k, k, Offset.Zero)
+        drawPath(body, tint)
+        drawPath(body, tint, style = Stroke(1.5f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawPath(marks, tint, style = Stroke(2f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }

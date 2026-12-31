@@ -14,7 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 /** Copia ligera para la vista previa: todos los cuadros son clave, así buscar (también hacia atrás) decodifica uno solo. La exportación usa el original. */
 internal suspend fun proxy(context: Context, source: SourceInfo): Uri? {
     val folder = File(context.cacheDir, "copias").apply { mkdirs() }
-    val done = File(folder, "${source.uri.toString().hashCode()}-${source.durationMs}.mp4")
+    val done = File(folder, "${source.uri.toString().hashCode()}-${source.durationMs}-v2.mp4")
     if (done.exists()) return Uri.fromFile(done)
     val part = File(folder, done.name + ".part")
     return suspendCancellableCoroutine { next ->
@@ -30,8 +30,10 @@ internal suspend fun proxy(context: Context, source: SourceInfo): Uri? {
                 }
             }).build()
         val item = EditedMediaItem.Builder(MediaItem.fromUri(source.uri))
-        if (minOf(source.width, source.height) > 540)
-            item.setEffects(Effects(emptyList(), listOf(Presentation.createForShortSide(540))))
+        val scale = minOf(1f, 544f / minOf(source.width, source.height))
+        fun aligned(side: Int) = maxOf(16, Math.round(side * scale / 16f) * 16)
+        item.setEffects(Effects(emptyList(), listOf(
+            Presentation.createForWidthAndHeight(aligned(source.width), aligned(source.height), Presentation.LAYOUT_STRETCH_TO_FIT))))
         next.invokeOnCancellation { transformer.cancel(); part.delete() }
         transformer.start(item.build(), part.path)
     }
