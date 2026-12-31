@@ -6,10 +6,20 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** La «lona»: proporción del resultado (0 = la del primer tramo) y si el video la rellena. */
-data class Format(val ratio: Float = 0f, val fill: Boolean = false)
+data class Format(val ratio: Float = 0f, val fill: Boolean = false, val color: Int = BLACK)
+
+/** Color de los bordes, en ARGB. */
+const val BLACK = -0x1000000
 
 /** Rectángulo en fracciones del cuadro, con el origen arriba a la izquierda. */
 data class Area(val x: Float = 0f, val y: Float = 0f, val w: Float = 1f, val h: Float = 1f) {
+    /** El mismo recorte visto en el cuadro volteado de izquierda a derecha. */
+    fun mirrored() = copy(x = (1f - x - w).coerceAtLeast(0f))
+
+    /** El mismo recorte visto en el cuadro girado un cuarto de vuelta. */
+    fun turned(clockwise: Boolean) =
+        if (clockwise) Area((1f - y - h).coerceAtLeast(0f), x, h, w) else Area(y, (1f - x - w).coerceAtLeast(0f), h, w)
+
     fun move(dx: Float, dy: Float) = copy(x = (x + dx).coerceIn(0f, 1f - w), y = (y + dy).coerceIn(0f, 1f - h))
 
     /**

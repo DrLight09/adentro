@@ -107,9 +107,9 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
         return base.copy(clips = base.clips.take(place) + frozen + base.clips.drop(place), nextId = base.nextId + 1)
     }
 
-    fun rotate(id: Int) = change(id) { it.copy(rotation = (it.rotation + 90) % 360, crop = null) }
+    fun rotate(id: Int) = change(id) { it.copy(rotation = (it.rotation + 90) % 360, crop = it.crop?.turned(!it.mirror)) }
 
-    fun flip(id: Int) = change(id) { it.copy(mirror = !it.mirror, crop = null) }
+    fun flip(id: Int) = change(id) { it.copy(mirror = !it.mirror, crop = it.crop?.mirrored()) }
 
     fun crop(id: Int, area: Area?) = change(id) { it.copy(crop = area) }
 

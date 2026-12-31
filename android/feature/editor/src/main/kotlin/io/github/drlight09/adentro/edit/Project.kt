@@ -301,7 +301,11 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
             video += Crop(2 * it.x - 1, minOf(1f, 2 * (it.x + it.w) - 1), maxOf(-1f, 1 - 2 * (it.y + it.h)), 1 - 2 * it.y)
         }
         val (w, h) = clip.visible(source.size)
-        if (source.uri in proxies || w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
+        val bordered = !timeline.format.fill && timeline.format.color != io.github.drlight09.adentro.editor.BLACK &&
+            kotlin.math.abs(w / h - size.width.toFloat() / size.height) > 0.005f
+        // Media3 solo pone bordes negros: para otro color se dibuja aquí.
+        if (bordered) video += ColorBorders(size.width, size.height, timeline.format.color)
+        else if (source.uri in proxies || w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
             size.width, size.height,
             if (timeline.format.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT,
         )

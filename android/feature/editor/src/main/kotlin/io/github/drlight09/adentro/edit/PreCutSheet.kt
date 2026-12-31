@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +92,9 @@ internal fun PreCutSheet(
     val seek by rememberUpdatedState(onSeek)
     var typing by remember { mutableStateOf<Boolean?>(null) } // false: inicio, true: final
     var asLength by remember { mutableStateOf(false) }
-    val teal = Color(0xFF6FE0B8)
+    val teal = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
+    val paper = MaterialTheme.colorScheme.surface
 
     fun moved(d: PreCutDraft, onB: Boolean, ms: Long): PreCutDraft {
         val at = ((ms / frame).roundToLong() * frame).roundToLong()
@@ -111,18 +114,18 @@ internal fun PreCutSheet(
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             names.forEach { (name, mode) ->
                 TextButton(onClick = { onChange(PreCutDraft.start(clip, mode)) }, Modifier.weight(1f)) {
-                    Text(name, color = Color.White, textDecoration = if (draft.mode == mode) TextDecoration.Underline else null)
+                    Text(name, color = ink, textDecoration = if (draft.mode == mode) TextDecoration.Underline else null)
                 }
             }
-            TextButton(onClick = onApply) { Text("✓", color = Color.White, fontSize = 26.sp) }
+            TextButton(onClick = onApply) { Text("✓", color = ink, fontSize = 26.sp) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             @Composable
             fun time(ms: Long, second: Boolean) = Text(shownAt(ms), Modifier.clickable { typing = second }.padding(8.dp),
                 color = teal, textDecoration = TextDecoration.Underline)
             time(draft.a, false)
-            Text(shownAt(playhead.coerceIn(lo, hi)), Modifier.padding(8.dp), color = Color.Gray)
-            if (split) Text(shownAt(hi), Modifier.padding(8.dp), color = Color.Gray) else time(draft.b, true)
+            Text(shownAt(playhead.coerceIn(lo, hi)), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (split) Text(shownAt(hi), Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) else time(draft.b, true)
         }
         frames.version // redibuja cuando llegan más miniaturas
         Canvas(
@@ -176,8 +179,8 @@ internal fun PreCutSheet(
                 PreCutMode.SPLIT -> Unit
             }
             fun handle(left: Float, second: Boolean) {
-                drawRoundRect(Color.White, Offset(left, 0f), Size(side, size.height), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
-                val color = if (draft.picked && draft.onB == second) Color(0xFF12A150) else Color(0xFF222222)
+                drawRoundRect(ink, Offset(left, 0f), Size(side, size.height), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                val color = if (draft.picked && draft.onB == second) Color(0xFF12A150) else paper
                 val tip = left + side * if (second) 0.62f else 0.38f
                 val back = left + side * if (second) 0.38f else 0.62f
                 drawLine(color, Offset(back, size.height * 0.38f), Offset(tip, size.height * 0.5f), 3.dp.toPx())
@@ -185,13 +188,13 @@ internal fun PreCutSheet(
             }
             if (!split) { handle(x(draft.a) - side, false); handle(x(draft.b), true) }
             val line = if (split) draft.a else playhead.coerceIn(lo, hi)
-            drawRect(Color.White, Offset(x(line) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
+            drawRect(ink, Offset(x(line) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
         }
         val total = timeline.precut(draft.id, draft.mode, draft.a, draft.b).timeline.durationMs - timeline.durationMs + clip.outputMs
-        Text("Total ${seconds(total.toDouble())}", Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 6.dp), color = Color.Gray)
+        Text("Total ${seconds(total.toDouble())}", Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-            TextButton(onClick = { stepBy(-step) }) { Text("⇤ Fotograma ant.", color = Color.White) }
-            TextButton(onClick = { stepBy(step) }) { Text("Fotograma sig. ⇥", color = Color.White) }
+            TextButton(onClick = { stepBy(-step) }) { Text("⇤ Fotograma ant.", color = ink) }
+            TextButton(onClick = { stepBy(step) }) { Text("Fotograma sig. ⇥", color = ink) }
         }
     }
 
@@ -212,7 +215,7 @@ internal fun PreCutSheet(
                         androidx.compose.material3.OutlinedTextField(minutes, { minutes = it }, Modifier.weight(1f), singleLine = true, label = { Text("min") })
                         androidx.compose.material3.OutlinedTextField(secs, { secs = it }, Modifier.weight(1f), singleLine = true, label = { Text("seg") })
                     }
-                    Text("Máximo ${seconds(length / clip.speed.toDouble())}", color = Color.Gray)
+                    Text("Máximo ${seconds(length / clip.speed.toDouble())}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = {

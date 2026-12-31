@@ -70,8 +70,8 @@ class OutputTest {
         assertEquals(Size(720, 1280), two.outputSize { sizes[it.source] })
     }
 
-    @Test fun girarQuitaElEncuadreYSepararNoHeredaLaLona() {
-        assertEquals(null, base.crop(1, Area(w = 0.5f)).rotate(1).clips.single().crop)
+    @Test fun girarConservaElEncuadreYSepararNoHeredaLaLona() {
+        assertEquals(Area(0f, 0f, 1f, 0.5f), base.crop(1, Area(w = 0.5f)).rotate(1).clips.single().crop)
         assertEquals(listOf(Format(fill = true), Format(fill = true)), base.split(4_000).format(Format(1f)).apart().map { it.format })
     }
 }

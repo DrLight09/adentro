@@ -126,8 +126,8 @@ internal fun CropControls(
                 valueRange = 0f..maxOf(1f, length.toFloat()), modifier = Modifier.weight(1f),
             )
         }
-        Text("${(area.w * pixels.first).roundToInt()} × ${(area.h * pixels.second).roundToInt()}", color = Color.White)
-        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        Text("${(area.w * pixels.first).roundToInt()} × ${(area.h * pixels.second).roundToInt()}", color = MaterialTheme.colorScheme.onSurface)
+        if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row {
             TextButton(onClick = onRotate) { Text("Girar 90°") }
             TextButton(onClick = onFlip) { Text("Voltear") }

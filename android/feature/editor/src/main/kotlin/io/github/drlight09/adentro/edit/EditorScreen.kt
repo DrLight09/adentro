@@ -83,7 +83,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -388,7 +387,8 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
         model.select(timeline.nextId) // siempre el de la derecha
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFF6B4A), onPrimary = Color(0xFF210A04), background = Color(0xFF110F14), surface = Color(0xFF110F14), surfaceContainer = Color(0xFF1C1922))) {
+    MaterialTheme {
+        val back = MaterialTheme.colorScheme.background
         Surface(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
             val video: @Composable (Modifier) -> Unit = { area ->
@@ -402,7 +402,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                     cover?.let { shot ->
                         val image = shot.asImageBitmap()
                         val at = coverAt
-                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().background(Color(0xFF110F14))) {
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().background(back)) {
                             drawImage(
                                 image,
                                 dstOffset = androidx.compose.ui.unit.IntOffset((at.x * size.width).roundToInt(), (at.y * size.height).roundToInt()),
@@ -483,8 +483,16 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                             crop = null
                             beforeCrop?.let { old -> model.edit { t -> t.copy(clips = t.clips.map { if (it.id == old.id) old else it }) } }
                         },
-                        onRotate = { hide { it.oriented(90, false) }; model.edit { it.rotate(framing.id) }; crop = CropDraft(framing.id, Area()) },
-                        onFlip = { hide { it.oriented(0, true) }; model.edit { it.flip(framing.id) }; crop = CropDraft(framing.id, Area()) },
+                        onRotate = {
+                            hide { it.oriented(90, false) }
+                            crop = CropDraft(framing.id, framing.area.turned(!cropClip.mirror), if (framing.ratio > 0) 1 / framing.ratio else 0f)
+                            model.edit { it.rotate(framing.id) }
+                        },
+                        onFlip = {
+                            hide { it.oriented(0, true) }
+                            crop = framing.copy(area = framing.area.mirrored())
+                            model.edit { it.flip(framing.id) }
+                        },
                     )
                     return@dock
                 }
@@ -561,7 +569,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                                     Slider(level, { level = if (abs(it - 100) < 4) 100f else it }, Modifier.weight(1f), valueRange = 0f..200f, onValueChangeFinished = { apply(level) })
                                     TextButton(onClick = { apply(level + 1) }) { Text("+") }
                                 }
-                                Text("▲ 100 · original", Modifier.align(Alignment.CenterHorizontally), color = Color.Gray, fontSize = 11.sp)
+                                Text("▲ 100 · original", Modifier.align(Alignment.CenterHorizontally), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                             if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
                         }
@@ -660,13 +668,13 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                     }
                 }
                 Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(time(position.coerceAtLeast(0)), Modifier.align(Alignment.Center).clickable { if (++taps % 5 == 0) { testing = !testing; if (!testing) method = 0 } }, color = Color.White)
-                    Text(time(duration), Modifier.align(Alignment.CenterEnd), color = Color.Gray)
+                    Text(time(position.coerceAtLeast(0)), Modifier.align(Alignment.Center).clickable { if (++taps % 5 == 0) { testing = !testing; if (!testing) method = 0 } }, color = MaterialTheme.colorScheme.onSurface)
+                    Text(time(duration), Modifier.align(Alignment.CenterEnd), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                         }
             val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    TextButton(onClick = { player.pause(); close() }) { Text("✕  Cerrar", color = Color.White) }
+                    TextButton(onClick = { player.pause(); close() }) { Text("✕  Cerrar", color = MaterialTheme.colorScheme.onSurface) }
                     androidx.compose.material3.Button(enabled = clip != null, onClick = {
                         player.pause()
                         panel = null
@@ -715,7 +723,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
             if (exporting) Surface(Modifier.fillMaxSize()) {
                 BackHandler { exporting = false }
                 Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { exporting = false }) { Text("←  Exportar video", color = Color.White) }
+                    TextButton(onClick = { exporting = false }) { Text("←  Exportar video", color = MaterialTheme.colorScheme.onSurface) }
                     timeline.clips.firstOrNull()?.let { first ->
                         frames.nearest(state.sources[first.source].uri, first.startMs)?.let {
                             Image(it, null, Modifier.fillMaxWidth().height(220.dp).padding(12.dp), contentScale = ContentScale.Fit)
@@ -745,7 +753,7 @@ private fun Shape(path: String, label: String, tint: Color) {
 
 @Composable
 private fun Glyph(path: String, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) { Shape(path, label, if (enabled) Color.White else Color.DarkGray) }
+    IconButton(onClick = onClick, enabled = enabled) { Shape(path, label, if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)) }
 }
 
 @Composable
@@ -754,8 +762,8 @@ private fun Tool(path: String, label: String, enabled: Boolean = true, onClick: 
         Modifier.clickable(enabled = enabled, onClick = onClick).width(78.dp).padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Shape(path, label, if (enabled) Color.White else Color.DarkGray)
-        Text(label, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+        Shape(path, label, if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f))
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
     }
 }
 

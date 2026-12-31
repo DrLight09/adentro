@@ -38,6 +38,13 @@ internal fun FormatPanel(format: Format, onChange: (Format) -> Unit) {
         onChange(format.copy(ratio = it))
     }
     Choices(listOf("Ajustar" to false, "Rellenar" to true), format.fill) { onChange(format.copy(fill = it)) }
+    if (!format.fill) {
+        Text("Color de los bordes", Modifier.padding(horizontal = 12.dp))
+        Choices(listOf(
+            "Negro" to -0x1000000, "Blanco" to -0x1, "Gris" to -0x7f7f80, "Crema" to -0x0b0e16,
+            "Rojo" to -0x1ab7b3, "Azul" to -0xda9c15, "Verde" to -0xed5eb0,
+        ), format.color) { onChange(format.copy(color = it)) }
+    }
 }
 
 /** Resolución, calidad y salida, con el peso aproximado. */

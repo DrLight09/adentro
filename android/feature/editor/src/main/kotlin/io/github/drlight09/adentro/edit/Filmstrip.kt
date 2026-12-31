@@ -195,6 +195,9 @@ internal fun Filmstrip(
     val shift by rememberUpdatedState(onShift)
     val files by rememberUpdatedState(sources)
 
+    val ink = MaterialTheme.colorScheme.onSurface
+    val paper = MaterialTheme.colorScheme.surface
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(86.dp).clipToBounds().pointerInput(Unit) {
             awaitEachGesture {
@@ -386,7 +389,7 @@ internal fun Filmstrip(
             val tab = with(density) { 22.dp.toPx() }
             // Se dibuja en lienzo: una caja quedaría recortada al ancho de la pantalla.
             Canvas(Modifier.fillMaxWidth().height(64.dp)) {
-                drawRect(Color.White, Offset(left, 0f), androidx.compose.ui.geometry.Size(length, size.height), style = Stroke(3.dp.toPx()))
+                drawRect(ink, Offset(left, 0f), androidx.compose.ui.geometry.Size(length, size.height), style = Stroke(3.dp.toPx()))
             }
             Box(at(left + length - with(density) { 46.dp.toPx() })) {
                 Text(
@@ -396,8 +399,8 @@ internal fun Filmstrip(
             }
             // Pestañas por fuera del bloque, encima de los vecinos.
             (if (clip.holdMs > 0) emptyList() else listOf(left - tab to "❮", left + length to "❯")).forEach { (x, mark) ->
-                Box(at(x).width(22.dp).height(64.dp).background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) {
-                    Text(mark, color = Color.Black)
+                Box(at(x).width(22.dp).height(64.dp).background(ink, RoundedCornerShape(8.dp)), Alignment.Center) {
+                    Text(mark, color = paper)
                 }
             }
         }
@@ -406,7 +409,7 @@ internal fun Filmstrip(
             var edge = 0L
             timeline.clips.dropLast(1).forEach {
                 edge += it.outputMs
-                drawCircle(Color.White, 5.dp.toPx(), Offset(width / 2 + (edge - position) * perMs, 71.dp.toPx()))
+                drawCircle(ink, 5.dp.toPx(), Offset(width / 2 + (edge - position) * perMs, 71.dp.toPx()))
             }
         }
         val start = width / 2 - position * perMs
@@ -426,7 +429,7 @@ internal fun Filmstrip(
                 modifier = Modifier.offset { IntOffset((start + ms * perMs - 16.dp.toPx()).roundToInt(), 68.dp.roundToPx()) },
             )
         }
-        Box(Modifier.align(Alignment.TopCenter).width(3.dp).height(68.dp).background(Color.White))
+        Box(Modifier.align(Alignment.TopCenter).width(3.dp).height(68.dp).background(ink))
     }
 }
 
@@ -436,7 +439,7 @@ private fun SpeakerIcon(muted: Boolean) {
     fun path(d: String) = androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath()
     val body = remember { path("M3 9H7L13 4V20L7 15H3Z") }
     val marks = remember(muted) { path(if (muted) "M16 9L22 15M22 9L16 15" else "M16 9Q18.5 12 16 15M19 6Q24 12 19 18") }
-    val tint = Color(0xFFBDBDBD)
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(Modifier.size(28.dp)) {
         val k = size.width / 24f
         drawContext.transform.scale(k, k, Offset.Zero)

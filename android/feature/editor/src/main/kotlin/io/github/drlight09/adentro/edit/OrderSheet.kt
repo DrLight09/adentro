@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.material3.MaterialTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -59,7 +60,7 @@ internal fun OrderSheet(
     val scroll: ScrollState = rememberScrollState()
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Text("Mantén pulsado y arrastra para cambiar el orden", color = Color.Gray, fontSize = 12.sp)
+        Text("Mantén pulsado y arrastra para cambiar el orden", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             val side = 80.dp
             val columns = (maxWidth / side).toInt().coerceAtLeast(1)

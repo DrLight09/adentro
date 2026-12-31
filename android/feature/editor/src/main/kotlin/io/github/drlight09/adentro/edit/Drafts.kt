@@ -142,6 +142,7 @@ internal class Drafts(context: Context, private val key: String) {
         .put("nextId", timeline.nextId)
         .put("ratio", timeline.format.ratio.toDouble())
         .put("fill", timeline.format.fill)
+        .put("color", timeline.format.color)
         .put("clips", JSONArray(timeline.clips.map { clip ->
             JSONObject()
                 .put("id", clip.id).put("source", clip.source)
@@ -166,6 +167,6 @@ internal class Drafts(context: Context, private val key: String) {
             )
         },
         json.getInt("nextId"),
-        Format(json.getDouble("ratio").toFloat(), json.getBoolean("fill")),
+        Format(json.getDouble("ratio").toFloat(), json.getBoolean("fill"), json.optInt("color", -0x1000000)),
     )
 }
