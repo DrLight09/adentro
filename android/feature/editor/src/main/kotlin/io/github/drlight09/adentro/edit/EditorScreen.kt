@@ -117,6 +117,8 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     var position by rememberSaveable(project) { mutableLongStateOf(saved.getLong(project, 0L)) }
     DisposableEffect(project) { onDispose { if (!discarded) saved.edit().putLong(project, position).apply() } }
     var playing by remember { mutableStateOf(false) }
+    // Vale para todos los proyectos.
+    var borders by remember { mutableIntStateOf(saved.getInt("color-bordes", io.github.drlight09.adentro.editor.BLACK)) }
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
 
@@ -276,12 +278,12 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
         c.rotation != 0 || c.mirror || c.crop != null ||
             (canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) >= 0.01f)
     }
-    LaunchedEffect(player, shown, canvas, proxies, light) {
+    LaunchedEffect(player, shown, canvas, proxies, light, borders) {
         if (state.loading || shown.clips.isEmpty()) return@LaunchedEffect
         if (shown === timeline) position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
             failure = null
-            preview.load(composition(state.sources, shown, canvas = canvas, proxies = if (light) proxies else emptyMap()), latestTarget)
+            preview.load(composition(state.sources, shown, canvas = canvas, proxies = if (light) proxies else emptyMap(), borders = borders), latestTarget)
         } catch (e: Exception) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
@@ -571,7 +573,11 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                                 }
                                 Text("▲ 100 · original", Modifier.align(Alignment.CenterHorizontally), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
-                            if (panel == "format") FormatPanel(timeline.format) { value -> model.edit { it.format(value) } }
+                            if (panel == "format") FormatPanel(timeline.format, borders, {
+                                hide()
+                                borders = it
+                                saved.edit().putInt("color-bordes", it).apply()
+                            }) { value -> model.edit { it.format(value) } }
                         }
                     } else {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {

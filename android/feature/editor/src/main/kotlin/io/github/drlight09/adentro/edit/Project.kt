@@ -265,7 +265,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
  * La única traducción del proyecto a Media3: la usan la vista previa y la exportación, para que lo que
  * se ve sea lo que sale.
  */
-fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, canvas: io.github.drlight09.adentro.editor.Size? = null, proxies: Map<Uri, Uri> = emptyMap()): Composition {
+fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, canvas: io.github.drlight09.adentro.editor.Size? = null, proxies: Map<Uri, Uri> = emptyMap(),
+    /** Solo para la vista previa. Al exportar no se pasa: los bordes salen negros. */
+    borders: Int = io.github.drlight09.adentro.editor.BLACK): Composition {
     val size = canvas ?: timeline.outputSize(side) { sources[it.source].size }
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
@@ -301,10 +303,10 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
             video += Crop(2 * it.x - 1, minOf(1f, 2 * (it.x + it.w) - 1), maxOf(-1f, 1 - 2 * (it.y + it.h)), 1 - 2 * it.y)
         }
         val (w, h) = clip.visible(source.size)
-        val bordered = !timeline.format.fill && timeline.format.color != io.github.drlight09.adentro.editor.BLACK &&
+        val bordered = !timeline.format.fill && borders != io.github.drlight09.adentro.editor.BLACK &&
             kotlin.math.abs(w / h - size.width.toFloat() / size.height) > 0.005f
         // Media3 solo pone bordes negros: para otro color se dibuja aquí.
-        if (bordered) video += ColorBorders(size.width, size.height, timeline.format.color)
+        if (bordered) video += ColorBorders(size.width, size.height, borders)
         else if (source.uri in proxies || w.toInt() != size.width || h.toInt() != size.height) video += Presentation.createForWidthAndHeight(
             size.width, size.height,
             if (timeline.format.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT,

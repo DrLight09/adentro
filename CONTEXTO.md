@@ -6,6 +6,7 @@ Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas*
 Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
+- **31 dic, color de bordes (sin compilar ni probar):** es solo de la vista previa (ayuda visual, el usuario ve poco con tema oscuro); se guarda para todos los proyectos. Lo exportado lleva borde negro.
 - **31 dic, compilado y probado por el usuario: «todo bien».** Después (sin compilar): el editor sigue el tema claro/oscuro, color de los bordes (`ColorBorders.kt`) y girar o voltear conserva el encuadre.
 - **31 dic, unir videos (sin compilar ni probar en teléfono):** el primer bloque fija proporción y resolución; los demás se ajustan a él (con bordes si hace falta).
 - **31 dic, Proyectos (sin compilar ni probar):** el proyecto sin portada abría bien; la portada se saca del video si Android no da miniatura. Si falta algún video, sale como roto y al tocarlo ofrece borrarlo.

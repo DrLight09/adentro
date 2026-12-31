@@ -6,9 +6,9 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** La «lona»: proporción del resultado (0 = la del primer tramo) y si el video la rellena. */
-data class Format(val ratio: Float = 0f, val fill: Boolean = false, val color: Int = BLACK)
+data class Format(val ratio: Float = 0f, val fill: Boolean = false)
 
-/** Color de los bordes, en ARGB. */
+/** Color normal de los bordes, en ARGB. */
 const val BLACK = -0x1000000
 
 /** Rectángulo en fracciones del cuadro, con el origen arriba a la izquierda. */

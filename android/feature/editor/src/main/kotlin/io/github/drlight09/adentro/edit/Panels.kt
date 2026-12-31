@@ -33,17 +33,17 @@ internal fun <T> Choices(options: List<Pair<String, T>>, selected: T?, onPick: (
 }
 
 @Composable
-internal fun FormatPanel(format: Format, onChange: (Format) -> Unit) {
+internal fun FormatPanel(format: Format, color: Int, onColor: (Int) -> Unit, onChange: (Format) -> Unit) {
     Choices(listOf("Original" to 0f, "9:16" to 9f / 16, "4:5" to 0.8f, "1:1" to 1f, "16:9" to 16f / 9), format.ratio) {
         onChange(format.copy(ratio = it))
     }
     Choices(listOf("Ajustar" to false, "Rellenar" to true), format.fill) { onChange(format.copy(fill = it)) }
     if (!format.fill) {
-        Text("Color de los bordes", Modifier.padding(horizontal = 12.dp))
+        Text("Ver los bordes en color (el video se exporta con borde negro)", Modifier.padding(horizontal = 12.dp))
         Choices(listOf(
             "Negro" to -0x1000000, "Blanco" to -0x1, "Gris" to -0x7f7f80, "Crema" to -0x0b0e16,
             "Rojo" to -0x1ab7b3, "Azul" to -0xda9c15, "Verde" to -0xed5eb0,
-        ), format.color) { onChange(format.copy(color = it)) }
+        ), color, onColor)
     }
 }
 
