@@ -98,7 +98,7 @@ internal fun ExportPlan.job(sources: List<SourceInfo>, part: Timeline, side: Int
 private fun encodable(size: Size, mime: String): Size = runCatching {
     val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         .filter { it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, true) } }
-        .map { it.getCapabilitiesForType(mime).videoCapabilities }
+        .mapNotNull { it.getCapabilitiesForType(mime).videoCapabilities }
     fun up(value: Int, step: Int) = (value + step - 1) / step * step
     encoders.flatMap { encoder ->
         val x = maxOf(16, encoder.widthAlignment)
