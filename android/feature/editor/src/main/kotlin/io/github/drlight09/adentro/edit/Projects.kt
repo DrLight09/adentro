@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.draw.clip
 import android.net.Uri
@@ -56,29 +57,37 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
         item { Text("Proyectos", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium) }
         if (drafts?.isEmpty() == true) item { Text("Aquí aparecen los videos que edites.", Modifier.padding(16.dp)) }
         items(drafts.orEmpty(), key = { it.file.name }) { draft ->
-            val info by produceState<Pair<String, android.graphics.Bitmap?>?>(null, draft.uri) {
+            // Nombre, portada y si siguen todos sus videos.
+            val info by produceState<Triple<String, android.graphics.Bitmap?, Boolean>?>(null, draft.uris, refresh) {
                 value = withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
                     val name = runCatching {
-                        resolver.query(draft.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        context.contentResolver.query(draft.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { if (it.moveToFirst()) it.getString(0) else null }
                     }.getOrNull()
-                    (name ?: "Video no disponible") to runCatching { resolver.loadThumbnail(draft.uri, Size(192, 192), null) }.getOrNull()
+                    val broken = !draft.uris.all { canRead(context, it) }
+                    val cover = if (broken) null else videoThumbnail(context, draft.uri)
+                        ?: android.graphics.BitmapFactory.decodeFile(coverFile(draft.file).path)
+                    Triple(name ?: "Video", cover, broken)
                 }
             }
+            val broken = info?.third == true
             val title = draft.name ?: info?.first.orEmpty()
             var menu by remember { mutableStateOf(false) }
             androidx.compose.material3.Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable { onOpen(draft.uri, draft.file.nameWithoutExtension) },
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable { if (broken) deleting = draft else onOpen(draft.uri, draft.file.nameWithoutExtension) },
                 color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))) {
+                        if (broken) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF3A1D20)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text("⚠", color = androidx.compose.ui.graphics.Color(0xFFFF6B6B), style = MaterialTheme.typography.headlineMedium)
+                        }
                         info?.second?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(title, maxLines = 2)
+                        if (broken) Text("Video no encontrado", color = androidx.compose.ui.graphics.Color(0xFFFF6B6B))
                         Text(DateUtils.getRelativeTimeSpanString(draft.modified).toString(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                     }
                     Box {
@@ -113,7 +122,11 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("¿Borrar este proyecto?") },
-            text = { Text("Se borra el montaje. El video original no se toca.") },
+            text = {
+                val lost = produceState(false, draft) { value = withContext(Dispatchers.IO) { !draft.uris.all { canRead(context, it) } } }.value
+                Text((if (lost) "No encuentro el video de este proyecto: se movió, se borró o ya no hay permiso para leerlo. " else "") +
+                    "Se borra el montaje. Ningún video original se toca.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     Drafts.delete(draft)

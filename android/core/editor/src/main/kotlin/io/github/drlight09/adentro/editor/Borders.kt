@@ -101,8 +101,38 @@ fun contentBox(frames: List<IntArray>, width: Int, height: Int, text: Boolean = 
     val h = height - top - bottom
     val left = trim({ x -> { y -> (top + y) * width + x } }, width, h)
     val right = trim({ x -> { y -> (top + y) * width + width - 1 - x } }, width - left, h)
-    val w = width - left - right
-    return if (w > 0 && h > 0) {
-        Area(left.toFloat() / width, top.toFloat() / height, w.toFloat() / width, h.toFloat() / height)
-    } else null
+    if (width - left - right <= 0 || h <= 0) return null
+
+    /*
+     * Desde ahí, mientras la línea de alguna orilla sea negra en más de la mitad, se quita. Primero la más
+     * negra, para que unas franjas anchas a los lados no hagan parecer negras las filas, ni al revés.
+     */
+    val dark = frames.map { f -> BooleanArray(f.size) { !differs(f[it], 0) } }
+    val cut = intArrayOf(top, bottom, left, right)
+    while (true) {
+        val x0 = cut[2]
+        val x1 = width - cut[3]
+        val y0 = cut[0]
+        val y1 = height - cut[1]
+        var side = -1
+        var most = 0.5f
+        for (s in 0..3) {
+            val vertical = s < 2
+            // Como mucho 45 % por orilla, y siempre queda imagen.
+            if (cut[s] >= (if (vertical) height else width) * 45 / 100 || (if (vertical) y1 - y0 else x1 - x0) <= 1) continue
+            val from = if (vertical) x0 else y0
+            val to = if (vertical) x1 else y1
+            val line = when (s) { 0 -> y0; 1 -> y1 - 1; 2 -> x0; else -> x1 - 1 }
+            // La mediana entre cuadros ignora lo que solo está un momento.
+            val shares = dark.map { d -> (from until to).count { d[if (vertical) line * width + it else it * width + line] }.toFloat() / (to - from) }.sorted()
+            val share = shares[shares.size / 2]
+            if (share > most) {
+                most = share
+                side = s
+            }
+        }
+        if (side < 0) break
+        cut[side]++
+    }
+    return Area(cut[2].toFloat() / width, cut[0].toFloat() / height, (width - cut[2] - cut[3]).toFloat() / width, (height - cut[0] - cut[1]).toFloat() / height)
 }

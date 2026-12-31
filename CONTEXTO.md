@@ -6,6 +6,8 @@ Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas*
 Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
+- **31 dic, Proyectos (sin compilar ni probar):** el proyecto sin portada abría bien; la portada se saca del video si Android no da miniatura. Si falta algún video, sale como roto y al tocarlo ofrece borrarlo.
+- **31 dic, 2ª ronda de encuadre (sin compilar ni probar en teléfono):** el marco sale cuando el cuadro completo ya está; «Quitar bordes» sigue mientras la orilla sea más de la mitad negra (máx. 45 % por lado); Proyectos guarda su portada y abrir no cambia la fecha. Pendiente saber por qué un proyecto viejo no muestra portada (posible pérdida de acceso al video compartido).
 - **31 dic, encuadre y corte previo (sin compilar ni probar en teléfono):** la recarga se tapa con el cuadro visible; tocar el video reproduce en Encuadre; pausar en Corte previo ya no vuelve a buscar; «Quitar bordes» detecta franjas negras o blancas con letras encima (prueba `TextBordersTest`, pasada con imágenes generadas).
 - **30 dic, auditoría del editor (sin compilar ni probar):** correcciones de fidelidad, privacidad, exportación y limpieza. Detalle, pendientes y pruebas en `android/docs/AUDITORIA-EDITOR.md`.
 - **31 dic, auditoría de exportación (sin compilar ni probar):** el aviso final dice el tamaño real; bitrate calculado si falta; «Como el original» con 25 % de margen. HDR sale en SDR. Falta comparar un archivo exportado con su original.

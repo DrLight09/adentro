@@ -190,14 +190,16 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     // El cuadro que se veía tapa la recarga del reproductor, para que no quede en negro.
     val surfaceView = remember { arrayOfNulls<android.view.TextureView>(1) }
     var cover by remember { mutableStateOf<Bitmap?>(null) }
+    var coverAt by remember { mutableStateOf(io.github.drlight09.adentro.editor.Area()) }
     fun hide(change: (Bitmap) -> Bitmap = { it }) {
+        coverAt = io.github.drlight09.adentro.editor.Area()
         cover = runCatching { surfaceView[0]?.bitmap?.let(change) }.getOrNull()
     }
     LaunchedEffect(cover) {
         if (cover != null) {
-            delay(200)
-            withTimeoutOrNull(2000) { while (player.playbackState != Player.STATE_READY) delay(16) }
             delay(120)
+            withTimeoutOrNull(2000) { while (player.playbackState != Player.STATE_READY) delay(16) }
+            delay(80)
             cover = null
         }
     }
@@ -396,7 +398,21 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                     player, canvas?.width ?: 0, canvas?.height ?: 0, { if (!playing) seeks.trySend(latestTarget) }, surfaceView,
                     Modifier.fillMaxSize().padding(if (draft != null) 12.dp else 0.dp),
                 ) {
-                    if (draft != null && shape != null) CropOverlay(draft, shape, playing, ::cropPlay) { crop = it }
+                    cover?.let { shot ->
+                        val image = shot.asImageBitmap()
+                        val at = coverAt
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().background(Color(0xFF110F14))) {
+                            drawImage(
+                                image,
+                                dstOffset = androidx.compose.ui.unit.IntOffset((at.x * size.width).roundToInt(), (at.y * size.height).roundToInt()),
+                                dstSize = androidx.compose.ui.unit.IntSize((at.w * size.width).roundToInt(), (at.h * size.height).roundToInt()),
+                            )
+                        }
+                    }
+                    if (draft != null && shape != null) {
+                        // El marco solo aparece con el cuadro completo ya puesto: nunca queda tapado.
+                        if (cover == null) CropOverlay(draft, shape, playing, ::cropPlay) { crop = it }
+                    }
                     else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing, method == 3) { rate = it }
                     val cut = preCut
                     if (cut != null) Box(
@@ -411,9 +427,6 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                     ) {
                         if (!playing) Text("▶", Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 22.dp, vertical = 14.dp), color = Color.White, fontSize = 24.sp)
                     }
-                }
-                cover?.let {
-                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize().padding(if (draft != null) 12.dp else 0.dp).background(Color(0xFF110F14)), contentScale = ContentScale.Fit)
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     if (testing) TextButton(onClick = { method = (method + 1) % methods.size }) {
@@ -565,6 +578,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                             player.pause()
                             panel = null
                             hide()
+                            coverAt = clip?.crop ?: io.github.drlight09.adentro.editor.Area()
                             beforeCrop = clip
                             clip?.let { c ->
                                 val here = timeline.locate(position)?.first?.takeIf { timeline.clips[it].id == c.id }

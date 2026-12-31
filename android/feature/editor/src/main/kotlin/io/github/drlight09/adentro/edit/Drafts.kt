@@ -14,15 +14,35 @@ import org.json.JSONObject
 internal data class Draft(val uris: List<Uri>, val durations: List<Long>, val state: ProjectState)
 
 /** Lo que Proyectos muestra de cada borrador. [uri] es el video de partida. */
-internal data class DraftEntry(val file: File, val uri: Uri, val name: String?, val modified: Long)
+internal data class DraftEntry(val file: File, val uri: Uri, val name: String?, val modified: Long, val uris: List<Uri> = listOf(uri))
 
 private fun folder(context: Context) = File(context.filesDir, "borradores").apply { mkdirs() }
 
 /** El nombre va aparte: así el autoguardado no lo pisa. */
 private fun nameFile(draft: File) = File(draft.parentFile, draft.nameWithoutExtension + ".nombre")
 
+/** La miniatura de Android y, si el origen no la ofrece, un cuadro sacado del propio video. */
+internal fun videoThumbnail(context: Context, uri: Uri): android.graphics.Bitmap? =
+    runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(192, 192), null) }.getOrNull()
+        ?: runCatching {
+            val reader = android.media.MediaMetadataRetriever()
+            try {
+                reader.setDataSource(context, uri)
+                reader.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320)
+            } finally {
+                reader.release()
+            }
+        }.getOrNull()
+
+/** Falso si el video ya no está o se perdió el permiso para leerlo. */
+internal fun canRead(context: Context, uri: Uri): Boolean =
+    runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } == true }.getOrDefault(false)
+
+internal fun coverFile(draft: File) = File(draft.parentFile, draft.nameWithoutExtension + ".jpg")
+
 /** Un archivo por proyecto: el mismo video puede tener varios. No copia los videos. */
 internal class Drafts(context: Context, private val key: String) {
+    private val app = context.applicationContext
     private val file = AtomicFile(File(folder(context), "$key.json"))
 
     companion object {
@@ -33,9 +53,10 @@ internal class Drafts(context: Context, private val key: String) {
         fun list(context: Context): List<DraftEntry> = folder(context).listFiles { f -> f.extension == "json" }.orEmpty()
             .mapNotNull { file ->
                 runCatching {
-                    val source = JSONObject(AtomicFile(file).readFully().decodeToString()).getJSONArray("sources").getJSONObject(0)
+                    val sources = JSONObject(AtomicFile(file).readFully().decodeToString()).getJSONArray("sources")
+                    val uris = List(sources.length()) { Uri.parse(sources.getJSONObject(it).getString("uri")) }
                     val name = nameFile(file).takeIf { it.exists() }?.readText()
-                    DraftEntry(file, Uri.parse(source.getString("uri")), name, file.lastModified())
+                    DraftEntry(file, uris.first(), name, file.lastModified(), uris)
                 }.getOrNull()
             }.sortedByDescending { it.modified }
 
@@ -44,6 +65,7 @@ internal class Drafts(context: Context, private val key: String) {
         fun delete(entry: DraftEntry) {
             AtomicFile(entry.file).delete()
             nameFile(entry.file).delete()
+            coverFile(entry.file).delete()
             removed += entry.file.nameWithoutExtension
         }
     }
@@ -51,6 +73,7 @@ internal class Drafts(context: Context, private val key: String) {
     fun discard() {
         file.delete()
         nameFile(file.baseFile).delete()
+        coverFile(file.baseFile).delete()
         removed += key
     }
 
@@ -70,6 +93,17 @@ internal class Drafts(context: Context, private val key: String) {
         )
     }
 
+    /** La portada se guarda mientras hay acceso al video; después puede perderse. */
+    private fun cover(state: ProjectState) {
+        val image = coverFile(file.baseFile)
+        val uri = state.sources.firstOrNull()?.uri ?: return
+        if (image.exists()) return
+        runCatching {
+            val shot = videoThumbnail(app, uri) ?: return
+            image.outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+        }
+    }
+
     fun backup() {
         runCatching { file.baseFile.copyTo(File(file.baseFile.path + ".roto"), overwrite = true) }
     }
@@ -82,6 +116,13 @@ internal class Drafts(context: Context, private val key: String) {
             .put("undo", JSONArray(state.undo.takeLast(50).map(::json)))
             .put("redo", JSONArray(state.redo.takeLast(50).map(::json)))
             .put("selected", state.selected)
+        cover(state)
+        // Sin cambios en el montaje no se reescribe: abrirlo no le cambia la fecha.
+        val same = runCatching {
+            val old = JSONObject(file.readFully().decodeToString()).apply { remove("selected") }.toString()
+            old == JSONObject(json.toString()).apply { remove("selected") }.toString()
+        }.getOrDefault(false)
+        if (same) return
         val out = file.startWrite()
         try {
             out.write(json.toString().toByteArray())
