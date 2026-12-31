@@ -21,8 +21,13 @@ data class Clip(
     val volume: Int = 100,
     /** Mayor que 0: imagen fija que dura esto (el origen es la imagen). */
     val holdMs: Long = 0,
+    /** Extensión antes de recortar (-1: la actual). Solo sirve para mostrar lo recortado. */
+    val originMs: Long = -1,
+    val originEndMs: Long = -1,
 ) {
     /** Lo que dura en el resultado. */
+    val fromMs get() = if (originMs < 0) startMs else minOf(originMs, startMs)
+    val toMs get() = if (originEndMs < 0) endMs else maxOf(originEndMs, endMs)
     val outputMs get() = if (holdMs > 0) holdMs else ((endMs - startMs) / speed).roundToLong()
 }
 
@@ -68,7 +73,7 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
         val (index, at) = locate(ms) ?: return this
         val clip = clips[index]
         if (at - clip.startMs < MIN_CLIP_MS || clip.endMs - at < MIN_CLIP_MS) return this
-        val parts = listOf(clip.copy(endMs = at), clip.copy(id = nextId, startMs = at))
+        val parts = listOf(clip.copy(endMs = at, originEndMs = -1), clip.copy(id = nextId, startMs = at, originMs = -1))
         return copy(clips = clips.take(index) + parts + clips.drop(index + 1), nextId = nextId + 1)
     }
 
@@ -119,8 +124,8 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
 
     /** Mueve un borde del tramo a [at] (tiempo del original), sin salirse del archivo de [sourceMs]. */
     fun setEdge(id: Int, atStart: Boolean, at: Long, sourceMs: Long) = change(id) {
-        if (atStart) it.copy(startMs = at.coerceIn(0, maxOf(0, it.endMs - MIN_CLIP_MS)))
-        else it.copy(endMs = at.coerceIn(minOf(sourceMs, it.startMs + MIN_CLIP_MS), sourceMs))
+        if (atStart) it.copy(originMs = it.fromMs, originEndMs = it.toMs, startMs = at.coerceIn(0, maxOf(0, it.endMs - MIN_CLIP_MS)))
+        else it.copy(originMs = it.fromMs, originEndMs = it.toMs, endMs = at.coerceIn(minOf(sourceMs, it.startMs + MIN_CLIP_MS), sourceMs))
     }
 
     /** Recorta el tramo que está en [ms] para que empiece ([atStart]) o termine ahí. */

@@ -252,7 +252,7 @@ internal fun Filmstrip(
                 var held = false
                 val hold = scope.launch {
                     kotlinx.coroutines.delay(viewConfiguration.longPressTimeoutMillis)
-                    if (!held && !moving && !pinched && !wasFlinging) {
+                    if (!held && !moving && !pinched && !wasFlinging && atStart == null) {
                         val at = now + (down.position.x - size.width / 2f) / perMsAtDown
                         if (at >= 0 && at <= project.durationMs) project.locate(at.toLong())?.let {
                             held = true
@@ -385,7 +385,7 @@ internal fun Filmstrip(
             Canvas(Modifier.fillMaxWidth().height(64.dp)) {
                 drawRect(Color.White, Offset(left, 0f), androidx.compose.ui.geometry.Size(length, size.height), style = Stroke(3.dp.toPx()))
             }
-            Box(at(minOf(left + length, width) - with(density) { 46.dp.toPx() })) {
+            Box(at(left + length - with(density) { 46.dp.toPx() })) {
                 Text(
                     "%.1f s".format(clip.outputMs / 1000.0), color = Color.White, fontSize = 11.sp,
                     modifier = Modifier.background(Color(0x99000000)).padding(3.dp),
@@ -408,7 +408,7 @@ internal fun Filmstrip(
         }
         val start = width / 2 - position * perMs
         TextButton(onClick = onMuteAll, modifier = at(start - with(density) { 110.dp.toPx() }).height(64.dp)) {
-            Text(if (timeline.muted) "Activar\nsonido" else "Silenciar", color = Color.White, fontSize = 12.sp)
+            Text(if (timeline.muted) "🔇 Activar" else "🔊 Silenciar", color = Color.White, fontSize = 11.sp, maxLines = 1, softWrap = false)
         }
         // Regla: una marca cada tantos segundos según la escala.
         val every = listOf(1, 2, 5, 10, 30, 60, 300).firstOrNull { it * perSecond >= 70 } ?: 600

@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import io.github.drlight09.adentro.editor.describe
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -169,6 +170,16 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     var trim by remember { mutableStateOf<Trim?>(null) }
     var preCut by remember { mutableStateOf<PreCutDraft?>(null) }
     var held by remember { mutableStateOf<Long?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var notices by remember { mutableIntStateOf(0) }
+    fun announce(text: String) { notice = text; notices++ }
+    LaunchedEffect(notices) { delay(1600); notice = null }
+    fun history(back: Boolean) {
+        val s = model.state.value
+        val other = (if (back) s.undo else s.redo).lastOrNull() ?: return
+        announce(if (back) "Se deshizo: ${describe(other, s.timeline)}" else "Se rehízo: ${describe(s.timeline, other)}")
+        if (back) model.undo() else model.redo()
+    }
     var beforeCrop by remember { mutableStateOf<Clip?>(null) }
     var ordering by remember { mutableStateOf(false) }
     var crop by remember { mutableStateOf<CropDraft?>(null) }
@@ -231,14 +242,14 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
     }
-    DisposableEffect(player, edgeClip != null) {
-        if (edgeClip != null) player.setScrubbingModeEnabled(true)
+    DisposableEffect(player, edgeClip != null, playing) {
+        if (edgeClip != null && !playing) player.setScrubbingModeEnabled(true)
         onDispose { if (edgeClip != null) player.setScrubbingModeEnabled(false) }
     }
     LaunchedEffect(playing) {
         while (playing) {
             if (!dragging) {
-                if (crop != null) cropMs = player.currentPosition else position = player.currentPosition
+                if (preCut != null) held = player.currentPosition else if (crop != null) cropMs = player.currentPosition else position = player.currentPosition
             }
             delay(40)
         }
@@ -252,7 +263,7 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
             withTimeoutOrNull(500) { do delay(8) while (player.playbackState == Player.STATE_BUFFERING) }
         }
     }
-    LaunchedEffect(target, edgeClip != null) { if (edgeClip != null) seeks.trySend(target) }
+    LaunchedEffect(target, edgeClip != null) { if (edgeClip != null && !playing) seeks.trySend(target) }
     LaunchedEffect(state.sources) { state.sources.forEach { frames.prepare(context, it.uri, it.durationMs) } }
 
     LaunchedEffect(settling) {
@@ -276,6 +287,14 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
     // Sin selección, las herramientas actúan sobre el bloque que está bajo el cursor.
     val clip = timeline.clips.firstOrNull { it.id == state.selected }
         ?: timeline.locate(position)?.let { timeline.clips[it.first] }
+    // Al salir el cursor del bloque elegido, se suelta.
+    LaunchedEffect(position) {
+        if (trim == null && preCut == null && crop == null && state.selected != 0) {
+            val at = timeline.locate(position)
+            if (at != null && timeline.clips[at.first].id != state.selected) model.select(0)
+        }
+    }
+
     fun togglePlay() {
         if (playing) player.pause() else {
             if (position >= duration - 100) seek(0)
@@ -385,22 +404,31 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                 if (draft != null && cutting != null) {
                     PreCutSheet(
                         draft, timeline, state.sources[cutting.source], frames,
-                        onChange = { held = null; preCut = it },
+                        onChange = { player.pause(); held = null; preCut = it },
+                        playhead = target, playing = playing,
+                        onPlay = {
+                            if (playing) player.pause() else {
+                                player.setScrubbingModeEnabled(false)
+                                player.play()
+                            }
+                        },
+                        onSeek = { player.pause(); held = it },
                         onApply = {
                             val cut = timeline.precut(draft.id, draft.mode, draft.a, draft.b)
                             model.edit { cut.timeline }
+                            player.pause()
                             model.select(cut.selected)
                             position = cut.timeline.startOf(cut.timeline.clips.indexOfFirst { it.id == cut.selected })
                             preCut = null
                         },
-                        onCancel = { preCut = null },
+                        onCancel = { player.pause(); preCut = null },
                     )
                     return@dock
                 }
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(Modifier.align(Alignment.CenterStart)) {
-                        Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty(), model::undo)
-                        Glyph("M15 7L20 12L15 17M20 12H10C6 12 4 15 4 18", "Rehacer", state.redo.isNotEmpty(), model::redo)
+                        Glyph("M9 7L4 12L9 17M4 12H14C18 12 20 15 20 18", "Deshacer", state.undo.isNotEmpty()) { history(true) }
+                        Glyph("M15 7L20 12L15 17M20 12H10C6 12 4 15 4 18", "Rehacer", state.redo.isNotEmpty()) { history(false) }
                     }
                     Box(Modifier.align(Alignment.Center)) {
                         Glyph(if (playing) "M8 5V19M16 5V19" else "M7 4L20 12L7 20Z", "Reproducir o pausar") { togglePlay() }
@@ -485,7 +513,11 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
             Filmstrip(
                 frames = frames,
                 playing = playing,
-                onMuteAll = { model.edit { it.muteAll() } },
+                onMuteAll = {
+                    val next = timeline.muteAll()
+                    model.edit { next }
+                    announce(if (next.muted) "Todos los clips fueron silenciados" else "Todos los clips tienen sonido")
+                },
                 onTrimStart = { atStart ->
                     player.pause()
                     trim = Trim(timeline, state.selected, atStart, position)
@@ -584,6 +616,13 @@ fun EditorScreen(uri: Uri, onClose: () -> Unit) {
                     }) { Text("Borrar") }
                 },
             )
+            notice?.let { text ->
+                androidx.compose.ui.window.Popup(alignment = Alignment.Center) {
+                    Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), color = Color(0xE61C1922)) {
+                        Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = Color.White, fontSize = 13.sp)
+                    }
+                }
+            }
             if (exporting) Surface(Modifier.fillMaxSize()) {
                 BackHandler { exporting = false }
                 Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
