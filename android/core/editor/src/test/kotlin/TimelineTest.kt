@@ -64,10 +64,10 @@ class OutputTest {
         assertEquals(Size(1280, 720), base.outputSize(720) { source })
     }
 
-    @Test fun mandaElPrimerBloque() {
+    @Test fun elPrimerBloqueDaLaFormaYNingunoSeEncoge() {
         val two = base.append(1, 5_000)
         val sizes = listOf(Size(720, 1280), Size(3840, 2160))
-        assertEquals(Size(720, 1280), two.outputSize { sizes[it.source] })
+        assertEquals(Size(2160, 3840), two.outputSize { sizes[it.source] })
     }
 
     @Test fun girarConservaElEncuadreYSepararNoHeredaLaLona() {

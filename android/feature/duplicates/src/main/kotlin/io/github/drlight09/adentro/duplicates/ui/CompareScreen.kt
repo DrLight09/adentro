@@ -4,8 +4,6 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.text.format.DateFormat
-import android.text.format.Formatter
 import android.view.TextureView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,7 +39,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -78,6 +75,7 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
     var second by rememberSaveable { mutableStateOf(false) }
     var cut by rememberSaveable { mutableFloatStateOf(0.5f) }
     var details by rememberSaveable { mutableStateOf(false) }
+    var aligning by rememberSaveable { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     sync?.hearSecond(mode == Mode.FLIP && second)
@@ -199,7 +197,13 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                 }
 
                 sync?.error?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
-                if (sync != null) Transport(sync)
+                if (sync != null) {
+                    Transport(sync)
+                    TextButton(onClick = { sync.pause(); aligning = !aligning }, Modifier.padding(horizontal = 8.dp)) {
+                        Text(if (aligning) "Listo" else "Desfase: %+.2f s".format((sync.offset - baseOffset) / 1000.0))
+                    }
+                    if (aligning) Align(sync, a, b)
+                }
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
                         .clip(CircleShape).background(Color(0xFF1C1922)).padding(4.dp),
@@ -216,14 +220,8 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                     }
                 }
 
-                if (details) Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    Facts("A", a, ColorA)
-                    Facts("B", b, ColorB)
-                    if (sync != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Desfase de B: ${(sync.offset - baseOffset) / 1000.0} s", Modifier.weight(1f))
-                        TextButton(onClick = { sync.nudge(-100) }) { Text("−0,1 s") }
-                        TextButton(onClick = { sync.nudge(100) }) { Text("+0,1 s") }
-                    }
+                if (details) Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Report(a, b, sync, ColorA, ColorB)
                     extra()
                 }
             }
@@ -268,15 +266,3 @@ private fun Transport(sync: Sync) {
     }
 }
 
-@Composable
-private fun Facts(letter: String, item: Item, color: Color) {
-    val context = LocalContext.current
-    val details = listOfNotNull(
-        Formatter.formatShortFileSize(context, item.size),
-        if (item.pixels > 0) "${item.pixels / 10_000 / 100.0} MP" else null,
-        if (item.date > 0) DateFormat.getMediumDateFormat(context).format(item.date) else null,
-        item.album.ifEmpty { null },
-    ).joinToString(" · ")
-    Text("$letter  ${item.name}", color = color, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-    Text(details, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
-}

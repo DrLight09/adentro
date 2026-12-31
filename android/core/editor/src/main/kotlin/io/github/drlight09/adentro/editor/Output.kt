@@ -69,9 +69,11 @@ fun Clip.visible(source: Size): Pair<Float, Float> {
 fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
     val sizes = clips.map { it.visible(sourceOf(it)) }
     val (w, h) = sizes.firstOrNull() ?: return Size(0, 0)
-    // El primer bloque manda, en proporción y en tamaño: él no lleva borde y los demás se acomodan a él.
-    val long = max(w, h)
+    // El primer bloque manda en la proporción. El tamaño es el que deja a todos los bloques sin encoger,
+    // con el tope del lado más largo que exista de verdad.
     val aspect = if (format.ratio > 0) format.ratio else w / h
+    val needed = sizes.maxOf { (cw, ch) -> if (cw / ch >= aspect) max(cw, cw / aspect) else max(ch, ch * aspect) }
+    val long = min(needed, sizes.maxOf { max(it.first, it.second) })
     var width = if (aspect < 1) long * aspect else long
     var height = if (aspect < 1) long else long / aspect
     val short = min(width, height)
@@ -82,8 +84,56 @@ fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
     return Size(even(width), even(height))
 }
 
+/** Mínimo para que «como el original» no salga blando: 0,12 bits por píxel y cuadro. */
+fun sharpFloor(out: Size, fps: Double): Int = (out.width.toDouble() * out.height * fps.coerceIn(24.0, 60.0) * 0.12).toInt()
+
 /** Bitrate de video: [level] sobre el del original, ajustado a los píxeles que quedan. */
 fun videoBitrate(original: Long, level: Float, out: Size, full: Size): Int {
     val pixels = out.width.toDouble() * out.height / (full.width.toDouble() * full.height)
     return max(400_000.0, max(original, 500_000L) * level * pixels.pow(0.75)).toInt()
+}
+
+/**
+ * Vista «dimensiones originales», solo para editar: un lienzo común donde cada bloque conserva su tamaño
+ * respecto de los demás. [scale] es el mismo para todos y solo baja de 1 si el lienzo pasa del límite.
+ */
+data class OriginalView(val canvas: Size, val scale: Float) {
+    /** Lo que ocupa en el lienzo un bloque con [visible] píxeles. */
+    fun size(visible: Pair<Float, Float>) = Size(
+        min(even(visible.first * scale), canvas.width),
+        min(even(visible.second * scale), canvas.height),
+    )
+
+    /** Lo mismo, centrado y en fracciones del lienzo. */
+    fun area(visible: Pair<Float, Float>): Area {
+        val (width, height) = size(visible)
+        val w = width.toFloat() / canvas.width
+        val h = height.toFloat() / canvas.height
+        return Area((1 - w) / 2, (1 - h) / 2, w, h)
+    }
+}
+
+/** El lienzo es el menor rectángulo donde caben todos los bloques. Necesita al menos uno. */
+fun Timeline.originalView(limit: Int = 1920, sourceOf: (Clip) -> Size): OriginalView {
+    val sizes = clips.map { it.visible(sourceOf(it)) }
+    val width = sizes.maxOf { it.first }
+    val height = sizes.maxOf { it.second }
+    val scale = min(1f, limit / max(width, height))
+    return OriginalView(Size(even(width * scale), even(height * scale)), scale)
+}
+
+/** Opción «Calidad original»: margen sobre el bitrate del original para que no se note la recodificación. */
+const val SAME_QUALITY = 2f
+
+/** La imagen sale tal como entró (un bloque entero, sin cambios visuales): no hace falta recodificarla. */
+fun Timeline.keepsPicture(sourceMs: Long): Boolean {
+    val c = clips.singleOrNull() ?: return false
+    return format.ratio == 0f && c.speed == 1f && c.rotation == 0 && !c.mirror && c.crop == null &&
+        c.holdMs == 0L && c.startMs == 0L && c.endMs == sourceMs
+}
+
+/** El sonido sale tal como entró (puede estar recortado): no hace falta recodificarlo. */
+fun Timeline.keepsSound(): Boolean {
+    val c = clips.singleOrNull() ?: return false
+    return c.speed == 1f && c.volume == 100 && !c.muted && c.holdMs == 0L
 }

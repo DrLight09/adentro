@@ -10,8 +10,11 @@ import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import kotlin.math.roundToInt
 
-/** Lleva el video entero a un cuadro de [width] × [height] y pinta de [color] lo que sobra. */
-internal data class ColorBorders(val width: Int, val height: Int, val color: Int) : GlEffect {
+/**
+ * Lleva el video entero a un cuadro de [width] × [height] y pinta de [color] lo que sobra. Con [innerWidth]
+ * se coloca centrado a ese tamaño en lugar de agrandarlo hasta tocar los lados.
+ */
+internal data class ColorBorders(val width: Int, val height: Int, val color: Int, val innerWidth: Int = 0, val innerHeight: Int = 0) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram = Program(this, useHdr)
 
     private class Program(private val to: ColorBorders, useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
@@ -22,7 +25,8 @@ internal data class ColorBorders(val width: Int, val height: Int, val color: Int
 
         override fun configure(inputWidth: Int, inputHeight: Int): Size {
             val scale = minOf(to.width.toFloat() / inputWidth, to.height.toFloat() / inputHeight)
-            inner = Size((inputWidth * scale).roundToInt(), (inputHeight * scale).roundToInt())
+            inner = if (to.innerWidth > 0) Size(to.innerWidth, to.innerHeight)
+            else Size((inputWidth * scale).roundToInt(), (inputHeight * scale).roundToInt())
             return Size(to.width, to.height)
         }
 

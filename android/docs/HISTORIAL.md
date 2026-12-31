@@ -530,3 +530,7 @@ El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, lo
 
 ## 31 dic: Comparar (sin compilar ni probar)
 - Entrada propia en Herramientas; reproducción sincronizada A/B; cortina arrastrable sobre el video; alternar sin espera (se quitó el doble toque; el zoom se quita con un botón).
+
+## 31 dic (2): exportado borroso y Comparar (sin compilar ni probar)
+- El primer bloque ya no encoge a los demás; mínimo de 0,12 bits/píxel en «Como el original».
+- Comparar: desfase con barra, cuadro a cuadro y búsqueda automática; metadatos y prueba de detalle.

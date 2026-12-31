@@ -90,9 +90,18 @@ internal class Sync(context: Context, first: Item, second: Item, offset: Long, p
 
     fun pause() { playing = false }
 
-    fun nudge(by: Long) {
-        offset += by
-        seek(time)
+    /** Deja A quieto y muestra el instante [at] de B: así se fija el desfase. */
+    fun showB(at: Long) {
+        playing = false
+        offset = at.coerceIn(0L, durations.second) - time
+        b.seekTo(time + offset)
+    }
+
+    /** Fija a la vez el instante de A y el de B. */
+    fun seekFree(atA: Long, atB: Long) {
+        playing = false
+        offset = atB - atA
+        seek(atA)
     }
 
     fun hearSecond(value: Boolean) { soundB = value }

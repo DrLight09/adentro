@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import io.github.drlight09.adentro.editor.Timeline
 import io.github.drlight09.adentro.editor.outputSize
+import io.github.drlight09.adentro.editor.originalView
+import androidx.compose.ui.graphics.toArgb
 import io.github.drlight09.adentro.editor.visible
 import io.github.drlight09.adentro.editor.Borders
 import androidx.activity.compose.BackHandler
@@ -119,6 +121,8 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     // Vale para todos los proyectos.
     var borders by remember { mutableIntStateOf(saved.getInt("color-bordes", io.github.drlight09.adentro.editor.BLACK)) }
+    // Solo cambia cómo se ve al editar: no forma parte del proyecto ni llega a la exportación.
+    var nativeSizes by remember { mutableStateOf(saved.getBoolean("vista-original", false)) }
     var failure by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
 
@@ -194,7 +198,8 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     var coverAt by remember { mutableStateOf(io.github.drlight09.adentro.editor.Area()) }
     fun hide(change: (Bitmap) -> Bitmap = { it }) {
         coverAt = io.github.drlight09.adentro.editor.Area()
-        cover = runCatching { surfaceView[0]?.bitmap?.let(change) }.getOrNull()
+        // En dimensiones originales el lienzo cambia al entrar y salir de Encuadre: la foto quedaría deformada.
+        cover = if (nativeSizes) null else runCatching { surfaceView[0]?.bitmap?.let(change) }.getOrNull()
     }
     LaunchedEffect(cover) {
         if (cover != null) {
@@ -236,7 +241,10 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
         cropClip != null -> timeline.uncropped(cropClip.id)
         else -> timeline
     }
-    val canvas = if (shown.clips.isEmpty()) null else when {
+    // Todos los bloques comparten escala, también mientras se recorta uno. Encuadre muestra el suyo completo.
+    val reference = if (cropClip != null) shown else trim?.base ?: timeline
+    val original = if (nativeSizes && reference.clips.isNotEmpty()) reference.originalView { state.sources[it.source].size } else null
+    val canvas = original?.canvas ?: if (shown.clips.isEmpty()) null else when {
         trimmed != null -> sizeOf(trim!!.base)
         preCutClip != null -> sizeOf(timeline)
         else -> sizeOf(shown)
@@ -263,11 +271,16 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     var rate by remember { mutableIntStateOf(0) }
     var settling by remember { mutableStateOf(false) }
     val under = timeline.locate(position)
+    // Parte del lienzo que ocupa el bloque bajo el cursor.
+    val placed = under?.let { (i, _) ->
+        val c = timeline.clips[i]
+        original?.area(c.visible(state.sources[c.source].size))
+    } ?: Area()
     val fast = under?.let { (i, ms) ->
         val c = timeline.clips[i]
         val s = state.sources[c.source]
         if (c.holdMs > 0) return@let null
-        val same = canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
+        val same = original != null || canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) < 0.01f
         if (method != 2 && same && c.crop == null && c.rotation == 0 && !c.mirror) (if (method == 1) s.uri else ready[s.uri] ?: s.uri) to ms else null
     }
     val latestTarget by rememberUpdatedState(target)
@@ -276,14 +289,15 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     val light = edgeClip != null || shown.clips.any { c ->
         val s = state.sources[c.source]
         c.rotation != 0 || c.mirror || c.crop != null ||
-            (canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) >= 0.01f)
+            (original == null && canvas != null && kotlin.math.abs(canvas.width.toFloat() / canvas.height - s.width.toFloat() / s.height) >= 0.01f)
     }
-    LaunchedEffect(player, shown, canvas, proxies, light, borders) {
-        if (state.loading || shown.clips.isEmpty()) return@LaunchedEffect
+    val paper = MaterialTheme.colorScheme.surface.toArgb()
+    LaunchedEffect(player, shown, canvas, original, proxies, light, borders, paper) {
+        if (state.loading || shown.clips.isEmpty() || canvas == null) return@LaunchedEffect
         if (shown === timeline) position = position.coerceIn(0, maxOf(0, duration - 1))
         try {
             failure = null
-            preview.load(composition(state.sources, shown, canvas = canvas, proxies = if (light) proxies else emptyMap(), borders = borders), latestTarget)
+            preview.load(previewComposition(state.sources, shown, canvas, original, borders, paper, if (light) proxies else emptyMap()), latestTarget)
         } catch (e: Exception) {
             failure = "La vista previa no admite este proyecto: ${e.message}"
         }
@@ -416,7 +430,9 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                         // El marco solo aparece con el cuadro completo ya puesto: nunca queda tapado.
                         if (cover == null) CropOverlay(draft, shape, playing, ::cropPlay) { crop = it }
                     }
-                    else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing, method == 3) { rate = it }
+                    else if (fast != null) Box(Modifier.align(Alignment.Center).fillMaxWidth(placed.w).fillMaxHeight(placed.h)) {
+                        ScrubLayer(fast.first, fast.second, dragging || settling, playing, method == 3) { rate = it }
+                    }
                     val cut = preCut
                     if (cut != null) Box(
                         Modifier.fillMaxSize().clickable {
@@ -577,6 +593,10 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                                 hide()
                                 borders = it
                                 saved.edit().putInt("color-bordes", it).apply()
+                            }, nativeSizes, {
+                                cover = null
+                                nativeSizes = it
+                                saved.edit().putBoolean("vista-original", it).apply()
                             }) { value -> model.edit { it.format(value) } }
                         }
                     } else {

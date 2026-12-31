@@ -35,8 +35,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Un archivo de salida. */
-class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null, val bytes: Long = 0)
+/** Un archivo de salida. [bitrate] o [audioBitrate] en 0: no se pide codificador y Media3 copia esa pista. */
+class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null, val bytes: Long = 0, val audioBitrate: Int = 0)
 
 data class ExportState(val running: Boolean = false, val percent: Int = 0, val message: String = "")
 
@@ -95,8 +95,11 @@ object Exporter {
                 }
                 if (!mutable.value.running) return@launch
                 result.fold(
-                    { finish(context, "Guardado en Películas/Adentro: $it · copia exacta del original") },
-                    { finish(context, "No se pudo guardar: ${it.message}") },
+                    { name ->
+                        sizes += "copia exacta del original"
+                        advance(context, name)
+                    },
+                    { finish(context, "No se pudo guardar: ${it.message}" + done()) },
                 )
             }
             return
@@ -104,6 +107,8 @@ object Exporter {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progress?.cancel()
+                if (exportResult.videoConversionProcess == ExportResult.CONVERSION_PROCESS_TRANSMUXED) sizes += "imagen sin recodificar"
+                if (exportResult.audioConversionProcess == ExportResult.CONVERSION_PROCESS_TRANSMUXED) sizes += "sonido sin recodificar"
                 val w = exportResult.width
                 val h = exportResult.height
                 if (w > 0 && h > 0) {
@@ -114,14 +119,10 @@ object Exporter {
                 scope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { publish(context, temporary, job.suffix) } }
                     if (!mutable.value.running) return@launch // se canceló mientras se guardaba
-                    result.fold({ name ->
-                        saved += name
-                        if (++index < queue.size) next(context)
-                        else {
-                            val seconds = (System.currentTimeMillis() - started) / 1000
-                            finish(context, "Guardado en Películas/Adentro: ${saved.joinToString()} ($seconds s) · ${sizes.distinct().joinToString()}")
-                        }
-                    }, { finish(context, "No se pudo guardar: ${it.message}" + done()) })
+                    result.fold(
+                        { advance(context, it) },
+                        { finish(context, "No se pudo guardar: ${it.message}" + done()) },
+                    )
                 }
             }
 
@@ -132,20 +133,20 @@ object Exporter {
             }
         }
         try {
-            val active = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
+            val encoders = DefaultEncoderFactory.Builder(context)
+            // Pedir un bitrate obliga a recodificar: solo se pide para las pistas que cambian.
+            if (job.bitrate > 0) encoders.setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(job.bitrate).build())
+            // Sin pedirlo, Media3 codifica el audio a 128 kbps aunque el original traiga más.
+            if (job.audioBitrate > 0) encoders.setRequestedAudioEncoderSettings(
+                androidx.media3.transformer.AudioEncoderSettings.Builder().setBitrate(job.audioBitrate).build())
+            val builder = Transformer.Builder(context)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setUsePlatformDiagnostics(false)
-                // Pedir un bitrate obliga además a recodificar.
-                .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(job.bitrate).build())
-                        // Sin pedirlo, Media3 codifica el audio a 128 kbps aunque el original traiga más.
-                        .setRequestedAudioEncoderSettings(androidx.media3.transformer.AudioEncoderSettings.Builder().setBitrate(192_000).build())
-                        .build(),
-                )
+                .setEncoderFactory(encoders.build())
                 .addListener(listener)
-                .build()
+            // Al copiar la imagen se conserva su códec (puede ser HEVC).
+            if (job.bitrate > 0) builder.setVideoMimeType(MimeTypes.VIDEO_H264)
+            val active = builder.build()
             transformer = active
             active.start(job.composition, temporary.absolutePath)
             progress = scope.launch {
@@ -159,6 +160,15 @@ object Exporter {
             }
         } catch (e: Exception) {
             finish(context, "Falló la exportación: ${e.message}")
+        }
+    }
+
+    private fun advance(context: Context, name: String) {
+        saved += name
+        if (++index < queue.size) next(context)
+        else {
+            val seconds = (System.currentTimeMillis() - started) / 1000
+            finish(context, "Guardado en Películas/Adentro: ${saved.joinToString()} ($seconds s) · ${sizes.distinct().joinToString()}")
         }
     }
 
