@@ -284,4 +284,10 @@ internal fun Report(a: Item, b: Item, sync: Sync?, colorA: Color, colorB: Color)
         }
     }
     Text("A: ${a.name}\nB: ${b.name}", style = MaterialTheme.typography.bodySmall)
+    TextButton(onClick = {
+        val table = (first.keys + second.keys).joinToString("\n") { "$it: A = ${first[it]?.text ?: "—"} | B = ${second[it]?.text ?: "—"}" }
+        val all = listOfNotNull("A: ${a.name}\nB: ${b.name}", table.replace("\n\n", "\n"), verdict).joinToString("\n")
+        context.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("Comparación", all))
+    }) { Text("Copiar datos") }
 }

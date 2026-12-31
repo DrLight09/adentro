@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.app
 
+import io.github.drlight09.adentro.ui.MediaPicker
 import androidx.activity.compose.BackHandler
 import io.github.drlight09.adentro.viewer.ViewerScreen
 import io.github.drlight09.adentro.media.LibraryViewModel
@@ -92,14 +93,12 @@ fun AdentroApp(
     // El visor y el editor van encima: la galería conserva su posición y su álbum.
     var viewing by rememberSaveable { mutableStateOf(-1L) }
     var viewingAlbum by rememberSaveable { mutableStateOf<Long?>(null) }
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) editing = newProject(uri.toString())
-    }
+    var pickVideo by remember { mutableStateOf(false) }
+    if (pickVideo) MediaPicker(onDismiss = { pickVideo = false }) { uri -> editing = newProject(uri.toString()) }
 
     var compressing by rememberSaveable { mutableStateOf<String?>(null) }
-    val pickToCompress = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) compressing = uri.toString()
-    }
+    var pickToCompress by remember { mutableStateOf(false) }
+    if (pickToCompress) MediaPicker(onDismiss = { pickToCompress = false }) { uri -> compressing = uri.toString() }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -125,8 +124,8 @@ fun AdentroApp(
                     Tab.TOOLS -> ToolsScreen(
                         onDuplicates = { duplicates = true },
                         onCompare = { comparing = true },
-                        onEditVideo = { pickVideo.launch(arrayOf("video/*")) },
-                        onCompress = { pickToCompress.launch(arrayOf("video/*")) },
+                        onEditVideo = { pickVideo = true },
+                        onCompress = { pickToCompress = true },
                     )
                     Tab.PROJECTS -> ProjectsScreen(refresh = editing, onOpen = { uri, id -> editing = "$id\n$uri" })
                 }

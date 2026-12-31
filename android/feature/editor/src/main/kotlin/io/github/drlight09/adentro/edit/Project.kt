@@ -38,7 +38,9 @@ import kotlinx.coroutines.withContext
 
 data class SourceInfo(val uri: Uri, val name: String, val durationMs: Long, val width: Int, val height: Int, val fps: Double, val bitrate: Long,
     /** Formatos de las pistas, para saber si se pueden copiar sin recodificar. */
-    val videoMime: String? = null, val audioMime: String? = null) {
+    val videoMime: String? = null, val audioMime: String? = null,
+    /** Todo lo que debe coincidir para unir pistas sin recodificar. */
+    val videoKey: String? = null, val audioKey: String? = null, val hdr: Int = 0) {
     val size get() = Size(width, height)
 }
 
@@ -58,18 +60,37 @@ private fun isStill(uri: Uri) = uri.scheme == "file" && uri.path.orEmpty().endsW
 
 internal val SourceInfo.still get() = isStill(uri)
 
-/** Formato de la primera pista de video y de la primera de audio. */
-private fun trackMimes(context: Context, uri: Uri): Pair<String?, String?> = runCatching {
+private class Tracks(val videoMime: String? = null, val audioMime: String? = null, val videoKey: String? = null,
+    val audioKey: String? = null, val hdr: Int = 0)
+
+/** La primera pista de video y la primera de audio. */
+private fun tracks(context: Context, uri: Uri): Tracks = runCatching {
     val extractor = android.media.MediaExtractor()
     try {
         extractor.setDataSource(context, uri, null)
-        val mimes = (0 until extractor.trackCount)
-            .mapNotNull { extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME) }
-        mimes.firstOrNull { it.startsWith("video/") } to mimes.firstOrNull { it.startsWith("audio/") }
+        val formats = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+        fun first(kind: String) = formats.firstOrNull { it.getString(android.media.MediaFormat.KEY_MIME)?.startsWith(kind) == true }
+        fun android.media.MediaFormat.key(vararg numbers: String) = buildString {
+            append(getString(android.media.MediaFormat.KEY_MIME))
+            numbers.forEach { append('|').append(if (containsKey(it)) getInteger(it) else 0) }
+            // Cabeceras del códec (SPS, PPS…): sin ellas no se da por compatible.
+            listOf("csd-0", "csd-1").forEach { name ->
+                getByteBuffer(name)?.duplicate()?.let { b -> append('|'); while (b.hasRemaining()) append(b.get().toInt()).append(',') }
+            }
+        }.takeIf { containsKey("csd-0") }
+        val video = first("video/")
+        val audio = first("audio/")
+        val transfer = video?.takeIf { it.containsKey(android.media.MediaFormat.KEY_COLOR_TRANSFER) }
+            ?.getInteger(android.media.MediaFormat.KEY_COLOR_TRANSFER)
+        Tracks(
+            video?.getString(android.media.MediaFormat.KEY_MIME), audio?.getString(android.media.MediaFormat.KEY_MIME),
+            video?.key("width", "height", "rotation-degrees"), audio?.key("sample-rate", "channel-count"),
+            transfer?.takeIf { it == android.media.MediaFormat.COLOR_TRANSFER_ST2084 || it == android.media.MediaFormat.COLOR_TRANSFER_HLG } ?: 0,
+        )
     } finally {
         extractor.release()
     }
-}.getOrDefault(null to null)
+}.getOrDefault(Tracks())
 
 internal fun probe(context: Context, uri: Uri): SourceInfo {
     if (isStill(uri)) {
@@ -92,16 +113,16 @@ internal fun probe(context: Context, uri: Uri): SourceInfo {
         if (rotation == 90L || rotation == 270L) width = height.also { height = width }
         val frames = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
         val fps = if (frames > 0) frames * 1000.0 / duration else 30.0
-        val (videoMime, audioMime) = trackMimes(context, uri)
+        val tracks = tracks(context, uri)
         // La salida recodificada es H.264, que necesita más datos que HEVC, VP9 o AV1 para verse igual.
-        val factor = if (videoMime in setOf("video/hevc", "video/av01", "video/x-vnd.on2.vp9")) 1.5 else 1.0
+        val factor = if (tracks.videoMime in setOf("video/hevc", "video/av01", "video/x-vnd.on2.vp9")) 1.5 else 1.0
         return SourceInfo(uri, name, duration, width, height, fps, run {
             // Sin dato de bitrate se calcula con el peso del archivo, para no exportar muy comprimido.
             val total = number(MediaMetadataRetriever.METADATA_KEY_BITRATE).takeIf { it > 0 }
                 ?: runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize * 8000 / duration } }.getOrNull()?.takeIf { it > 0 }
                 ?: (width.toLong() * height * 4)
             (maxOf(500_000L, total - AUDIO_BITRATE) * factor).toLong()
-        }, videoMime, audioMime)
+        }, tracks.videoMime, tracks.audioMime, tracks.videoKey, tracks.audioKey, tracks.hdr)
     } finally {
         retriever.release()
     }
@@ -270,14 +291,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
  * Exportación: todos los bloques van a un mismo lienzo, con bordes negros donde no coinciden. No recibe
  * ningún ajuste de la vista.
  */
-fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0): Composition {
-    val size = timeline.outputSize(side) { sources[it.source].size }
-    return build(sources, timeline) { _, w, h -> toCanvas(w, h, size, timeline.format.fill) }
+fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, grow: Float = 0f, keepHdr: Boolean = false,
+    /** Cuadro que acepta el codificador: lo que sobre son bordes y la imagen no se reescala. */ frameSize: Size? = null): Composition {
+    val size = timeline.outputSize(side, grow) { sources[it.source].size }
+    val padding = frameSize?.takeIf { it != size }?.let { ColorBorders(it.width, it.height, BLACK, size.width, size.height) }
+    return build(sources, timeline, keepHdr = keepHdr) { _, w, h -> listOfNotNull(toCanvas(w, h, size, timeline.format.fill), padding) }
 }
 
-/** Un bloque cuya imagen no cambia: sin recortes ni efectos de video, para que Media3 la copie tal cual. */
-internal fun untouchedPicture(sources: List<SourceInfo>, timeline: Timeline): Composition =
-    build(sources, timeline, keepPicture = true) { _, _, _ -> null }
+/** Sin efectos de video, para que Media3 copie la imagen. [joinSound]: unir también el sonido sin recodificar. */
+internal fun untouchedPicture(sources: List<SourceInfo>, timeline: Timeline, joinSound: Boolean = false): Composition =
+    build(sources, timeline, keepPicture = true, joinSound = joinSound) { _, _, _ -> emptyList() }
 
 /**
  * Vista previa. Con [original] cada bloque se dibuja a su tamaño sobre el fondo del editor ([paper]) y la
@@ -290,14 +313,14 @@ internal fun previewComposition(
     val proxied = source.uri in proxies
     val fill = original == null && timeline.format.fill
     val inner = original?.size(w to h)
-    when {
+    listOfNotNull(when {
         inner != null && inner != canvas ->
             ColorBorders(canvas.width, canvas.height, paper, inner.width, inner.height)
         // Media3 solo pone bordes negros: para otro color se dibuja aquí.
         original == null && !fill && borders != BLACK && kotlin.math.abs(w / h - canvas.width.toFloat() / canvas.height) > 0.005f ->
             ColorBorders(canvas.width, canvas.height, borders)
         else -> toCanvas(w, h, canvas, fill, proxied)
-    }
+    })
 }
 
 private fun toCanvas(w: Float, h: Float, size: Size, fill: Boolean, always: Boolean = false): Effect? =
@@ -313,15 +336,16 @@ private fun toCanvas(w: Float, h: Float, size: Size, fill: Boolean, always: Bool
  */
 private fun build(
     sources: List<SourceInfo>, timeline: Timeline, proxies: Map<Uri, Uri> = emptyMap(), keepPicture: Boolean = false,
-    frame: (SourceInfo, Float, Float) -> Effect?,
+    keepHdr: Boolean = false, joinSound: Boolean = false,
+    frame: (SourceInfo, Float, Float) -> List<Effect>,
 ): Composition {
     val items = timeline.clips.map { clip ->
         val source = sources[clip.source]
         val media = if (clip.holdMs > 0) MediaItem.Builder()
             .setUri(source.uri).setMimeType(androidx.media3.common.MimeTypes.IMAGE_PNG).setImageDurationMs(clip.holdMs).build()
-        else if (keepPicture) MediaItem.fromUri(source.uri) // entero: marcar un recorte obligaría a recodificar
+        else if (keepPicture && clip.startMs == 0L && clip.endMs == source.durationMs) MediaItem.fromUri(source.uri) // entero, sin marcar recorte
         else MediaItem.Builder()
-            .setUri(proxies[source.uri] ?: source.uri)
+            .setUri(proxies[source.uri] ?: source.uri) // al exportar no hay copias ligeras
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(clip.startMs)
@@ -349,7 +373,7 @@ private fun build(
         clip.crop?.let { // Media3 usa -1..1 con Y hacia arriba
             video += Crop(2 * it.x - 1, minOf(1f, 2 * (it.x + it.w) - 1), maxOf(-1f, 1 - 2 * (it.y + it.h)), 1 - 2 * it.y)
         }
-        if (!keepPicture) clip.visible(source.size).let { (w, h) -> frame(source, w, h)?.let { video += it } }
+        if (!keepPicture) clip.visible(source.size).let { (w, h) -> video += frame(source, w, h) }
         val audio = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
         if (clip.volume != 100) audio += androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
             // Hasta 8 canales: con solo mono y estéreo, un video 5.1 fallaba al cambiar el volumen.
@@ -365,6 +389,7 @@ private fun build(
     else EditedMediaItemSequence.withAudioAndVideoFrom(items)
     val result = Composition.Builder(sequence)
     // Convertir HDR obliga a recodificar: si la imagen se copia, se deja como está.
-    if (!keepPicture) result.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    if (!keepPicture && !keepHdr) result.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    if (keepPicture && items.size > 1) result.setTransmuxVideo(true).setTransmuxAudio(joinSound)
     return result.build()
 }

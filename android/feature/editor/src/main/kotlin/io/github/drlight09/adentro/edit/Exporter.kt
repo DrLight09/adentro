@@ -36,7 +36,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Un archivo de salida. [bitrate] o [audioBitrate] en 0: no se pide codificador y Media3 copia esa pista. */
-class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null, val bytes: Long = 0, val audioBitrate: Int = 0)
+class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null, val bytes: Long = 0, val audioBitrate: Int = 0,
+    val videoMime: String = MimeTypes.VIDEO_H264, val hdr: Boolean = false,
+    /** Recorte que copia la imagen y solo recodifica hasta el primer cuadro clave. */
+    val trim: Boolean = false, val fromStart: Boolean = false,
+    /** Se usa si [trim] o la unión sin recodificar no resultan. */
+    val fallback: ExportJob? = null)
 
 data class ExportState(val running: Boolean = false, val percent: Int = 0, val message: String = "")
 
@@ -107,6 +112,14 @@ object Exporter {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progress?.cancel()
+                val copied = exportResult.videoConversionProcess == ExportResult.CONVERSION_PROCESS_TRANSMUXED
+                // Un recorte solo vale si la optimización se aplicó (desde el inicio basta con haber copiado):
+                // de otro modo podría empezar antes de lo elegido o salir con menos calidad.
+                val trimmed = exportResult.optimizationResult == ExportResult.OPTIMIZATION_SUCCEEDED || job.fromStart && copied
+                if (job.fallback != null && if (job.trim) !trimmed else !copied) return retry(context, job.fallback)
+                if (job.trim && !copied) sizes += "recorte sin recodificar, salvo el primer tramo"
+                if (job.hdr) sizes += if (androidx.media3.common.ColorInfo.isTransferHdr(exportResult.colorInfo)) "HDR conservado"
+                    else "este teléfono convirtió el HDR a SDR"
                 if (exportResult.videoConversionProcess == ExportResult.CONVERSION_PROCESS_TRANSMUXED) sizes += "imagen sin recodificar"
                 if (exportResult.audioConversionProcess == ExportResult.CONVERSION_PROCESS_TRANSMUXED) sizes += "sonido sin recodificar"
                 val w = exportResult.width
@@ -129,6 +142,7 @@ object Exporter {
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 progress?.cancel()
                 temporary.delete()
+                job.fallback?.let { return retry(context, it) }
                 finish(context, "Falló la exportación: ${exportException.errorCodeName}" + done())
             }
         }
@@ -145,7 +159,8 @@ object Exporter {
                 .setEncoderFactory(encoders.build())
                 .addListener(listener)
             // Al copiar la imagen se conserva su códec (puede ser HEVC).
-            if (job.bitrate > 0) builder.setVideoMimeType(MimeTypes.VIDEO_H264)
+            if (job.bitrate > 0) builder.setVideoMimeType(job.videoMime)
+            if (job.trim) builder.experimentalSetTrimOptimizationEnabled(true)
             val active = builder.build()
             transformer = active
             active.start(job.composition, temporary.absolutePath)
@@ -159,8 +174,16 @@ object Exporter {
                 }
             }
         } catch (e: Exception) {
+            job.fallback?.let { return retry(context, it) }
             finish(context, "Falló la exportación: ${e.message}")
         }
+    }
+
+    /** Repite el archivo actual recodificando. Se lanza aparte para no reiniciar Transformer desde su aviso. */
+    private fun retry(context: Context, job: ExportJob) {
+        queue = queue.toMutableList().also { it[index] = job }
+        transformer = null
+        scope.launch { if (mutable.value.running) next(context) }
     }
 
     private fun advance(context: Context, name: String) {

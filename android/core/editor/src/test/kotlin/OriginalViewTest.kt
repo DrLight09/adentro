@@ -30,6 +30,21 @@ class OriginalViewTest {
         assertEquals(Size(1920, 1080), two.outputSize { sizes[it.source] })
     }
 
+    @Test fun elLienzoCreceParaNoEncogerAlVertical() {
+        val mixed = Timeline().append(0, 1_000).append(2, 1_000)
+        assertEquals(Size(1920, 1080), mixed.outputSize { sizes[it.source] })
+        assertEquals(Size(3414, 1920), mixed.outputSize(grow = 3840f) { sizes[it.source] })
+        assertEquals(Size(1920, 1080), two.outputSize(grow = 3840f) { sizes[it.source] })
+    }
+
+    @Test fun recortarYUnirSinRecodificar() {
+        val whole = Timeline().append(0, 5_000).append(1, 5_000)
+        assertTrue(whole.joinsWhole { 5_000 })
+        assertFalse(whole.rotate(1).joinsWhole { 5_000 })
+        assertFalse(whole.trim(1_000, true).joinsWhole { 5_000 })
+        assertTrue(Timeline().append(0, 5_000).trim(1_000, true).keepsFrames())
+    }
+
     @Test fun cuandoNoHaceFaltaRecodificar() {
         val one = Timeline().append(0, 5_000)
         assertTrue(one.keepsPicture(5_000) && one.keepsSound())

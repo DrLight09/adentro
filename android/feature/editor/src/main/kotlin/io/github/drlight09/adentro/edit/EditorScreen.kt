@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import io.github.drlight09.adentro.ui.MediaPicker
 import io.github.drlight09.adentro.editor.describe
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -353,7 +354,8 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
         if (!dragging || fast == null) seeks.trySend(position)
     }
 
-    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.add(it) }
+    var adding by remember { mutableStateOf(false) }
+    if (adding) MediaPicker(onDismiss = { adding = false }) { model.add(it) }
     var panel by remember { mutableStateOf<String?>(null) }
     var full by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -688,7 +690,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                         Box(
                             Modifier.padding(start = 12.dp, top = 6.dp).size(52.dp)
                                 .background(Color(0xFFE5484D), RoundedCornerShape(16.dp))
-                                .clickable { add.launch(arrayOf("video/*")) },
+                                .clickable { adding = true },
                             contentAlignment = Alignment.Center,
                         ) { Text("+", color = Color.White, fontSize = 30.sp) }
                     }

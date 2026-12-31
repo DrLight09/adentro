@@ -164,12 +164,27 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                             ) {
                                 if (sync == null) Picture(item) else {
                                     val player = if (isB) sync.b else sync.a
-                                    AndroidView(
-                                        factory = { TextureView(it).apply { keepScreenOn = true } },
-                                        update = { player.setVideoTextureView(it) },
-                                        onRelease = { player.clearVideoTextureView(it) },
-                                        modifier = Modifier.aspectRatio(if (isB) sync.ratioB else sync.ratioA),
-                                    )
+                                    // Si uno es el otro con bordes hasta un múltiplo de 16, se muestran
+                                    // píxel sobre píxel para que la imagen coincida.
+                                    val own = if (isB) sync.sizeB else sync.sizeA
+                                    val other = if (isB) sync.sizeA else sync.sizeB
+                                    val big = if (own.first * own.second >= other.first * other.second) own else other
+                                    val small = if (big == own) other else own
+                                    val padded = small.first > 0 && big.first % 16 == 0 && big.second % 16 == 0 &&
+                                        big.first - small.first in 0..31 && big.second - small.second in 0..31
+                                    Box(
+                                        Modifier.aspectRatio(if (padded) big.first.toFloat() / big.second else if (isB) sync.ratioB else sync.ratioA),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        AndroidView(
+                                            factory = { TextureView(it).apply { keepScreenOn = true } },
+                                            update = { player.setVideoTextureView(it) },
+                                            onRelease = { player.clearVideoTextureView(it) },
+                                            modifier = Modifier
+                                                .fillMaxWidth(if (padded) own.first.toFloat() / big.first else 1f)
+                                                .fillMaxHeight(if (padded) own.second.toFloat() / big.second else 1f),
+                                        )
+                                    }
                                 }
                             }
                         }

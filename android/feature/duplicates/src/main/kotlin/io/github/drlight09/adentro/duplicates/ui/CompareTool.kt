@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import io.github.drlight09.adentro.ui.MediaPicker
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -82,17 +83,18 @@ fun CompareTool(onClose: () -> Unit) {
         return
     }
     BackHandler(onBack = onClose)
-    val pickA = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) first = it.toString() }
-    val pickB = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) second = it.toString() }
-    val types = arrayOf("video/*", "image/*")
+    var picking by remember { mutableStateOf<String?>(null) }
+    picking?.let { slot ->
+        MediaPicker(images = true, onDismiss = { picking = null }) { if (slot == "A") first = it.toString() else second = it.toString() }
+    }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onClose) { Text("Volver") }
             Text("Comparar", style = MaterialTheme.typography.headlineMedium)
-            listOf(Triple("A", a, pickA), Triple("B", b, pickB)).forEach { (letter, item, picker) ->
+            listOf("A" to a, "B" to b).forEach { (letter, item) ->
                 Surface(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).clickable { picker.launch(types) },
+                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).clickable { picking = letter },
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(Modifier.padding(20.dp), Arrangement.Center, Alignment.CenterHorizontally) {

@@ -55,17 +55,21 @@ internal fun FormatPanel(format: Format, color: Int, onColor: (Int) -> Unit, ori
 internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCopy: Boolean, onExport: (List<ExportJob>) -> Unit) {
     var side by remember { mutableIntStateOf(0) }
     var custom by remember { mutableStateOf<String?>(null) }
-    var level by remember { mutableFloatStateOf(SAME_QUALITY) }
+    // «Comprimir o convertir» empieza en Equilibrada: su fin habitual no es agrandar el archivo.
+    var level by remember { mutableFloatStateOf(if (allowCopy) SAME_QUALITY else 0.6f) }
+    var light by remember { mutableStateOf(false) }
     var apart by remember { mutableStateOf(false) }
+    var upload by remember { mutableStateOf(false) }
     val separate = apart && timeline.clips.size > 1
     val parts = if (separate) timeline.apart() else listOf(timeline)
     val context = androidx.compose.ui.platform.LocalContext.current
     val sameSize = side == 0 && custom == null
-    val plans = remember(sources, timeline, side, sameSize, level, separate) {
-        parts.map { exportPlan(context, sources, it, side, level, sameSize, allowCopy) }
+    val plans = remember(sources, timeline, side, sameSize, level, separate, light, upload) {
+        parts.map { exportPlan(context, sources, it, side, level, sameSize, allowCopy && !upload, light) }
     }
     val bytes = plans.sumOf { it.bytes }
-    val size = timeline.outputSize(side) { sources[it.source].size }
+    // El tamaño que saldrá si hay que recodificar.
+    val size = timeline.outputSize(side, plans.first().let { it.fallback?.grow ?: it.grow }) { sources[it.source].size }
     if (timeline.clips.size > 1) Choices(listOf("Un solo video" to false, "Cada bloque aparte" to true), apart) { apart = it }
     Choices(listOf("Original" to 0, "4K" to 2160, "1440p" to 1440, "1080p" to 1080, "720p" to 720, "480p" to 480, "A medida" to -1), if (custom != null) -1 else side) {
         if (it < 0) custom = "" else { custom = null; side = it }
@@ -82,6 +86,8 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCop
         )
     }
     Choices(listOf("Calidad original" to SAME_QUALITY, "Equilibrada" to 0.6f, "Liviana" to 0.35f), level) { level = it }
+    if (allowCopy) Choices(listOf("Sin recodificar" to false, "Optimizar para subir" to true), upload) { upload = it }
+    Choices(listOf("H.264 · más compatible" to false, "HEVC · pesa menos" to true), light) { light = it }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val what = if (separate) "${parts.size} videos" else "${size.width} × ${size.height}"
         Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.weight(1f))
@@ -91,6 +97,8 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCop
     }
     val note = when {
         plans.all { it.copy } -> "Sin cambios: se guarda una copia exacta, con sus datos originales (fecha, ubicación si la tiene)."
+        plans.all { it.trim } -> "Se intenta recortar copiando la imagen; si el teléfono no puede, se recodifica y puede pesar más."
+        plans.all { it.join } -> "Se intenta unir sin recodificar; si el teléfono no puede, se recodifica y puede pesar más."
         plans.all { it.videoBitrate == 0 && !it.copy } -> "La imagen se copia sin recodificar."
         level == SAME_QUALITY && plans.any { it.videoBitrate > 0 } -> "La imagen se vuelve a codificar con margen alto; el archivo puede pesar más que el original."
         else -> null

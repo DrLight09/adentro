@@ -29,16 +29,21 @@ internal class Sync(context: Context, first: Item, second: Item, offset: Long, p
         private set
     var ratioB by mutableFloatStateOf(16f / 9f)
         private set
+    /** Píxeles de cada video, 0 × 0 hasta que se conocen. */
+    var sizeA by mutableStateOf(0 to 0)
+        private set
+    var sizeB by mutableStateOf(0 to 0)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
     private var scrubbing = false
     private var soundB = false
 
     // Solo A pide el foco de audio; si lo pidieran los dos, se pausarían entre sí.
-    val a = player(context, first, true) { ratioA = it }
-    val b = player(context, second, false) { ratioB = it }
+    val a = player(context, first, true, { sizeA = it }) { ratioA = it }
+    val b = player(context, second, false, { sizeB = it }) { ratioB = it }
 
-    private fun player(context: Context, item: Item, focus: Boolean, ratio: (Float) -> Unit) =
+    private fun player(context: Context, item: Item, focus: Boolean, pixels: (Pair<Int, Int>) -> Unit, ratio: (Float) -> Unit) =
         ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), focus,
@@ -46,6 +51,7 @@ internal class Sync(context: Context, first: Item, second: Item, offset: Long, p
             setHandleAudioBecomingNoisy(focus)
             addListener(object : Player.Listener {
                 override fun onVideoSizeChanged(size: VideoSize) {
+                    pixels(size.width to size.height)
                     if (size.height > 0) ratio(size.width * size.pixelWidthHeightRatio / size.height)
                 }
                 override fun onPlayerError(e: PlaybackException) {
