@@ -22,7 +22,7 @@ import io.github.drlight09.adentro.editor.Timeline
 
 /** Opciones, permiso de avisos y avance. Lo usan el editor y «Comprimir o convertir». */
 @Composable
-internal fun ExportControls(sources: List<SourceInfo>, timeline: Timeline) {
+internal fun ExportControls(sources: List<SourceInfo>, timeline: Timeline, allowCopy: Boolean = true) {
     val context = LocalContext.current
     val export by Exporter.state.collectAsStateWithLifecycle()
     var jobs by remember { mutableStateOf(emptyList<ExportJob>()) }
@@ -32,7 +32,7 @@ internal fun ExportControls(sources: List<SourceInfo>, timeline: Timeline) {
         LinearProgressIndicator(progress = { export.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(12.dp))
         TextButton(onClick = Exporter::cancel) { Text("Cancelar exportación (${export.percent} %)") }
     } else {
-        ExportPanel(sources, timeline) {
+        ExportPanel(sources, timeline, allowCopy) {
             jobs = it
             if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
         }

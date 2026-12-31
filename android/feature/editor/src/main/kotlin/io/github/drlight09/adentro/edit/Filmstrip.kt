@@ -126,8 +126,8 @@ internal class Frames {
             val reader = exactReaders.getOrPut(uri) { MediaMetadataRetriever().apply { setDataSource(context, uri) } }
             var width = 0
             var height = 0
-            val shots = (0 until 7).mapNotNull { n ->
-                val us = (startMs + (endMs - startMs) * (n + 0.5) / 7).toLong() * 1000
+            val shots = (0 until 9).mapNotNull { n ->
+                val us = (startMs + (endMs - startMs) * (n + 0.5) / 9).toLong() * 1000
                 reader.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, 1280, 1280)
                     ?.oriented(rotation, mirror)
                     ?.let { frame ->

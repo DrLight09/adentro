@@ -54,6 +54,21 @@ private fun isStill(uri: Uri) = uri.scheme == "file" && uri.path.orEmpty().endsW
 
 internal val SourceInfo.still get() = isStill(uri)
 
+/** La salida es H.264, que necesita más datos que HEVC, VP9 o AV1 para verse igual. */
+private fun codecFactor(context: Context, uri: Uri): Double = runCatching {
+    val extractor = android.media.MediaExtractor()
+    try {
+        extractor.setDataSource(context, uri, null)
+        val efficient = (0 until extractor.trackCount).any {
+            extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME) in
+                setOf("video/hevc", "video/av01", "video/x-vnd.on2.vp9")
+        }
+        if (efficient) 1.5 else 1.0
+    } finally {
+        extractor.release()
+    }
+}.getOrDefault(1.0)
+
 internal fun probe(context: Context, uri: Uri): SourceInfo {
     if (isStill(uri)) {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -75,7 +90,13 @@ internal fun probe(context: Context, uri: Uri): SourceInfo {
         if (rotation == 90L || rotation == 270L) width = height.also { height = width }
         val frames = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
         val fps = if (frames > 0) frames * 1000.0 / duration else 30.0
-        return SourceInfo(uri, name, duration, width, height, fps, number(MediaMetadataRetriever.METADATA_KEY_BITRATE) - AUDIO_BITRATE)
+        return SourceInfo(uri, name, duration, width, height, fps, run {
+            // Sin dato de bitrate se calcula con el peso del archivo, para no exportar muy comprimido.
+            val total = number(MediaMetadataRetriever.METADATA_KEY_BITRATE).takeIf { it > 0 }
+                ?: runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize * 8000 / duration } }.getOrNull()?.takeIf { it > 0 }
+                ?: (width.toLong() * height * 4)
+            (maxOf(500_000L, total - AUDIO_BITRATE) * codecFactor(context, uri)).toLong()
+        })
     } finally {
         retriever.release()
     }
@@ -112,6 +133,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             val state = restored.getOrNull()
             if (state != null) mutable.value = state
             else {
+                if (restored.isFailure) store.backup() // que una edición nueva no pise el borrador que no abrió
                 add(uri)
                 if (restored.isFailure) mutable.update { it.copy(error = "No pude recuperar el borrador.") }
             }
@@ -207,6 +229,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun discard() {
         saving?.cancel()
+        // Las imágenes congeladas son solo de este proyecto. Si se está exportando, pueden estar en uso.
+        if (!Exporter.state.value.running) mutable.value.sources.filter { it.still }.forEach { it.uri.path?.let { p -> java.io.File(p).delete() } }
         drafts?.discard()
     }
 
@@ -283,7 +307,9 @@ fun composition(sources: List<SourceInfo>, timeline: Timeline, side: Int = 0, ca
         )
         val audio = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
         if (clip.volume != 100) audio += androidx.media3.common.audio.ChannelMixingAudioProcessor().apply {
-            for (n in 1..2) putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(clip.volume / 100f))
+            // Hasta 8 canales: con solo mono y estéreo, un video 5.1 fallaba al cambiar el volumen.
+            for (n in 1..8) putChannelMixingMatrix(androidx.media3.common.audio.ChannelMixingMatrix(
+                n, n, FloatArray(n * n) { if (it % (n + 1) == 0) clip.volume / 100f else 0f }))
         }
         val restore = if ((proxies[source.uri] ?: source.uri) == source.uri) null else androidx.media3.effect.Presentation.createForWidthAndHeight(
             source.width, source.height, androidx.media3.effect.Presentation.LAYOUT_STRETCH_TO_FIT)

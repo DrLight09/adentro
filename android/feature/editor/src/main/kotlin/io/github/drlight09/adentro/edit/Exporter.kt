@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Un archivo de salida. */
-class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "")
+class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null)
 
 data class ExportState(val running: Boolean = false, val percent: Int = 0, val message: String = "")
 
@@ -49,23 +49,27 @@ object Exporter {
     private var queue = emptyList<ExportJob>()
     private val saved = mutableListOf<String>()
     private var index = 0
+    /** Tamaño real de cada archivo, con aviso si el codificador lo cambió. */
+    private val sizes = mutableListOf<String>()
     private var stamp = ""
     private var started = 0L
     private var transformer: Transformer? = null
     private var progress: Job? = null
+    private var partial: File? = null
 
     fun start(context: Context, jobs: List<ExportJob>) {
         if (mutable.value.running || jobs.isEmpty()) return
         queue = jobs
         index = 0
         saved.clear()
+        sizes.clear()
         started = 0L
         mutable.value = ExportState(running = true, message = "Exportando")
         context.startForegroundService(Intent(context, ExportService::class.java))
     }
 
     internal fun run(context: Context) {
-        if (started != 0L) return // ya está en marcha
+        if (started != 0L || !mutable.value.running) return // ya en marcha, o cancelada antes de empezar
         started = System.currentTimeMillis()
         stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
         next(context)
@@ -74,9 +78,33 @@ object Exporter {
     private fun next(context: Context) {
         val job = queue.getOrNull(index) ?: return
         val temporary = File(context.cacheDir, "exportando.mp4").apply { delete() }
+        partial = temporary
+        job.copy?.let { original ->
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(original)!!.use { input -> temporary.outputStream().use { input.copyTo(it) } }
+                        publish(context, temporary, job.suffix)
+                    }
+                }
+                if (!mutable.value.running) return@launch
+                result.fold(
+                    { finish(context, "Guardado en Películas/Adentro: $it · copia exacta del original") },
+                    { finish(context, "No se pudo guardar: ${it.message}") },
+                )
+            }
+            return
+        }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 progress?.cancel()
+                val w = exportResult.width
+                val h = exportResult.height
+                if (w > 0 && h > 0) {
+                    // El codificador puede guardar un video vertical como horizontal girado: se comparan los lados.
+                    val changed = job.width > 0 && (minOf(w, h) != minOf(job.width, job.height) || maxOf(w, h) != maxOf(job.width, job.height))
+                    sizes += "$w×$h" + if (changed) " (ojo: pediste ${job.width}×${job.height} y el celular no pudo)" else ""
+                }
                 scope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { publish(context, temporary, job.suffix) } }
                     if (!mutable.value.running) return@launch // se canceló mientras se guardaba
@@ -85,7 +113,7 @@ object Exporter {
                         if (++index < queue.size) next(context)
                         else {
                             val seconds = (System.currentTimeMillis() - started) / 1000
-                            finish(context, "Guardado en Películas/Adentro: ${saved.joinToString()} ($seconds s)")
+                            finish(context, "Guardado en Películas/Adentro: ${saved.joinToString()} ($seconds s) · ${sizes.distinct().joinToString()}")
                         }
                     }, { finish(context, "No se pudo guardar: ${it.message}" + done()) })
                 }
@@ -130,6 +158,7 @@ object Exporter {
         progress?.cancel()
         transformer?.cancel()
         transformer = null
+        partial?.delete()
         mutable.value = ExportState(message = "Exportación cancelada" + done())
     }
 

@@ -70,6 +70,11 @@ internal class Drafts(context: Context, private val key: String) {
         )
     }
 
+    fun backup() {
+        runCatching { file.baseFile.copyTo(File(file.baseFile.path + ".roto"), overwrite = true) }
+    }
+
+    @Synchronized
     fun write(state: ProjectState) {
         val json = JSONObject()
             .put("sources", JSONArray(state.sources.map { JSONObject().put("uri", it.uri.toString()).put("duration", it.durationMs) }))

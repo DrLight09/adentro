@@ -39,7 +39,7 @@ fun CompressScreen(uri: Uri, onClose: () -> Unit) {
                 source == null -> Text("No pude abrir este video.", Modifier.padding(16.dp))
                 else -> {
                     Text("${source.name} · ${source.width} × ${source.height}", Modifier.padding(16.dp))
-                    ExportControls(listOf(source), Timeline().append(0, source.durationMs))
+                    ExportControls(listOf(source), Timeline().append(0, source.durationMs), allowCopy = false)
                 }
             }
         }

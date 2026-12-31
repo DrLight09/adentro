@@ -36,6 +36,31 @@ fun contentBox(frames: List<IntArray>, width: Int, height: Int, text: Boolean = 
         return other <= size * (if (words) 0.45 else 0.02) && (!words || moving <= size * 0.01)
     }
 
+    /*
+     * Letras sobre una franja negra o blanca, aunque solo salgan en algunos momentos: la imagen empieza donde
+     * casi toda la línea es distinta de la franja varias líneas seguidas. Las letras nunca llenan tanto.
+     */
+    fun underText(line: (Int) -> (Int) -> Int, from: Int, count: Int, size: Int, ref: Int): Int {
+        val channels = listOf(ref shr 16 and 255, ref shr 8 and 255, ref and 255)
+        if (channels.max() >= 40 && channels.min() <= 215) return from
+        val run = maxOf(3, count / 40)
+        var streak = 0
+        var filled = 0
+        for (i in from until minOf(count, count * 2 / 5 + run)) {
+            val at = line(i)
+            // La mediana entre cuadros ignora lo que solo aparece un rato.
+            val shares = frames.map { f -> (0 until size).count { differs(f[at(it)], ref) }.toFloat() / size }.sorted()
+            val share = shares[shares.size / 2]
+            if (share > 0.6f) filled++
+            streak = if (share >= 0.85f) streak + 1 else 0
+            if (streak == run) {
+                val edge = i - run + 1
+                return if (filled - run <= (edge - from) * 0.2f) edge else from
+            }
+        }
+        return from
+    }
+
     /* Líneas que sobran desde una orilla; las 3 primeras pueden traer una raya suelta de la compresión. */
     fun trim(line: (Int) -> (Int) -> Int, count: Int, size: Int): Int {
         for (start in 0 until minOf(3, count)) {
@@ -65,7 +90,7 @@ fun contentBox(frames: List<IntArray>, width: Int, height: Int, text: Boolean = 
                 n++
                 extra++
             }
-            return n
+            return maxOf(n, underText(line, n, count, size, ref))
         }
         return 0
     }

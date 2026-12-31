@@ -24,7 +24,7 @@ import androidx.media3.common.util.Size
 import androidx.media3.transformer.CompositionPlayer
 import io.github.drlight09.adentro.editor.fit
 
-private const val LONGEST = 1280
+private const val LONGEST = 1920
 
 /**
  * Ocupa el hueco que le den y coloca dentro el video con su proporción.
@@ -37,6 +37,8 @@ private const val LONGEST = 1280
 @Composable
 internal fun PreviewSurface(
     player: CompositionPlayer, width: Int, height: Int, onAttached: () -> Unit,
+    /** Deja aquí la vista del video, para poder copiar el cuadro que muestra. */
+    view: Array<TextureView?>,
     modifier: Modifier = Modifier, overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val attached by rememberUpdatedState(onAttached)
@@ -54,6 +56,7 @@ internal fun PreviewSurface(
                 AndroidView(
                     factory = { context ->
                         TextureView(context).apply {
+                            view[0] = this
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                 private var surface: Surface? = null
 

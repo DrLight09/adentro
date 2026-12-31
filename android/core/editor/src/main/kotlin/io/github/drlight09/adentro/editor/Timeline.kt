@@ -136,3 +136,9 @@ data class Timeline(val clips: List<Clip> = emptyList(), val nextId: Int = 1, va
         return if (edited.endMs - edited.startMs < MIN_CLIP_MS) this else change(clip.id) { edited }
     }
 }
+
+/** Un solo tramo entero y sin ningún cambio: se puede entregar el archivo tal cual. */
+fun Timeline.untouched(sourceMs: Long): Boolean {
+    val c = clips.singleOrNull() ?: return false
+    return format.ratio == 0f && c.copy(originMs = -1, originEndMs = -1) == Clip(c.id, c.source, 0, sourceMs)
+}

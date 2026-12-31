@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -39,11 +40,12 @@ internal data class CropDraft(val id: Int, val area: Area, val ratio: Float = 0f
 
 /** Marco y cuadrícula sobre el video. [shape] es ancho/alto del cuadro completo. */
 @Composable
-internal fun CropOverlay(draft: CropDraft, shape: Float, onChange: (CropDraft) -> Unit) {
+internal fun CropOverlay(draft: CropDraft, shape: Float, playing: Boolean, onTap: () -> Unit, onChange: (CropDraft) -> Unit) {
+    val tap by rememberUpdatedState(onTap)
     val current by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
     val k by rememberUpdatedState(if (draft.ratio == 0f) 0f else draft.ratio / shape)
-    Canvas(Modifier.fillMaxSize().pointerInput(draft.id) {
+    Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tap() } }.pointerInput(draft.id) {
         var handle: Pair<Boolean?, Boolean?>? = null
         detectDragGestures(onDragStart = { at ->
             val area = current.area
@@ -82,6 +84,14 @@ internal fun CropOverlay(draft: CropDraft, shape: Float, onChange: (CropDraft) -
                         at + Offset(extent.width / 2, 0f), at + Offset(extent.width / 2, extent.height),
                         at + Offset(0f, extent.height / 2), at + Offset(extent.width, extent.height / 2),
                     ).forEach { drawCircle(Color.White, 5.dp.toPx(), it) }
+        if (!playing) {
+            val c = at + Offset(extent.width / 2, extent.height / 2)
+            val r = 28.dp.toPx()
+            drawCircle(Color(0x99000000), r, c)
+            drawPath(androidx.compose.ui.graphics.Path().apply {
+                moveTo(c.x - r / 4, c.y - r / 2.5f); lineTo(c.x + r / 2, c.y); lineTo(c.x - r / 4, c.y + r / 2.5f); close()
+            }, Color.White)
+        }
         // Cuadrícula de tercios dentro del encuadre.
         for (i in 1..2) {
             val x = at.x + extent.width * i / 3

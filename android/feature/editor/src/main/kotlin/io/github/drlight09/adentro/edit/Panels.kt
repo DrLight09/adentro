@@ -42,19 +42,25 @@ internal fun FormatPanel(format: Format, onChange: (Format) -> Unit) {
 
 /** Resolución, calidad y salida, con el peso aproximado. */
 @Composable
-internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, onExport: (List<ExportJob>) -> Unit) {
+internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCopy: Boolean, onExport: (List<ExportJob>) -> Unit) {
     var side by remember { mutableIntStateOf(0) }
     var custom by remember { mutableStateOf<String?>(null) }
-    var level by remember { mutableFloatStateOf(1f) }
+    var level by remember { mutableFloatStateOf(1.25f) }
     var apart by remember { mutableStateOf(false) }
     val separate = apart && timeline.clips.size > 1
     val parts = if (separate) timeline.apart() else listOf(timeline)
     fun bitrate(part: Timeline) = videoBitrate(
-        part.clips.maxOf { sources[it.source].bitrate }, level,
+        part.clips.maxOf { sources[it.source].bitrate }.takeIf { it > 0 } ?: sources.maxOf { it.bitrate }, level,
         part.outputSize(side) { sources[it.source].size }, part.outputSize { sources[it.source].size },
     )
     val bytes = parts.sumOf { (bitrate(it) + AUDIO_BITRATE) * it.durationMs / 8000 }
     val size = timeline.outputSize(side) { sources[it.source].size }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Sin cambios y en calidad original no hay nada que recomprimir.
+    val exact = allowCopy && side == 0 && custom == null && level == 1.25f && timeline.clips.firstOrNull()?.let { c ->
+        val s = sources[c.source]
+        !s.still && timeline.untouched(s.durationMs) && context.contentResolver.getType(s.uri) == "video/mp4"
+    } == true
     if (timeline.clips.size > 1) Choices(listOf("Un solo video" to false, "Cada bloque aparte" to true), apart) { apart = it }
     Choices(listOf("Original" to 0, "4K" to 2160, "1440p" to 1440, "1080p" to 1080, "720p" to 720, "480p" to 480, "A medida" to -1), if (custom != null) -1 else side) {
         if (it < 0) custom = "" else { custom = null; side = it }
@@ -70,14 +76,17 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, onExport
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
         )
     }
-    Choices(listOf("Como el original" to 1f, "Equilibrada" to 0.6f, "Liviana" to 0.35f), level) { level = it }
+    Choices(listOf("Como el original" to 1.25f, "Equilibrada" to 0.6f, "Liviana" to 0.35f), level) { level = it }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         val what = if (separate) "${parts.size} videos" else "${size.width} × ${size.height}"
         Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.weight(1f))
         Button(enabled = custom == null || side > 0, onClick = {
-            onExport(parts.mapIndexed { i, part ->
-                ExportJob(composition(sources, part, side), bitrate(part), if (separate) "-bloque-${i + 1}" else "")
+            if (exact) onExport(listOf(ExportJob(composition(sources, timeline), bitrate(timeline), copy = sources[timeline.clips[0].source].uri)))
+            else onExport(parts.mapIndexed { i, part ->
+                val out = part.outputSize(side) { sources[it.source].size }
+                ExportJob(composition(sources, part, side), bitrate(part), if (separate) "-bloque-${i + 1}" else "", out.width, out.height)
             })
         }) { Text("Exportar") }
     }
+    if (exact) Text("Sin cambios: se guarda una copia exacta, con sus datos originales (fecha, ubicación si la tiene).", Modifier.padding(horizontal = 12.dp))
 }

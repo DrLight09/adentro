@@ -23,7 +23,7 @@ internal fun ScrubLayer(uri: Uri, sourceMs: Long, active: Boolean, playing: Bool
     val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).setUsePlatformDiagnostics(false).build().apply {
             volume = 0f
             setSeekParameters(SeekParameters.EXACT)
             setScrubbingModeEnabled(true)

@@ -17,10 +17,15 @@ internal suspend fun proxy(context: Context, source: SourceInfo): Uri? {
     val done = File(folder, "${source.uri.toString().hashCode()}-${source.durationMs}-v2.mp4")
     if (done.exists()) return Uri.fromFile(done)
     val part = File(folder, done.name + ".part")
+    // Las copias pesan mucho (todo cuadros clave): se borran las más viejas al pasar de 1 GB.
+    var total = 0L
+    folder.listFiles().orEmpty().filter { it.extension == "mp4" }.sortedByDescending { it.lastModified() }
+        .forEach { total += it.length(); if (total > 1_000_000_000L) it.delete() }
     return suspendCancellableCoroutine { next ->
         val encoder = DefaultEncoderFactory.Builder(context).setRequestedVideoEncoderSettings(
             VideoEncoderSettings.Builder().setiFrameIntervalSeconds(0f).setBitrate(8_000_000).build()).build()
         val transformer = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264).setEncoderFactory(encoder)
+            .setUsePlatformDiagnostics(false)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {
                     next.resume(if (part.renameTo(done)) Uri.fromFile(done) else null)
