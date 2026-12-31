@@ -527,3 +527,6 @@ El usuario prueba todo en el celular con el APK. Quiere el corte como InShot, lo
 - «Editar video»: menú por categorías (Cortar, Imagen, Sonido). Girar, voltear y silenciar por segmento.
 - Vista previa propia en lienzo (`editor/preview/player.js`), sin `<video>`; composición común con la exportación (`editor/compose/paint.js`).
 - Falta: recorte de encuadre, texto, música.
+
+## 31 dic: Comparar (sin compilar ni probar)
+- Entrada propia en Herramientas; reproducción sincronizada A/B; cortina arrastrable sobre el video; alternar sin espera (se quitó el doble toque; el zoom se quita con un botón).

@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import io.github.drlight09.adentro.duplicates.ui.CompareTool
 import io.github.drlight09.adentro.duplicates.ui.DuplicatesScreen
 import io.github.drlight09.adentro.gallery.GalleryScreen
 import io.github.drlight09.adentro.ui.ThemeMode
@@ -53,10 +54,12 @@ fun AdentroApp(
     var settings by rememberSaveable { mutableStateOf(false) }
     var duplicates by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var comparing by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(shared) {
         if (shared != null) {
             settings = false
             duplicates = false
+            comparing = false
             editing = newProject(shared.toString())
             onSharedOpened()
         }
@@ -70,6 +73,7 @@ fun AdentroApp(
     LaunchedEffect(openDuplicates) {
         if (openDuplicates) {
             settings = false
+            comparing = false
             duplicates = true
             onDuplicatesOpened()
         }
@@ -77,6 +81,10 @@ fun AdentroApp(
     if (duplicates) {
         BackHandler { duplicates = false }
         DuplicatesScreen(onBack = { duplicates = false })
+        return
+    }
+    if (comparing) {
+        CompareTool(onClose = { comparing = false })
         return
     }
     BackHandler(enabled = tab != Tab.GALLERY) { tab = Tab.GALLERY }
@@ -116,6 +124,7 @@ fun AdentroApp(
                     )
                     Tab.TOOLS -> ToolsScreen(
                         onDuplicates = { duplicates = true },
+                        onCompare = { comparing = true },
                         onEditVideo = { pickVideo.launch(arrayOf("video/*")) },
                         onCompress = { pickToCompress.launch(arrayOf("video/*")) },
                     )

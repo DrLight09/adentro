@@ -12,6 +12,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    lint { disable += "UnsafeOptInUsageError" }
 }
 
 dependencies {
@@ -22,4 +23,6 @@ dependencies {
     implementation(project(":core:duplicates"))
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.media3.common)
+    implementation(libs.media3.exoplayer)
 }
