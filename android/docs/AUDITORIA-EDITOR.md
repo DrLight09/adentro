@@ -24,13 +24,9 @@ El modelo (`Timeline`) está bien separado y vista previa y exportación salen d
 - `EditorScreen.kt` (unas 700 líneas) lee la posición arriba del todo: cada avance recompone la pantalla entera. Conviene separar estado de reproducción, herramientas y paneles **antes** de subir la frecuencia del cabezal.
 - HDR sale en SDR.
 - Fuera del caso sin cambios, todo se recomprime; no hay corte sin recompresión.
-- El audio sale en AAC con el bitrate por defecto de Media3, no el del original.
-- Borrar desde Proyectos no elimina las imágenes congeladas.
 - `ExactFrame.kt` está vacío.
 
 ## Riesgos (sin confirmar)
-- Crear copias mientras se exporta puede agotar los codificadores del teléfono.
-- Sin comprobación de espacio libre antes de exportar.
 - El `ViewModel` por proyecto no se libera al cerrar el editor.
 - CompositionPlayer es experimental y sus reproductores internos pueden registrar métricas.
 - Sin la copia ligera, el salto exacto en videos con pocos cuadros clave puede ser más lento.
@@ -48,3 +44,8 @@ El modelo (`Timeline`) está bien separado y vista previa y exportación salen d
 3. Exportar sin cambios (Original + Como el original): debe decir «copia exacta».
 4. Cortar y exportar un video grabado con el teléfono; comparar con zoom.
 5. Girar un bloque y reproducir; bajar el volumen y exportar.
+
+## Segunda pasada (31 dic, sin compilar)
+Revisados corte previo, orden y avisos de deshacer. Corregido: aceptar un tiempo sin cambiarlo movía el borde; audio exportado a 192 kbps (antes 128); aviso de espacio insuficiente; las copias se detienen al exportar; borrar un proyecto borra sus imágenes congeladas.
+Riesgo nuevo: 192 kbps en audio mono de muy baja frecuencia podría no ser admitido por algún codificador.
+Sigue pendiente: fluidez del cabezal y división de `EditorScreen`, HDR, medir exportaciones, probar todo en el teléfono.

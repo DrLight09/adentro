@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Un archivo de salida. */
-class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null)
+class ExportJob(val composition: Composition, val bitrate: Int, val suffix: String = "", val width: Int = 0, val height: Int = 0, val copy: android.net.Uri? = null, val bytes: Long = 0)
 
 data class ExportState(val running: Boolean = false, val percent: Int = 0, val message: String = "")
 
@@ -59,6 +59,12 @@ object Exporter {
 
     fun start(context: Context, jobs: List<ExportJob>) {
         if (mutable.value.running || jobs.isEmpty()) return
+        // El temporal y el archivo final conviven un momento; además quedan los ya guardados.
+        val needed = jobs.sumOf { it.bytes } + jobs.maxOf { it.bytes } + 100_000_000L
+        if (context.cacheDir.usableSpace < needed) {
+            mutable.value = ExportState(message = "No hay espacio: libera unos ${needed / 1_000_000} MB y vuelve a intentar.")
+            return
+        }
         queue = jobs
         index = 0
         saved.clear()
@@ -134,6 +140,8 @@ object Exporter {
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context)
                         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(job.bitrate).build())
+                        // Sin pedirlo, Media3 codifica el audio a 128 kbps aunque el original traiga más.
+                        .setRequestedAudioEncoderSettings(androidx.media3.transformer.AudioEncoderSettings.Builder().setBitrate(192_000).build())
                         .build(),
                 )
                 .addListener(listener)

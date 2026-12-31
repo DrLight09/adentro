@@ -250,8 +250,9 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     val failed = remember { mutableStateListOf<Uri>() }
     val ready = remember { mutableStateMapOf<Uri, Uri>() }
     var proxies by remember { mutableStateOf(emptyMap<Uri, Uri>()) }
-    LaunchedEffect(state.sources) { state.sources.forEach { s -> val copy = if (s.still) s.uri else proxy(context, s)
-        if (copy != null) ready[s.uri] = copy else failed.add(s.uri) } }
+    // Al exportar se detienen las copias: compiten por los mismos codificadores del teléfono.
+    LaunchedEffect(state.sources, export.running) { if (!export.running) state.sources.forEach { s -> if (s.uri !in ready) { val copy = if (s.still) s.uri else proxy(context, s)
+        if (copy != null) ready[s.uri] = copy else failed.add(s.uri) } } }
     LaunchedEffect(ready.size, dragging, playing) { if (!dragging && !playing) proxies = ready.toMap() }
     // Modo de pruebas oculto: cinco toques sobre el tiempo actual.
     var testing by rememberSaveable { mutableStateOf(false) }

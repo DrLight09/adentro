@@ -59,7 +59,8 @@ fun Clip.visible(source: Size): Pair<Float, Float> {
 fun Timeline.outputSize(side: Int = 0, sourceOf: (Clip) -> Size): Size {
     val sizes = clips.map { it.visible(sourceOf(it)) }
     val (w, h) = sizes.firstOrNull() ?: return Size(0, 0)
-    val long = sizes.maxOf { max(it.first, it.second) }
+    // El primer bloque manda, en proporción y en tamaño: él no lleva borde y los demás se acomodan a él.
+    val long = max(w, h)
     val aspect = if (format.ratio > 0) format.ratio else w / h
     var width = if (aspect < 1) long * aspect else long
     var height = if (aspect < 1) long else long / aspect

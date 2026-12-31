@@ -201,6 +201,7 @@ internal fun PreCutSheet(
         val shown = (value / clip.speed / 100).roundToLong() / 10.0
         var minutes by remember(second, asLength) { mutableStateOf((shown / 60).toInt().toString()) }
         var secs by remember(second, asLength) { mutableStateOf("%.1f".format(Locale.ROOT, shown % 60)) }
+        val initial = remember(second, asLength) { minutes to secs }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { typing = null },
             title = { Text(if (second) "Final" else "Inicio") },
@@ -216,6 +217,8 @@ internal fun PreCutSheet(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    // Aceptar sin escribir nada no debe mover el borde al décimo de segundo.
+                    if (minutes to secs == initial) { typing = null; return@TextButton }
                     val typed = (minutes.toLongOrNull() ?: 0) * 60_000 + ((secs.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong()
                     val ms = (typed * clip.speed).toLong()
                     val at = if (!asLength) lo + ms else if (second) draft.a + ms else draft.b - ms

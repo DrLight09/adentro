@@ -64,6 +64,12 @@ class OutputTest {
         assertEquals(Size(1280, 720), base.outputSize(720) { source })
     }
 
+    @Test fun mandaElPrimerBloque() {
+        val two = base.append(1, 5_000)
+        val sizes = listOf(Size(720, 1280), Size(3840, 2160))
+        assertEquals(Size(720, 1280), two.outputSize { sizes[it.source] })
+    }
+
     @Test fun girarQuitaElEncuadreYSepararNoHeredaLaLona() {
         assertEquals(null, base.crop(1, Area(w = 0.5f)).rotate(1).clips.single().crop)
         assertEquals(listOf(Format(fill = true), Format(fill = true)), base.split(4_000).format(Format(1f)).apart().map { it.format })

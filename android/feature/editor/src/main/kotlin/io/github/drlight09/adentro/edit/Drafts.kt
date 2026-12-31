@@ -66,6 +66,9 @@ internal class Drafts(context: Context, private val key: String) {
             AtomicFile(entry.file).delete()
             nameFile(entry.file).delete()
             coverFile(entry.file).delete()
+            // Sus imágenes congeladas, salvo que se estén exportando.
+            if (!Exporter.state.value.running) entry.uris.filter { it.scheme == "file" && it.path.orEmpty().endsWith(".png") }
+                .forEach { File(it.path!!).delete() }
             removed += entry.file.nameWithoutExtension
         }
     }

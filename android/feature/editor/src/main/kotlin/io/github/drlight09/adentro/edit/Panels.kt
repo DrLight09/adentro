@@ -53,7 +53,7 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCop
         part.clips.maxOf { sources[it.source].bitrate }.takeIf { it > 0 } ?: sources.maxOf { it.bitrate }, level,
         part.outputSize(side) { sources[it.source].size }, part.outputSize { sources[it.source].size },
     )
-    val bytes = parts.sumOf { (bitrate(it) + AUDIO_BITRATE) * it.durationMs / 8000 }
+    val bytes = parts.sumOf { (bitrate(it) + 192_000L) * it.durationMs / 8000 }
     val size = timeline.outputSize(side) { sources[it.source].size }
     val context = androidx.compose.ui.platform.LocalContext.current
     // Sin cambios y en calidad original no hay nada que recomprimir.
@@ -81,10 +81,10 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCop
         val what = if (separate) "${parts.size} videos" else "${size.width} × ${size.height}"
         Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.weight(1f))
         Button(enabled = custom == null || side > 0, onClick = {
-            if (exact) onExport(listOf(ExportJob(composition(sources, timeline), bitrate(timeline), copy = sources[timeline.clips[0].source].uri)))
+            if (exact) onExport(listOf(ExportJob(composition(sources, timeline), bitrate(timeline), copy = sources[timeline.clips[0].source].uri, bytes = bytes)))
             else onExport(parts.mapIndexed { i, part ->
                 val out = part.outputSize(side) { sources[it.source].size }
-                ExportJob(composition(sources, part, side), bitrate(part), if (separate) "-bloque-${i + 1}" else "", out.width, out.height)
+                ExportJob(composition(sources, part, side), bitrate(part), if (separate) "-bloque-${i + 1}" else "", out.width, out.height, bytes = (bitrate(part) + 192_000L) * part.durationMs / 8000)
             })
         }) { Text("Exportar") }
     }
