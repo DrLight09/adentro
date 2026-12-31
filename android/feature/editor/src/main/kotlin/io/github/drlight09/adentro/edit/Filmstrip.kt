@@ -180,7 +180,7 @@ internal fun Filmstrip(
     val scope = rememberCoroutineScope()
     var fling by remember { mutableStateOf<Job?>(null) }
     val isPlaying by rememberUpdatedState(playing)
-    var perSecond by remember { mutableFloatStateOf(60f) }
+    var perSecond by remember { mutableFloatStateOf(30f) }
     val now by rememberUpdatedState(position)
     val project by rememberUpdatedState(timeline)
     val start by rememberUpdatedState(onScrubStart)
@@ -417,7 +417,7 @@ internal fun Filmstrip(
             }
         }
         // Regla: una marca cada tantos segundos según la escala.
-        val every = listOf(1, 2, 5, 10, 30, 60, 300).firstOrNull { it * perSecond >= 70 } ?: 600
+        val every = listOf(1, 2, 5, 10, 30, 60, 300).firstOrNull { it * perSecond >= 55 } ?: 600
         val firstMark = maxOf(0, ((position / 1000 - width / 2 / perMs / 1000) / every).toInt())
         for (n in firstMark..firstMark + (width / (every * 1000 * perMs)).toInt() + 1) {
             val ms = n * every * 1000L

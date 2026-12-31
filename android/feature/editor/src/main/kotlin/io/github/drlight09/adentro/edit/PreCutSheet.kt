@@ -1,5 +1,11 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -62,130 +68,161 @@ internal data class PreCutDraft(val id: Int, val mode: PreCutMode, val a: Long, 
     }
 }
 
-private val names = listOf("Recortar" to PreCutMode.TRIM, "Cortar" to PreCutMode.CUT, "Dividir" to PreCutMode.SPLIT)
+private val names = listOf("Recortar" to PreCutMode.TRIM, "Cortar" to PreCutMode.CUT, "Dividirse" to PreCutMode.SPLIT)
 
 private fun seconds(ms: Double) = String.format(Locale.ROOT, "%d:%05.2f", ms.toLong() / 60_000, (ms % 60_000) / 1000)
 
 @Composable
 internal fun PreCutSheet(
     draft: PreCutDraft, timeline: Timeline, source: SourceInfo, frames: Frames,
-    playhead: Long, playing: Boolean, onPlay: () -> Unit, onSeek: (Long) -> Unit,
-    onChange: (PreCutDraft) -> Unit, onApply: () -> Unit, onCancel: () -> Unit,
+    onChange: (PreCutDraft) -> Unit, playhead: Long, onSeek: (Long) -> Unit,
+    onApply: () -> Unit, onCancel: () -> Unit,
 ) {
     val clip = timeline.clips.firstOrNull { it.id == draft.id } ?: return
     BackHandler(onBack = onCancel)
     val frame = 1000.0 / source.fps
+    val step = frame.roundToLong().coerceAtLeast(1)
     val lo = if (draft.mode == PreCutMode.TRIM) clip.fromMs else clip.startMs
     val hi = if (draft.mode == PreCutMode.TRIM) clip.toMs else clip.endMs
-    val length = hi - lo
-    LaunchedEffect(playing, playhead >= hi) { if (playing && playhead >= hi) onPlay() }
-    val result = timeline.precut(draft.id, draft.mode, draft.a, draft.b)
+    val length = (hi - lo).coerceAtLeast(1)
+    val split = draft.mode == PreCutMode.SPLIT
     val current by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
+    val seek by rememberUpdatedState(onSeek)
+    var typing by remember { mutableStateOf<Boolean?>(null) } // false: inicio, true: final
+    var asLength by remember { mutableStateOf(false) }
+    val teal = Color(0xFF6FE0B8)
 
-    /** Mueve un borde al cuadro más cercano a [ms], sin cruzar el otro. */
     fun moved(d: PreCutDraft, onB: Boolean, ms: Long): PreCutDraft {
         val at = ((ms / frame).roundToLong() * frame).roundToLong()
-        val gap = frame.roundToLong().coerceAtLeast(1)
         return when {
-            d.mode == PreCutMode.SPLIT -> d.copy(a = at.coerceIn(lo, hi), onB = false, picked = true)
-            onB -> d.copy(b = if (ms >= hi) hi else at.coerceIn(minOf(d.a + gap, hi), hi), onB = true, picked = true)
-            else -> d.copy(a = if (ms <= lo) lo else at.coerceIn(lo, maxOf(d.b - gap, lo)), onB = false, picked = true)
+            split -> d.copy(a = at.coerceIn(lo, hi), onB = false, picked = true)
+            onB -> d.copy(b = if (ms >= hi) hi else at.coerceIn(minOf(d.a + step, hi), hi), onB = true, picked = true)
+            else -> d.copy(a = if (ms <= lo) lo else at.coerceIn(lo, maxOf(d.b - step, lo)), onB = false, picked = true)
         }
     }
+    fun shownAt(ms: Long) = seconds((ms - lo) / clip.speed.toDouble())
+    fun stepBy(delta: Long) {
+        if (draft.picked || split) onChange(moved(draft, draft.onB, (if (draft.onB) draft.b else draft.a) + delta))
+        else onSeek((playhead + delta).coerceIn(lo, hi))
+    }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Choices(names, draft.mode) { onChange(PreCutDraft.start(clip, it)) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) {
-            Text(seconds((draft.a - lo) / clip.speed.toDouble()), color = Color.White)
-            if (draft.mode != PreCutMode.SPLIT) Text(seconds((draft.b - lo) / clip.speed.toDouble()), color = Color.White)
-        }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            val ended = !playing && playhead >= hi - 100
-            TextButton(onClick = { if (ended) onSeek(lo) else onPlay() }) { Text(if (playing) "❚❚" else if (ended) "↺" else "▶") }
-            androidx.compose.material3.Slider(
-                (playhead.coerceIn(lo, hi) - lo).toFloat(), { onSeek(lo + it.toLong()) }, Modifier.weight(1f),
-                valueRange = 0f..length.toFloat().coerceAtLeast(1f),
-            )
-            Text(seconds((playhead.coerceIn(lo, hi) - lo).toDouble()), color = Color.White)
+            names.forEach { (name, mode) ->
+                TextButton(onClick = { onChange(PreCutDraft.start(clip, mode)) }, Modifier.weight(1f)) {
+                    Text(name, color = Color.White, textDecoration = if (draft.mode == mode) TextDecoration.Underline else null)
+                }
+            }
+            TextButton(onClick = onApply) { Text("✓", color = Color.White, fontSize = 26.sp) }
         }
-        val seek by rememberUpdatedState(onSeek)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            @Composable
+            fun time(ms: Long, second: Boolean) = Text(shownAt(ms), Modifier.clickable { typing = second }.padding(8.dp),
+                color = teal, textDecoration = TextDecoration.Underline)
+            time(draft.a, false)
+            Text(shownAt(playhead.coerceIn(lo, hi)), Modifier.padding(8.dp), color = Color.Gray)
+            if (split) Text(shownAt(hi), Modifier.padding(8.dp), color = Color.Gray) else time(draft.b, true)
+        }
         frames.version // redibuja cuando llegan más miniaturas
         Canvas(
-            Modifier.fillMaxWidth().height(56.dp).pointerInput(clip.id, lo, length) {
+            Modifier.fillMaxWidth().height(68.dp).pointerInput(clip.id, lo, length, split) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
+                    val side = 28.dp.toPx()
+                    val wide = size.width - 2 * side
+                    fun time(x: Float) = lo + ((x - side) / wide * length).toLong().coerceIn(0, length)
                     val start = current
-                    val half = 9.dp.toPx()
-                    val atA = (start.a - lo).toFloat() / length * size.width + half
-                    val atB = (start.b - lo).toFloat() / length * size.width - half
-                    val onB = start.mode != PreCutMode.SPLIT && abs(down.position.x - atB) < abs(down.position.x - atA)
-                    // Lejos de las barras solo se mueve el cursor.
-                    if (abs(down.position.x - if (onB) atB else atA) > 28.dp.toPx()) {
-                        seek(lo + (down.position.x / size.width * length).toLong().coerceIn(0, length))
-                        return@awaitEachGesture
-                    }
-                    // Tocar solo elige; la barra se mueve al arrastrar, y lo mismo que el dedo.
-                    change(start.copy(onB = onB, picked = true))
+                    val atA = side + (start.a - lo).toFloat() / length * wide - side / 2
+                    val atB = side + (start.b - lo).toFloat() / length * wide + side / 2
+                    val onB = abs(down.position.x - atB) < abs(down.position.x - atA)
+                    val handle = !split && abs(down.position.x - if (onB) atB else atA) <= side * 0.8f
+                    // Tocar una pestaña solo la elige; arrastrarla la mueve. Fuera de ellas se mueve el cursor.
+                    fun free(x: Float) { if (split) change(moved(current, false, time(x))) else seek(time(x)) }
+                    if (handle) change(start.copy(onB = onB, picked = true)) else free(down.position.x)
                     val from = if (onB) start.b else start.a
                     var moving = false
                     drag(down.id) {
                         it.consume()
                         val dx = it.position.x - down.position.x
-                        if (moving || abs(dx) > viewConfiguration.touchSlop) {
+                        if (!handle) free(it.position.x)
+                        else if (moving || abs(dx) > viewConfiguration.touchSlop) {
                             moving = true
-                            change(moved(current, onB, from + (dx / size.width * length).toLong()))
+                            change(moved(current, onB, from + (dx / wide * length).toLong()))
                         }
                     }
                 }
             },
         ) {
-            val cell = size.width / 8
+            val side = 28.dp.toPx()
+            val wide = size.width - 2 * side
+            fun x(ms: Long) = side + (ms - lo).toFloat() / length * wide
+            val cell = wide / 8
             for (i in 0 until 8) {
                 val image = frames.nearest(source.uri, lo + (length * (i + 0.5) / 8).toLong()) ?: continue
-                // Recorte centrado de la miniatura para llenar la casilla sin deformarla.
                 val scale = maxOf(cell / image.width, size.height / image.height)
                 val w = (cell / scale).roundToInt().coerceAtMost(image.width)
                 val h = (size.height / scale).roundToInt().coerceAtMost(image.height)
-                clipRect(i * cell, 0f, (i + 1) * cell, size.height) {
-                    drawImage(
-                        image, IntOffset((image.width - w) / 2, (image.height - h) / 2), IntSize(w, h),
-                        IntOffset((i * cell).roundToInt(), 0), IntSize(cell.roundToInt() + 1, size.height.roundToInt()),
-                    )
-                }
+                drawImage(
+                    image, IntOffset((image.width - w) / 2, (image.height - h) / 2), IntSize(w, h),
+                    IntOffset((side + i * cell).roundToInt(), 0), IntSize(cell.roundToInt() + 1, size.height.roundToInt()),
+                )
             }
-            fun x(ms: Long) = (ms - lo).toFloat() / length * size.width
-            fun shade(from: Float, to: Float) = drawRect(Color.Black.copy(alpha = 0.65f), Offset(from, 0f), Size(to - from, size.height))
+            fun shade(from: Float, to: Float) = drawRect(Color.Black.copy(alpha = 0.65f), Offset(from, 0f), Size((to - from).coerceAtLeast(0f), size.height))
             when (draft.mode) {
-                PreCutMode.TRIM -> { shade(0f, x(draft.a)); shade(x(draft.b), size.width) }
+                PreCutMode.TRIM -> { shade(side, x(draft.a)); shade(x(draft.b), side + wide) }
                 PreCutMode.CUT -> shade(x(draft.a), x(draft.b))
                 PreCutMode.SPLIT -> Unit
             }
             fun handle(left: Float, second: Boolean) {
-                val wide = 18.dp.toPx()
-                drawRect(Color.White, Offset(left, 0f), Size(wide, size.height))
-                val color = if (draft.picked && draft.onB == second) Color(0xFF12A150) else Color.Black
-                val tip = left + wide * if (second) 0.68f else 0.32f
-                val back = left + wide * if (second) 0.32f else 0.68f
-                drawLine(color, Offset(back, size.height * 0.35f), Offset(tip, size.height * 0.5f), 3.dp.toPx())
-                drawLine(color, Offset(tip, size.height * 0.5f), Offset(back, size.height * 0.65f), 3.dp.toPx())
+                drawRoundRect(Color.White, Offset(left, 0f), Size(side, size.height), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                val color = if (draft.picked && draft.onB == second) Color(0xFF12A150) else Color(0xFF222222)
+                val tip = left + side * if (second) 0.62f else 0.38f
+                val back = left + side * if (second) 0.38f else 0.62f
+                drawLine(color, Offset(back, size.height * 0.38f), Offset(tip, size.height * 0.5f), 3.dp.toPx())
+                drawLine(color, Offset(tip, size.height * 0.5f), Offset(back, size.height * 0.62f), 3.dp.toPx())
             }
-            handle(x(draft.a), false)
-            if (draft.mode != PreCutMode.SPLIT) handle(x(draft.b) - 18.dp.toPx(), true)
-            drawRect(Color(0xFFFF6B4A), Offset(x(playhead.coerceIn(lo, hi)) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
+            if (!split) { handle(x(draft.a) - side, false); handle(x(draft.b), true) }
+            val line = if (split) draft.a else playhead.coerceIn(lo, hi)
+            drawRect(Color.White, Offset(x(line) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
         }
-        val total = result.timeline.durationMs - timeline.durationMs + clip.outputMs
-        Text("Total ${seconds(total.toDouble())}", Modifier.align(Alignment.CenterHorizontally), color = Color.Gray)
-        Row(Modifier.fillMaxWidth(), Arrangement.Center) {
-            val edge = if (draft.onB) draft.b else draft.a
-            TextButton(onClick = { onChange(moved(draft, draft.onB, edge - frame.roundToLong())) }) { Text("‹ Cuadro") }
-            TextButton(onClick = { onChange(moved(draft, draft.onB, edge + frame.roundToLong())) }) { Text("Cuadro ›") }
+        val total = timeline.precut(draft.id, draft.mode, draft.a, draft.b).timeline.durationMs - timeline.durationMs + clip.outputMs
+        Text("Total ${seconds(total.toDouble())}", Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 6.dp), color = Color.Gray)
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+            TextButton(onClick = { stepBy(-step) }) { Text("⇤ Fotograma ant.", color = Color.White) }
+            TextButton(onClick = { stepBy(step) }) { Text("Fotograma sig. ⇥", color = Color.White) }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.SpaceBetween) {
-            TextButton(onClick = onCancel) { Text("Cancelar") }
-            TextButton(onClick = { onChange(PreCutDraft.start(clip, draft.mode)) }) { Text("Restablecer") }
-            Button(onClick = onApply, enabled = result.timeline != timeline) { Text("Aplicar") }
-        }
+    }
+
+    typing?.let { second ->
+        val edge = if (second) draft.b else draft.a
+        val value = if (asLength) draft.b - draft.a else edge - lo
+        val shown = (value / clip.speed / 100).roundToLong() / 10.0
+        var minutes by remember(second, asLength) { mutableStateOf((shown / 60).toInt().toString()) }
+        var secs by remember(second, asLength) { mutableStateOf("%.1f".format(Locale.ROOT, shown % 60)) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { typing = null },
+            title = { Text(if (second) "Final" else "Inicio") },
+            text = {
+                Column {
+                    Choices(listOf("Marca de tiempo" to false, "Duración" to true), asLength) { asLength = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.OutlinedTextField(minutes, { minutes = it }, Modifier.weight(1f), singleLine = true, label = { Text("min") })
+                        androidx.compose.material3.OutlinedTextField(secs, { secs = it }, Modifier.weight(1f), singleLine = true, label = { Text("seg") })
+                    }
+                    Text("Máximo ${seconds(length / clip.speed.toDouble())}", color = Color.Gray)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val typed = (minutes.toLongOrNull() ?: 0) * 60_000 + ((secs.replace(',', '.').toDoubleOrNull() ?: 0.0) * 1000).toLong()
+                    val ms = (typed * clip.speed).toLong()
+                    val at = if (!asLength) lo + ms else if (second) draft.a + ms else draft.b - ms
+                    onChange(moved(draft, second, at))
+                    typing = null
+                }) { Text("✓") }
+            },
+        )
     }
 }

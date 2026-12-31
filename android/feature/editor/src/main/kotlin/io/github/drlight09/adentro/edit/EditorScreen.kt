@@ -254,7 +254,14 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
     LaunchedEffect(playing) {
         while (playing) {
             if (!dragging) {
-                if (preCut != null) held = player.currentPosition else if (crop != null) cropMs = player.currentPosition else position = player.currentPosition
+                val cutting = preCut
+                if (cutting != null) {
+                    if (player.isPlaying) {
+                        // En Recortar se reproduce hasta la pestaña final.
+                        val end = if (cutting.mode == PreCutMode.TRIM) cutting.b else Long.MAX_VALUE
+                        if (player.currentPosition >= end) { player.pause(); held = end - 33 } else held = player.currentPosition
+                    }
+                } else if (crop != null) cropMs = player.currentPosition else position = player.currentPosition
             }
             delay(40)
         }
@@ -268,7 +275,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
             withTimeoutOrNull(500) { do delay(8) while (player.playbackState == Player.STATE_BUFFERING) }
         }
     }
-    LaunchedEffect(target, edgeClip != null) { if (edgeClip != null && !playing) seeks.trySend(target) }
+    LaunchedEffect(target, edgeClip != null, playing) { if (edgeClip != null && !playing) seeks.trySend(target) }
     LaunchedEffect(state.sources) { state.sources.forEach { frames.prepare(context, it.uri, it.durationMs) } }
 
     LaunchedEffect(settling) {
@@ -339,6 +346,19 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                 ) {
                     if (draft != null && shape != null) CropOverlay(draft, shape) { crop = it }
                     else if (fast != null) ScrubLayer(fast.first, fast.second, dragging || settling, playing, method == 3) { rate = it }
+                    val cut = preCut
+                    if (cut != null) Box(
+                        Modifier.fillMaxSize().clickable {
+                            if (playing) player.pause() else {
+                                if (cut.mode == PreCutMode.TRIM && target >= cut.b - 100) seeks.trySend(cut.a)
+                                player.setScrubbingModeEnabled(false)
+                                player.play()
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!playing) Text("▶", Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 22.dp, vertical = 14.dp), color = Color.White, fontSize = 24.sp)
+                    }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                     if (testing) TextButton(onClick = { method = (method + 1) % methods.size }) {
@@ -408,20 +428,18 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                     PreCutSheet(
                         draft, timeline, state.sources[cutting.source], frames,
                         onChange = { player.pause(); held = null; preCut = it },
-                        playhead = target, playing = playing,
-                        onPlay = {
-                            if (playing) player.pause() else {
-                                player.setScrubbingModeEnabled(false)
-                                player.play()
-                            }
-                        },
-                        onSeek = { player.pause(); held = it },
+                        playhead = target, onSeek = { player.pause(); held = it },
                         onApply = {
                             val cut = timeline.precut(draft.id, draft.mode, draft.a, draft.b)
-                            model.edit { cut.timeline }
                             player.pause()
+                            if (cut.timeline != timeline) model.edit { cut.timeline }
                             model.select(cut.selected)
-                            position = cut.timeline.startOf(cut.timeline.clips.indexOfFirst { it.id == cut.selected })
+                            // Con la pestaña final elegida el cursor queda al final del bloque; con la inicial, al principio.
+                            val index = cut.timeline.clips.indexOfFirst { it.id == cut.selected }
+                            if (draft.picked || cut.timeline != timeline) {
+                                val last = if (draft.picked && draft.onB) maxOf(0, cut.timeline.clips[index].outputMs - frameMs(cut.timeline.clips[index])) else 0L
+                                position = cut.timeline.startOf(index) + last
+                            }
                             preCut = null
                         },
                         onCancel = { player.pause(); preCut = null },
