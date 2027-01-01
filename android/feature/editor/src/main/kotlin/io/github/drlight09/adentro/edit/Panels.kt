@@ -37,6 +37,7 @@ internal fun FormatPanel(format: Format, color: Int, onColor: (Int) -> Unit, ori
     Text("Vista al editar (no cambia lo exportado)", Modifier.padding(horizontal = 12.dp))
     Choices(listOf("Adaptar al editor" to false, "Dimensiones originales" to true), originalView, onView)
     Text("Lona del video exportado", Modifier.padding(horizontal = 12.dp))
+    Text("Resolución", Modifier.padding(horizontal = 12.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
     Choices(listOf("Original" to 0f, "9:16" to 9f / 16, "4:5" to 0.8f, "1:1" to 1f, "16:9" to 16f / 9), format.ratio) {
         onChange(format.copy(ratio = it))
     }
@@ -55,8 +56,7 @@ internal fun FormatPanel(format: Format, color: Int, onColor: (Int) -> Unit, ori
 internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCopy: Boolean, onExport: (List<ExportJob>) -> Unit) {
     var side by remember { mutableIntStateOf(0) }
     var custom by remember { mutableStateOf<String?>(null) }
-    // «Comprimir o convertir» empieza en Equilibrada: su fin habitual no es agrandar el archivo.
-    var level by remember { mutableFloatStateOf(if (allowCopy) SAME_QUALITY else 0.6f) }
+    var level by remember { mutableFloatStateOf(SAME_QUALITY) }
     var light by remember { mutableStateOf(false) }
     var apart by remember { mutableStateOf(false) }
     var upload by remember { mutableStateOf(false) }
@@ -85,13 +85,16 @@ internal fun ExportPanel(sources: List<SourceInfo>, timeline: Timeline, allowCop
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
         )
     }
+    Text("Calidad", Modifier.padding(horizontal = 12.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
     Choices(listOf("Calidad original" to SAME_QUALITY, "Equilibrada" to 0.6f, "Liviana" to 0.35f), level) { level = it }
+    if (allowCopy) Text("Para qué es", Modifier.padding(horizontal = 12.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
     if (allowCopy) Choices(listOf("Sin recodificar" to false, "Optimizar para subir" to true), upload) { upload = it }
+    Text("Formato", Modifier.padding(horizontal = 12.dp), style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
     Choices(listOf("H.264 · más compatible" to false, "HEVC · pesa menos" to true), light) { light = it }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         val what = if (separate) "${parts.size} videos" else "${size.width} × ${size.height}"
-        Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.weight(1f))
-        Button(enabled = custom == null || side > 0, onClick = {
+        Text("$what · unos ${maxOf(1, bytes / 1_000_000)} MB", Modifier.padding(vertical = 8.dp))
+        Button(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = custom == null || side > 0, onClick = {
             onExport(parts.mapIndexed { i, part -> plans[i].job(sources, part, side, if (separate) "-bloque-${i + 1}" else "") })
         }) { Text("Exportar") }
     }

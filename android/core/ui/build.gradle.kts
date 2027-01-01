@@ -15,6 +15,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:media"))
     val bom = platform(libs.compose.bom)
     api(bom)
     api(libs.compose.ui)

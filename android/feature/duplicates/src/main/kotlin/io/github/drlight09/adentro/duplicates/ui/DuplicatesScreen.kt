@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import io.github.drlight09.adentro.ui.cachedState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -119,8 +120,8 @@ fun DuplicatesScreen(onBack: () -> Unit) {
 private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: Boolean) {
     val context = LocalContext.current
     val access = mediaAccess(context)
-    val media by produceState<List<Media>?>(null) {
-        value = withContext(Dispatchers.IO) { runCatching { queryMedia(context.contentResolver) }.getOrDefault(emptyList()) }
+    val media by cachedState<List<Media>>("duplicados:lista", refresh = true) {
+        withContext(Dispatchers.IO) { runCatching { queryMedia(context.contentResolver) }.getOrDefault(emptyList()) }
     }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
 
@@ -167,8 +168,8 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
             }
             items(albums, key = { it.first().albumId }) { list ->
                 val id = list.first().albumId
-                val cover by produceState<android.graphics.Bitmap?>(null, list.first().uri) {
-                    value = withContext(Dispatchers.IO) {
+                val cover by cachedState<android.graphics.Bitmap>("portada:${list.first().uri}") {
+                    withContext(Dispatchers.IO) {
                         runCatching { context.contentResolver.loadThumbnail(list.first().uri, android.util.Size(160, 160), null) }.getOrNull()
                     }
                 }
@@ -336,8 +337,8 @@ private fun FileRow(item: Item, note: String, marked: Set<Uri>, onOpen: () -> Un
 @Composable
 private fun Preview(item: Item) {
     val resolver = LocalContext.current.contentResolver
-    val bitmap by produceState<Bitmap?>(null, item.uri) {
-        value = withContext(Dispatchers.IO) {
+    val bitmap by cachedState<Bitmap>("dup:${item.uri}") {
+        withContext(Dispatchers.IO) {
             runCatching { resolver.loadThumbnail(item.uri, Size(256, 256), null) }.getOrNull()
         }
     }

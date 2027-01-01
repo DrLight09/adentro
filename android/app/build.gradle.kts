@@ -46,6 +46,7 @@ dependencies {
     val bom = platform(libs.compose.bom)
     implementation(bom)
     implementation(project(":core:ui"))
+    implementation(project(":core:media"))
     implementation(project(":feature:gallery"))
     implementation(project(":feature:duplicates"))
     implementation(project(":feature:viewer"))

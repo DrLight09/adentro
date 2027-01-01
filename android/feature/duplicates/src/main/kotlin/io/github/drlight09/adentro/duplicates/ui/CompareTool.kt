@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import io.github.drlight09.adentro.ui.cachedState
 import io.github.drlight09.adentro.ui.MediaPicker
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -68,8 +69,8 @@ fun CompareTool(onClose: () -> Unit) {
 
     @Composable
     fun load(uri: String?): Item? {
-        val item by produceState<Item?>(null, uri) {
-            value = uri?.let { withContext(Dispatchers.IO) { read(context, Uri.parse(it)) } }
+        val item by cachedState<Item>("item:$uri") {
+            uri?.let { withContext(Dispatchers.IO) { read(context, Uri.parse(it)) } }
         }
         return item?.takeIf { it.uri.toString() == uri }
     }

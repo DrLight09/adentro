@@ -137,7 +137,7 @@ fun AdentroApp(
             val state by library.state.collectAsStateWithLifecycle()
             val context = androidx.compose.ui.platform.LocalContext.current
             val items = remember(state.items, viewingAlbum) {
-                val hidden = io.github.drlight09.adentro.gallery.hiddenAlbums(context)
+                val hidden = io.github.drlight09.adentro.media.hiddenAlbums(context)
                 state.items.filter { if (viewingAlbum == null) it.albumId !in hidden else it.albumId == viewingAlbum }
             }
             if (items.isNotEmpty()) ViewerScreen(

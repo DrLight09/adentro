@@ -3,6 +3,8 @@ package io.github.drlight09.adentro.app
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,15 @@ private val tools = listOf(
     "Documentos" to "PDF, SVG y Markdown: en la versión web",
 )
 
+/** Símbolo y tono de cada tarjeta. */
+private fun mark(title: String): Pair<String, Float> = when (title) {
+    "Liberar espacio" -> "⧉" to 145f
+    "Comparar" -> "◫" to 275f
+    "Editar video" -> "✂" to 215f
+    "Comprimir o convertir video" -> "⇩" to 30f
+    else -> "•" to 220f
+}
+
 @Composable
 fun ToolsScreen(onDuplicates: () -> Unit, onCompare: () -> Unit, onEditVideo: () -> Unit, onCompress: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -50,10 +61,16 @@ fun ToolsScreen(onDuplicates: () -> Unit, onCompare: () -> Unit, onEditVideo: ()
             }
             Surface(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-                    .clip(RoundedCornerShape(18.dp)).clickable(enabled = action != null) { action?.invoke() },
+                    .clip(RoundedCornerShape(22.dp)).clickable(enabled = action != null) { action?.invoke() },
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val (symbol, hue) = mark(title)
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.padding(end = 14.dp).size(52.dp).clip(RoundedCornerShape(16.dp))
+                            .background(androidx.compose.ui.graphics.Color.hsl(hue, 0.45f, if (action != null) 0.35f else 0.25f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(symbol, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.headlineSmall) }
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

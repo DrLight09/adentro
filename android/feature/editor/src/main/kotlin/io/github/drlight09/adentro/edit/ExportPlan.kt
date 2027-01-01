@@ -99,6 +99,8 @@ private fun encodable(size: Size, mime: String): Size = runCatching {
     val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         .filter { it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, true) } }
         .mapNotNull { it.getCapabilitiesForType(mime).videoCapabilities }
+    // Si el teléfono admite la medida exacta (p. ej. 1920 × 1080), no se redondea.
+    if (encoders.any { it.isSizeSupported(maxOf(size.width, size.height), minOf(size.width, size.height)) }) return@runCatching size
     fun up(value: Int, step: Int) = (value + step - 1) / step * step
     encoders.flatMap { encoder ->
         val x = maxOf(16, encoder.widthAlignment)

@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.gallery
 
+import io.github.drlight09.adentro.media.hiddenAlbums
+import androidx.compose.runtime.mutableIntStateOf
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -119,7 +121,17 @@ fun GalleryScreen(
                 MediaGrid(items, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle)
             }
             albums -> AlbumsView(state.items, hidden, { hidden = it }) { album = it }
-            else -> MediaGrid(remember(state.items, hidden) { state.items.filter { it.albumId !in hidden } }, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle)
+            else -> Column {
+                var filter by rememberSaveable { mutableIntStateOf(0) }
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Todo", "Videos", "Más pesados").forEachIndexed { i, name -> FilterChip(filter == i, { filter = i }, { Text(name) }) }
+                }
+                val shown = remember(state.items, hidden, filter) {
+                    val visible = state.items.filter { it.albumId !in hidden && (filter != 1 || it.isVideo) }
+                    if (filter == 2) visible.sortedByDescending { it.size } else visible
+                }
+                MediaGrid(shown, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle, byMonth = filter != 2)
+            }
         }
     }
 }

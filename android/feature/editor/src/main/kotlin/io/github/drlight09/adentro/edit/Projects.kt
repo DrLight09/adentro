@@ -40,15 +40,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** Lo último que se mostró: al volver a la pantalla sale al instante y se actualiza por detrás. */
+private object ProjectCache {
+    var drafts: List<DraftEntry>? = null
+    val info = java.util.concurrent.ConcurrentHashMap<String, Triple<String, android.graphics.Bitmap?, Boolean>>()
+}
+
 /** Videos en edición. [refresh] cambia al abrir o cerrar el editor para volver a leer la lista. */
 @Composable
 fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
     val context = LocalContext.current
     var changes by remember { mutableIntStateOf(0) }
-    val drafts by produceState<List<DraftEntry>?>(null, refresh, changes) {
+    val drafts by produceState(ProjectCache.drafts, refresh, changes) {
         value = withContext(Dispatchers.IO) { Drafts.list(context) }
         delay(800) // el último autoguardado llega un poco después de cerrar
         value = withContext(Dispatchers.IO) { Drafts.list(context) }
+        ProjectCache.drafts = value
     }
     var renaming by remember { mutableStateOf<DraftEntry?>(null) }
     var deleting by remember { mutableStateOf<DraftEntry?>(null) }
@@ -58,7 +65,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
         if (drafts?.isEmpty() == true) item { Text("Aquí aparecen los videos que edites.", Modifier.padding(16.dp)) }
         items(drafts.orEmpty(), key = { it.file.name }) { draft ->
             // Nombre, portada y si siguen todos sus videos.
-            val info by produceState<Triple<String, android.graphics.Bitmap?, Boolean>?>(null, draft.uris, refresh) {
+            val info by produceState(ProjectCache.info[draft.file.path], draft.uris, refresh) {
                 value = withContext(Dispatchers.IO) {
                     val name = runCatching {
                         context.contentResolver.query(draft.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -67,7 +74,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
                     val broken = !draft.uris.all { canRead(context, it) }
                     val cover = if (broken) null else videoThumbnail(context, draft.uri)
                         ?: android.graphics.BitmapFactory.decodeFile(coverFile(draft.file).path)
-                    Triple(name ?: "Video", cover, broken)
+                    Triple(name ?: "Video", cover, broken).also { ProjectCache.info[draft.file.path] = it }
                 }
             }
             val broken = info?.third == true

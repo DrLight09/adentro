@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import io.github.drlight09.adentro.ui.cachedState
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -96,7 +97,7 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                     TextButton(onClick = onBack) { Text("Volver") }
                     Spacer(Modifier.weight(1f))
                     if (scale > 1f) TextButton(onClick = { scale = 1f; pan = Offset.Zero }) { Text("Quitar zoom") }
-                    TextButton(onClick = { details = !details }) { Text(if (details) "Ocultar datos" else "Datos") }
+                    TextButton(onClick = { details = !details }) { Text("Datos") }
                 }
 
                 BoxWithConstraints(
@@ -177,8 +178,8 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         AndroidView(
-                                            factory = { TextureView(it).apply { keepScreenOn = true } },
-                                            update = { player.setVideoTextureView(it) },
+                                            factory = { TextureView(it) },
+                                            update = { player.setVideoTextureView(it); it.keepScreenOn = sync?.playing == true },
                                             onRelease = { player.clearVideoTextureView(it) },
                                             modifier = Modifier
                                                 .fillMaxWidth(if (padded) own.first.toFloat() / big.first else 1f)
@@ -214,6 +215,7 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                 sync?.error?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
                 if (sync != null) {
                     Transport(sync)
+                    if (a.isVideo) AutoDetect(sync, a, b)
                     TextButton(onClick = { sync.pause(); aligning = !aligning }, Modifier.padding(horizontal = 8.dp)) {
                         Text(if (aligning) "Listo" else "Desfase: %+.2f s".format((sync.offset - baseOffset) / 1000.0))
                     }
@@ -235,9 +237,19 @@ internal fun Comparator(a: Item, b: Item, baseOffset: Long, onBack: () -> Unit, 
                     }
                 }
 
-                if (details) Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    Report(a, b, sync, ColorA, ColorB)
-                    extra()
+                // Los datos van en su propia pantalla, para no tapar los videos.
+                if (details) androidx.compose.ui.window.Dialog(
+                    onDismissRequest = { details = false },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+                        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                            TextButton(onClick = { details = false }) { Text("Volver") }
+                            Text("Datos", style = MaterialTheme.typography.headlineMedium)
+                            Report(a, b, sync, ColorA, ColorB)
+                            extra()
+                        }
+                    }
                 }
             }
         }
@@ -252,8 +264,8 @@ private fun Tag(letter: String, color: Color, modifier: Modifier) {
 @Composable
 private fun Picture(item: Item) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, item.uri) {
-        value = withContext(Dispatchers.IO) {
+    val bitmap by cachedState<Bitmap>("ver:${item.uri}") {
+        withContext(Dispatchers.IO) {
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, item.uri)) { decoder, info, _ ->
                     val long = maxOf(info.size.width, info.size.height)

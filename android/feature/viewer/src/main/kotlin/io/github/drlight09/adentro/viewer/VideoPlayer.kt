@@ -1,5 +1,17 @@
 package io.github.drlight09.adentro.viewer
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import android.annotation.SuppressLint
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -49,7 +61,7 @@ import androidx.media3.ui.PlayerView
 
 /** Reproductor con controles: posición, velocidad, pistas de audio y subtítulos. */
 @Composable
-fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZoom: (Boolean) -> Unit) {
+fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolean) -> Unit, onZoom: (Boolean) -> Unit) {
     val zoomed by rememberUpdatedState(onZoom)
     val controls by rememberUpdatedState(onControls)
     val context = LocalContext.current
@@ -70,13 +82,6 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
                 prepare()
                 playWhenReady = true
             }
-    }
-    // Se guarda mientras avanza: al girar el teléfono el estado se salva antes de soltar el reproductor.
-    LaunchedEffect(player) {
-        while (true) {
-            delay(250)
-            position = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
-        }
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -100,36 +105,62 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
     var silent by remember(player) { mutableStateOf(quiet) }
     var tracks by remember(player) { mutableStateOf(Tracks.EMPTY) }
     var dragging by remember(player) { mutableStateOf<Float?>(null) }
-    var visible by remember(player) { mutableStateOf(true) }
     var touches by remember(player) { mutableIntStateOf(0) }
 
-    LaunchedEffect(player) {
-        player.volume = if (quiet) 0f else 1f
-        while (true) {
+    // Sin consultas repetidas: el reproductor avisa cuando algo cambia.
+    DisposableEffect(player) {
+        fun read() {
             playing = player.isPlaying
             duration = player.duration.coerceAtLeast(0)
             tracks = player.currentTracks
-            delay(200)
+            position = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+        }
+        val changes = object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) = read()
+        }
+        player.volume = if (quiet) 0f else 1f
+        player.addListener(changes)
+        read()
+        onDispose { player.removeListener(changes) }
+    }
+    // La barra de tiempo solo se actualiza mientras de verdad se reproduce.
+    LaunchedEffect(player, playing) {
+        while (playing) {
+            position = player.currentPosition
+            delay(250)
         }
     }
-    // Los controles se esconden solos mientras se reproduce.
-    LaunchedEffect(playing, touches, dragging != null) {
-        visible = true
-        controls(true)
-        if (playing && dragging == null) {
-            delay(3000)
-            visible = false
+    // Los controles se esconden solos mientras se reproduce; al pausar se quedan.
+    LaunchedEffect(playing, touches, dragging != null, show) {
+        if (show && playing && dragging == null) {
+            delay(3500)
             controls(false)
         }
     }
+    val scope = rememberCoroutineScope()
+    var fade by remember(player) { mutableStateOf<Job?>(null) }
+    var wants by remember(player) { mutableStateOf(true) }
+    // El sonido baja y sube en vez de cortarse de golpe.
     fun toggle() {
         touches++
-        if (player.isPlaying) player.pause() else {
-            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-            player.play()
+        fade?.cancel()
+        wants = !player.playWhenReady || player.playbackState == Player.STATE_ENDED
+        val full = if (quiet) 0f else 1f
+        fade = scope.launch {
+            if (wants) {
+                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                player.volume = 0f
+                player.play()
+                for (i in 1..6) { delay(25); player.volume = full * i / 6 }
+            } else {
+                for (i in 5 downTo 0) { player.volume = full * i / 6; delay(25) }
+                player.pause()
+                player.volume = full
+            }
         }
     }
-    val tap by rememberUpdatedState<() -> Unit>({ toggle() })
+    // Tocar la pantalla solo muestra u oculta los controles: nunca pausa.
+    val tap by rememberUpdatedState<() -> Unit>({ controls(!show) })
     val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
 
@@ -139,15 +170,22 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
                 PlayerView(it).apply {
                     useController = false
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    keepScreenOn = true
                     zoomGestures(this, onTap = { tap.invoke() }) { big -> zoomed(big) }
                 }
             },
-            update = { it.player = player },
+            // La pantalla solo se queda encendida mientras el video se reproduce.
+            update = { it.player = player; it.keepScreenOn = playing },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
-        if (visible) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 12.dp)) {
+        AnimatedVisibility(show, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.size(72.dp).clip(CircleShape).background(Color(0x80000000)).clickable { toggle() },
+                contentAlignment = Alignment.Center,
+            ) { Text(if (if (fade?.isActive == true) wants else playing) "❚❚" else "▶\uFE0E", color = Color.White, fontSize = 26.sp) }
+        }
+        AnimatedVisibility(show, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+        Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(start = 12.dp, end = 12.dp, bottom = 76.dp)) {
             val at = dragging?.toLong() ?: position
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(clock(at), color = Color.White)
@@ -169,7 +207,6 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
                 Text(clock(duration), color = Color.White)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Control(if (playing) "Pausa" else "Ver") { toggle() }
                 Control(if (silent) "Sin sonido" else "Con sonido") {
                     quiet = !quiet
                     silent = quiet
@@ -199,6 +236,7 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, onControls: (Boolean) -> Unit, onZ
                     }
                 }
             }
+        }
         }
     }
 }

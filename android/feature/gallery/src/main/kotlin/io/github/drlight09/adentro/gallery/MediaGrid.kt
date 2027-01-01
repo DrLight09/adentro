@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.gallery
 
+import io.github.drlight09.adentro.ui.FastScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,9 +45,12 @@ internal fun MediaGrid(
     selected: Set<Long>,
     onOpen: (Media) -> Unit,
     onSelect: (Media) -> Unit,
+    byMonth: Boolean = true,
 ) {
-    val months = remember(items) { groupByMonth(items, ZoneId.systemDefault()) { it.dateMillis } }
+    // Sin meses todo va en un solo grupo y se respeta el orden recibido.
+    val months = remember(items, byMonth) { groupByMonth(items, ZoneId.systemDefault()) { if (byMonth) it.dateMillis else 0L } }
     val format = remember { DateTimeFormatter.ofPattern("LLLL 'de' yyyy", Locale.forLanguageTag("es-CO")) }
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(108.dp),
         state = state,
@@ -55,7 +59,7 @@ internal fun MediaGrid(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         months.forEach { (month, list) ->
-            item(key = month.toString(), span = { GridItemSpan(maxLineSpan) }, contentType = "month") {
+            if (byMonth) item(key = month.toString(), span = { GridItemSpan(maxLineSpan) }, contentType = "month") {
                 Text(
                     month.format(format).replaceFirstChar { it.uppercase() },
                     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -82,6 +86,8 @@ internal fun MediaGrid(
                 }
             }
         }
+    }
+    FastScroll(state, Modifier.align(Alignment.CenterEnd))
     }
 }
 

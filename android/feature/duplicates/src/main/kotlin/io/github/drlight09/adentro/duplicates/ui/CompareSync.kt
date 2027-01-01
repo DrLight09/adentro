@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -146,11 +148,15 @@ internal fun rememberSync(a: Item, b: Item, offset: Long): Sync {
     val context = LocalContext.current
     var saved by rememberSaveable(a.uri.toString(), b.uri.toString()) { mutableLongStateOf(0L) }
     val sync = remember(a.uri, b.uri) { Sync(context, a, b, offset, a.durationMs to b.durationMs).apply { seek(saved) } }
-    LaunchedEffect(sync) {
-        while (true) {
-            sync.tick()
-            saved = sync.time
-            delay(50)
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(sync, owner) {
+        // Con la app en segundo plano no corre; en pausa revisa mucho menos.
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                sync.tick()
+                saved = sync.time
+                delay(if (sync.playing) 50L else 250L)
+            }
         }
     }
     DisposableEffect(sync) { onDispose { sync.release() } }

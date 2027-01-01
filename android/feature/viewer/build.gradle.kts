@@ -18,6 +18,7 @@ android {
 dependencies {
     val bom = platform(libs.compose.bom)
     implementation(bom)
+    implementation("androidx.compose.animation:animation")
     implementation(project(":core:ui"))
     implementation(project(":core:media"))
     implementation(libs.activity.compose)

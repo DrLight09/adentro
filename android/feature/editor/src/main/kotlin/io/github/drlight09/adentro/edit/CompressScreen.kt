@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import io.github.drlight09.adentro.ui.cachedState
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
@@ -27,8 +28,8 @@ import kotlinx.coroutines.withContext
 fun CompressScreen(uri: Uri, onClose: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
-    val result by produceState<Result<SourceInfo>?>(null, uri) {
-        value = withContext(Dispatchers.IO) { runCatching { probe(context, uri) } }
+    val result by cachedState<Result<SourceInfo>>("video:$uri", refresh = true) {
+        withContext(Dispatchers.IO) { runCatching { probe(context, uri) } }
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {

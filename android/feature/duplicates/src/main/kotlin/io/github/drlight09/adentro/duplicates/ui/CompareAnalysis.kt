@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.duplicates.ui
 
+import io.github.drlight09.adentro.ui.cachedState
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -77,7 +78,7 @@ private fun metadata(context: Context, item: Item): Map<String, Fact> {
 }
 
 /** Cuadro en [ms] (o la imagen), con el lado largo en [side] como mucho. */
-private fun still(context: Context, item: Item, meta: MediaMetadataRetriever, ms: Long, side: Int): Bitmap? =
+internal fun still(context: Context, item: Item, meta: MediaMetadataRetriever, ms: Long, side: Int): Bitmap? =
     if (item.isVideo) meta.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, side, side)
     else ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, item.uri)) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -86,7 +87,7 @@ private fun still(context: Context, item: Item, meta: MediaMetadataRetriever, ms
     }
 
 /** Luminancia sin los bordes negros, llevada a [w]×[h] para comparar archivos de distinto tamaño. */
-private fun gray(source: Bitmap, w: Int, h: Int): FloatArray {
+internal fun gray(source: Bitmap, w: Int, h: Int): FloatArray {
     fun dark(c: Int) = (c shr 16 and 255) + (c shr 8 and 255) + (c and 255) < 48
     var left = 0
     var right = source.width - 1
@@ -150,7 +151,7 @@ private fun quality(context: Context, a: Item, b: Item, from: Long, to: Long, of
 }
 
 /** Parecido de formas (correlación), que no depende del brillo. */
-private fun likeness(x: FloatArray, y: FloatArray): Double {
+internal fun likeness(x: FloatArray, y: FloatArray): Double {
     val mx = x.average()
     val my = y.average()
     var top = 0.0
@@ -241,8 +242,8 @@ internal fun Align(sync: Sync, a: Item, b: Item) {
 internal fun Report(a: Item, b: Item, sync: Sync?, colorA: Color, colorB: Color) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val facts by produceState<Pair<Map<String, Fact>, Map<String, Fact>>?>(null, a.uri, b.uri) {
-        value = withContext(Dispatchers.IO) { metadata(context, a) to metadata(context, b) }
+    val facts by cachedState<Pair<Map<String, Fact>, Map<String, Fact>>>("datos:${a.uri}|${b.uri}", refresh = true) {
+        withContext(Dispatchers.IO) { metadata(context, a) to metadata(context, b) }
     }
     var verdict by remember(a.uri, b.uri) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
