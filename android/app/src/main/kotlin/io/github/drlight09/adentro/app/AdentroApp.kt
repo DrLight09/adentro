@@ -1,5 +1,12 @@
 package io.github.drlight09.adentro.app
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import io.github.drlight09.adentro.ui.FloatingTabs
 import io.github.drlight09.adentro.ui.MediaPicker
 import androidx.activity.compose.BackHandler
 import io.github.drlight09.adentro.viewer.ViewerScreen
@@ -18,8 +25,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,14 +108,17 @@ fun AdentroApp(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
-                NavigationBar {
-                    Tab.entries.forEach {
-                        NavigationBarItem(
-                            selected = tab == it,
-                            onClick = { tab = it },
-                            icon = { Icon(painterResource(it.icon), contentDescription = null) },
-                            label = { Text(it.label) },
-                        )
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    FloatingTabs(
+                        count = Tab.entries.size, selected = tab.ordinal,
+                        onSelect = { tab = Tab.entries[it] },
+                        itemWidth = 108.dp, itemHeight = 56.dp,
+                    ) { i ->
+                        val entry = Tab.entries[i]
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(painterResource(entry.icon), contentDescription = null)
+                            Text(entry.label, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             },

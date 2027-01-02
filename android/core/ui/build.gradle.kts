@@ -19,6 +19,7 @@ dependencies {
     val bom = platform(libs.compose.bom)
     api(bom)
     api(libs.compose.ui)
+    implementation("androidx.compose.animation:animation")
     api(libs.compose.foundation)
     api(libs.compose.material3)
 }

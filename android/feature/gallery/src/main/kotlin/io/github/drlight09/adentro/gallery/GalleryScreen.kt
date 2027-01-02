@@ -1,18 +1,13 @@
 package io.github.drlight09.adentro.gallery
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
-import androidx.compose.material3.Surface
+import io.github.drlight09.adentro.ui.FloatingTabs
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.material3.Icon
 import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.hiddenAlbums
@@ -192,21 +187,13 @@ fun GalleryScreen(
         }
     }
     // Barra flotante: todas las fotos o los álbumes.
-    if (state.access != MediaAccess.NONE && selection.isEmpty()) Surface(
-        Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp,
-    ) {
-        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(false to AppIcons.Photos, true to AppIcons.Albums).forEach { (value, icon) ->
-                val on = albums == value
-                Box(
-                    Modifier.size(width = 80.dp, height = 48.dp).clip(CircleShape)
-                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable { albums = value; album = null; query = null },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(icon, if (value) "Álbumes" else "Fotos", Modifier.size(28.dp)) }
-            }
-        }
+    if (state.access != MediaAccess.NONE && selection.isEmpty()) FloatingTabs(
+        count = 2, selected = if (albums) 1 else 0,
+        onSelect = { albums = it == 1; album = null; query = null },
+        itemWidth = 80.dp,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+    ) { i ->
+        Icon(if (i == 0) AppIcons.Photos else AppIcons.Albums, if (i == 0) "Fotos" else "Álbumes", Modifier.size(28.dp))
     }
     }
 }
