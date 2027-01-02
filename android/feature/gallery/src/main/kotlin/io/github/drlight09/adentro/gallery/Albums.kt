@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.material3.Icon
 import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.setHiddenAlbums
@@ -38,7 +41,9 @@ private var lastPath = emptyList<Long>()
 private class Node(val id: Long, val name: String, val own: Boolean, val files: List<Media>)
 
 @Composable
-internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Long>) -> Unit, query: String?, order: Int, create: Boolean, onCreate: () -> Unit, onOpen: (Long) -> Unit) {
+internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Long>) -> Unit, query: String?, order: Int, create: Boolean, onCreate: () -> Unit, onOpen: (Long, Rect?) -> Unit) {
+    // Dónde está cada álbum en pantalla, para abrirlo desde su sitio.
+    val spots = remember { HashMap<Long, Rect>() }
     val context = LocalContext.current
     val store = remember { prefs(context) }
     var version by remember { mutableIntStateOf(0) }
@@ -91,7 +96,7 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
     fun open(node: Node) {
         if (showHidden) menu = node
         else if (node.own || children(node.id).isNotEmpty()) go(path + node.id)
-        else onOpen(node.id)
+        else onOpen(node.id, spots[node.id])
     }
     fun secret() {
         // PIN, patrón o huella del teléfono; sin bloqueo de pantalla no hay qué pedir.
@@ -133,7 +138,7 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
             item(span = { GridItemSpan(maxLineSpan) }) { Text("Anclado", style = MaterialTheme.typography.headlineSmall) }
             items(pins, key = { "pin" + it.id }, span = { GridItemSpan(3) }) { node ->
                 Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(Modifier.combinedClickable(onClick = { open(node) }, onLongClick = { menu = node }).padding(8.dp),
+                    Row(Modifier.onGloballyPositioned { spots[node.id] = it.boundsInRoot() }.combinedClickable(onClick = { open(node) }, onLongClick = { menu = node }).padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         picture(node, Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)))
                         Column(Modifier.padding(start = 10.dp)) {
@@ -151,10 +156,10 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
                 style = MaterialTheme.typography.headlineSmall)
         }
         if (here != null && here.files.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            FilledTonalButton({ onOpen(here.id) }, Modifier.fillMaxWidth()) { Text("Ver sus ${here.files.size} archivos") }
+            FilledTonalButton({ onOpen(here.id, null) }, Modifier.fillMaxWidth()) { Text("Ver sus ${here.files.size} archivos") }
         }
         items(shown, key = { it.id }, span = { GridItemSpan(2) }) { node ->
-            Column(Modifier.combinedClickable(onClick = { open(node) }, onLongClick = { menu = node })) {
+            Column(Modifier.onGloballyPositioned { spots[node.id] = it.boundsInRoot() }.combinedClickable(onClick = { open(node) }, onLongClick = { menu = node })) {
                 picture(node, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
                 Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 Text("${files(node).size}", style = MaterialTheme.typography.bodySmall)

@@ -1,5 +1,16 @@
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.Surface
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.launch
 import io.github.drlight09.adentro.ui.FloatingTabs
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
@@ -83,7 +94,11 @@ fun GalleryScreen(
         library.refresh()
         onPauseOrDispose { }
     }
-    BackHandler(enabled = album != null) { album = null }
+    // Animación de abrir y cerrar un álbum.
+    val scope = rememberCoroutineScope()
+    val opening = remember { Animatable(1f) }
+    var origin by remember { mutableStateOf<Rect?>(null) }
+    var area by remember { mutableStateOf(Rect.Zero) }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
 
     var query by rememberSaveable { mutableStateOf<String?>(null) }
@@ -165,20 +180,56 @@ fun GalleryScreen(
             Text("No hay fotos ni videos.", Modifier.padding(16.dp))
         }
 
-        val selected = album
         when {
-            selected != null -> {
-                val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
-                val inside = remember(items, query, filter) { narrowed(items) }
-                TextButton(onClick = { album = null }) {
-                    Icon(AppIcons.Back, "Volver")
-                    Text(items.firstOrNull()?.albumName ?: "Álbumes")
+            albums -> Box(Modifier.fillMaxSize().onGloballyPositioned { area = it.boundsInRoot() }) {
+                // La lista sigue debajo: al cerrar no tiene que volver a cargar.
+                AlbumsView(state.items, hidden, { hidden = it }, query, order, create, { create = false }) { id, from ->
+                    query = null
+                    origin = from
+                    scope.launch {
+                        opening.snapTo(0f)
+                        album = id
+                        opening.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                    }
                 }
-                MediaGrid(inside, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle, byMonth = filter != 2)
-            }
-            albums -> AlbumsView(state.items, hidden, { hidden = it }, query, order, create, { create = false }) {
-                query = null
-                album = it
+                album?.let { selected ->
+                    fun close() {
+                        scope.launch {
+                            opening.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                            album = null
+                            opening.snapTo(1f)
+                        }
+                    }
+                    BackHandler(enabled = selection.isEmpty() && query == null) { close() }
+                    val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
+                    val inside = remember(items, query, filter) { narrowed(items) }
+                    Surface(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            // Crece desde el álbum tocado y se cierra hacia él.
+                            val p = opening.value
+                            val from = origin ?: area.deflate(area.width * 0.3f)
+                            if (p < 1f && area.width > 0f && area.height > 0f) {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = from.width / area.width + (1f - from.width / area.width) * p
+                                scaleY = from.height / area.height + (1f - from.height / area.height) * p
+                                translationX = (from.left - area.left) * (1f - p)
+                                translationY = (from.top - area.top) * (1f - p)
+                                alpha = (p * 4f).coerceAtMost(1f)
+                                shape = RoundedCornerShape((64f * (1f - p)).dp)
+                                clip = true
+                            }
+                        },
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Column {
+                            TextButton(onClick = { close() }) {
+                                Icon(AppIcons.Back, "Volver")
+                                Text(items.firstOrNull()?.albumName ?: "Álbumes")
+                            }
+                            MediaGrid(inside, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle, byMonth = filter != 2)
+                        }
+                    }
+                }
             }
             else -> {
                 val shown = remember(state.items, hidden, query, filter) { narrowed(state.items.filter { it.albumId !in hidden }) }
