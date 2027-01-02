@@ -1,5 +1,18 @@
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.material3.Icon
 import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.hiddenAlbums
@@ -24,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -79,12 +91,55 @@ fun GalleryScreen(
     BackHandler(enabled = album != null) { album = null }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
 
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var order by rememberSaveable { mutableIntStateOf(0) }
+    var filtering by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(false) }
+    BackHandler(enabled = query != null) { query = null }
+    // La búsqueda y el filtro valen para todas las fotos y para el álbum abierto.
+    fun narrowed(list: List<Media>): List<Media> {
+        val text = query?.trim().orEmpty()
+        val found = list.filter {
+            (filter != 1 || it.isVideo) &&
+                (text.isEmpty() || it.name.contains(text, ignoreCase = true) || it.albumName.contains(text, ignoreCase = true))
+        }
+        return if (filter == 2) found.sortedByDescending { it.size } else found
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = !albums, onClick = { albums = false; album = null }, label = { Text("Fotos") })
-            FilterChip(selected = albums, onClick = { albums = true; album = null }, label = { Text("Álbumes") })
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            TextButton(onClick = onOpenSettings) { Text("Ajustes") }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
+            val inAlbums = albums && album == null
+            IconButton({ query = if (query == null) "" else null }) { Icon(AppIcons.Search, "Buscar") }
+            Box {
+                IconButton({ filtering = true }) { Icon(AppIcons.Tune, "Filtrar") }
+                DropdownMenu(filtering, { filtering = false }) {
+                    val names = if (inAlbums) listOf("Recientes", "Por nombre", "Por cantidad") else listOf("Todo", "Videos", "Más pesados")
+                    names.forEachIndexed { i, name ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = { if (inAlbums) order = i else filter = i; filtering = false },
+                            trailingIcon = { if (i == (if (inAlbums) order else filter)) Icon(AppIcons.Check, null) },
+                        )
+                    }
+                }
+            }
+            Box {
+                IconButton({ more = true }) { Icon(AppIcons.More, "Más opciones") }
+                DropdownMenu(more, { more = false }) {
+                    if (inAlbums) DropdownMenuItem(text = { Text("Nuevo álbum") }, onClick = { more = false; create = true })
+                    DropdownMenuItem(text = { Text("Ajustes") }, onClick = { more = false; onOpenSettings() })
+                }
+            }
+        }
+        query?.let { text ->
+            OutlinedTextField(
+                text, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+                placeholder = { Text(if (albums && album == null) "Buscar álbum" else "Buscar por nombre o álbum") },
+                shape = RoundedCornerShape(28.dp),
+            )
         }
         if (chosen.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${chosen.size} elegidos", Modifier.weight(1f))
@@ -119,25 +174,40 @@ fun GalleryScreen(
         when {
             selected != null -> {
                 val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
+                val inside = remember(items, query, filter) { narrowed(items) }
                 TextButton(onClick = { album = null }) {
                     Icon(AppIcons.Back, "Volver")
                     Text(items.firstOrNull()?.albumName ?: "Álbumes")
                 }
-                MediaGrid(items, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle)
+                MediaGrid(inside, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle, byMonth = filter != 2)
             }
-            albums -> AlbumsView(state.items, hidden, { hidden = it }) { album = it }
-            else -> Column {
-                var filter by rememberSaveable { mutableIntStateOf(0) }
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Todo", "Videos", "Más pesados").forEachIndexed { i, name -> FilterChip(filter == i, { filter = i }, { Text(name) }) }
-                }
-                val shown = remember(state.items, hidden, filter) {
-                    val visible = state.items.filter { it.albumId !in hidden && (filter != 1 || it.isVideo) }
-                    if (filter == 2) visible.sortedByDescending { it.size } else visible
-                }
+            albums -> AlbumsView(state.items, hidden, { hidden = it }, query, order, create, { create = false }) {
+                query = null
+                album = it
+            }
+            else -> {
+                val shown = remember(state.items, hidden, query, filter) { narrowed(state.items.filter { it.albumId !in hidden }) }
                 MediaGrid(shown, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle, byMonth = filter != 2)
             }
         }
+    }
+    // Barra flotante: todas las fotos o los álbumes.
+    if (state.access != MediaAccess.NONE && selection.isEmpty()) Surface(
+        Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp,
+    ) {
+        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(false to AppIcons.Photos, true to AppIcons.Albums).forEach { (value, icon) ->
+                val on = albums == value
+                Box(
+                    Modifier.size(width = 80.dp, height = 48.dp).clip(CircleShape)
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable { albums = value; album = null; query = null },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(icon, if (value) "Álbumes" else "Fotos", Modifier.size(28.dp)) }
+            }
+        }
+    }
     }
 }
 

@@ -38,23 +38,28 @@ private var lastPath = emptyList<Long>()
 private class Node(val id: Long, val name: String, val own: Boolean, val files: List<Media>)
 
 @Composable
-internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Long>) -> Unit, onOpen: (Long) -> Unit) {
+internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Long>) -> Unit, query: String?, order: Int, create: Boolean, onCreate: () -> Unit, onOpen: (Long) -> Unit) {
     val context = LocalContext.current
     val store = remember { prefs(context) }
     var version by remember { mutableIntStateOf(0) }
     var path by remember { mutableStateOf(lastPath) }
-    var query by remember { mutableStateOf<String?>(null) }
-    var order by rememberSaveable { mutableIntStateOf(0) }
     // Sin rememberSaveable: al salir de la pantalla se vuelve a bloquear.
     var showHidden by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Node?>(null) }
     var picking by remember { mutableStateOf<Node?>(null) }
     var moving by remember { mutableStateOf<Node?>(null) }
-    var top by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
     val unlock = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
     ) { if (it.resultCode == android.app.Activity.RESULT_OK) showHidden = true }
+
+    // «Nuevo álbum» se pide desde el menú de arriba.
+    LaunchedEffect(create) {
+        if (create) {
+            naming = ""
+            onCreate()
+        }
+    }
 
     val pinned = remember(version) { ids(context, "fijados") }
     val nodes = remember(items, version) {
@@ -119,19 +124,10 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
         else Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh))
     }
 
-    LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+    LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (here != null || showHidden) TextButton({ if (showHidden) showHidden = false else go(path.dropLast(1)) }) { Icon(AppIcons.Back, "Volver") }
-                Spacer(Modifier.weight(1f))
-                TextButton({ query = if (query == null) "" else null }) { Icon(AppIcons.Search, "Buscar") }
-                TextButton({ top = true }) { Icon(AppIcons.More, "Más opciones") }
-            }
-        }
-        if (query != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            OutlinedTextField(query.orEmpty(), { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Buscar álbum") }, shape = RoundedCornerShape(28.dp))
+        if (here != null || showHidden) item(span = { GridItemSpan(maxLineSpan) }) {
+            TextButton({ if (showHidden) showHidden = false else go(path.dropLast(1)) }) { Icon(AppIcons.Back, "Volver") }
         }
         if (pins.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { Text("Anclado", style = MaterialTheme.typography.headlineSmall) }
@@ -168,13 +164,7 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
 
     @Composable
     fun option(name: String, action: () -> Unit) =
-        Text(name, Modifier.fillMaxWidth().clickable { menu = null; top = false; moving = null; action() }.padding(horizontal = 24.dp, vertical = 16.dp))
-
-    if (top) ModalBottomSheet({ top = false }) {
-        option("Nuevo álbum" + (here?.let { " dentro de ${it.name}" } ?: "")) { naming = "" }
-        option("Orden: " + listOf("recientes", "nombre", "cantidad")[order]) { order = (order + 1) % 3 }
-        Spacer(Modifier.height(24.dp))
-    }
+        Text(name, Modifier.fillMaxWidth().clickable { menu = null; moving = null; action() }.padding(horizontal = 24.dp, vertical = 16.dp))
 
     menu?.let { node ->
         val id = node.id

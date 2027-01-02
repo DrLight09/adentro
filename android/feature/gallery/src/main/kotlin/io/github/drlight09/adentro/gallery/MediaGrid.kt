@@ -54,6 +54,7 @@ internal fun MediaGrid(
     val format = remember { DateTimeFormatter.ofPattern("LLLL 'de' yyyy", Locale.forLanguageTag("es-CO")) }
     Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
         columns = GridCells.Adaptive(108.dp),
         state = state,
         modifier = Modifier.fillMaxSize(),
