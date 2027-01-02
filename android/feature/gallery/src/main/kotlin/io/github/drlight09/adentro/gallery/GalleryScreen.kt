@@ -97,6 +97,7 @@ fun GalleryScreen(
     // Animación de abrir y cerrar un álbum.
     val scope = rememberCoroutineScope()
     val opening = remember { Animatable(1f) }
+    var closing by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf<Rect?>(null) }
     var area by remember { mutableStateOf(Rect.Zero) }
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
@@ -186,6 +187,7 @@ fun GalleryScreen(
                 AlbumsView(state.items, hidden, { hidden = it }, query, order, create, { create = false }) { id, from ->
                     query = null
                     origin = from
+                    closing = false
                     scope.launch {
                         opening.snapTo(0f)
                         album = id
@@ -194,10 +196,12 @@ fun GalleryScreen(
                 }
                 album?.let { selected ->
                     fun close() {
+                        closing = true
                         scope.launch {
-                            opening.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                            opening.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
                             album = null
                             opening.snapTo(1f)
+                            closing = false
                         }
                     }
                     BackHandler(enabled = selection.isEmpty() && query == null) { close() }
@@ -205,10 +209,16 @@ fun GalleryScreen(
                     val inside = remember(items, query, filter) { narrowed(items) }
                     Surface(
                         Modifier.fillMaxSize().graphicsLayer {
-                            // Crece desde el álbum tocado y se cierra hacia él.
+                            // Crece desde el álbum tocado; al salir se va al fondo y se desvanece.
                             val p = opening.value
                             val from = origin ?: area.deflate(area.width * 0.3f)
-                            if (p < 1f && area.width > 0f && area.height > 0f) {
+                            if (closing) {
+                                scaleX = 0.88f + 0.12f * p
+                                scaleY = 0.88f + 0.12f * p
+                                alpha = p
+                                shape = RoundedCornerShape((28f * (1f - p)).dp)
+                                clip = true
+                            } else if (p < 1f && area.width > 0f && area.height > 0f) {
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = from.width / area.width + (1f - from.width / area.width) * p
                                 scaleY = from.height / area.height + (1f - from.height / area.height) * p
