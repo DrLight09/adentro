@@ -48,6 +48,24 @@ private object ProjectCache {
     val info = java.util.concurrent.ConcurrentHashMap<String, Triple<String, android.graphics.Bitmap?, Boolean>>()
 }
 
+private suspend fun loadInfo(context: android.content.Context, draft: DraftEntry) = withContext(Dispatchers.IO) {
+    val name = runCatching {
+        context.contentResolver.query(draft.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
+    val broken = !draft.uris.all { canRead(context, it) }
+    val cover = if (broken) null else videoThumbnail(context, draft.uri)
+        ?: android.graphics.BitmapFactory.decodeFile(coverFile(draft.file).path)
+    Triple(name ?: "Video", cover, broken).also { ProjectCache.info[draft.file.path] = it }
+}
+
+/** Al abrir la app: deja listos títulos y portadas antes de entrar a Proyectos. */
+suspend fun preloadProjects(context: android.content.Context) {
+    val drafts = withContext(Dispatchers.IO) { Drafts.list(context) }
+    ProjectCache.drafts = drafts
+    drafts.take(30).forEach { runCatching { loadInfo(context, it) } }
+}
+
 /** Videos en edición. [refresh] cambia al abrir o cerrar el editor para volver a leer la lista. */
 @Composable
 fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
@@ -68,16 +86,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
         items(drafts.orEmpty(), key = { it.file.name }) { draft ->
             // Nombre, portada y si siguen todos sus videos.
             val info by produceState(ProjectCache.info[draft.file.path], draft.uris, refresh) {
-                value = withContext(Dispatchers.IO) {
-                    val name = runCatching {
-                        context.contentResolver.query(draft.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                    }.getOrNull()
-                    val broken = !draft.uris.all { canRead(context, it) }
-                    val cover = if (broken) null else videoThumbnail(context, draft.uri)
-                        ?: android.graphics.BitmapFactory.decodeFile(coverFile(draft.file).path)
-                    Triple(name ?: "Video", cover, broken).also { ProjectCache.info[draft.file.path] = it }
-                }
+                value = loadInfo(context, draft)
             }
             val broken = info?.third == true
             val title = draft.name ?: info?.first.orEmpty()

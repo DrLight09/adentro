@@ -1,5 +1,11 @@
 package io.github.drlight09.adentro.app
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import io.github.drlight09.adentro.media.queryMedia
+import io.github.drlight09.adentro.media.Thumbnails
+import io.github.drlight09.adentro.media.MemoryCache
+import io.github.drlight09.adentro.edit.preloadProjects
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
@@ -61,6 +67,19 @@ fun AdentroApp(
     var duplicates by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var comparing by rememberSaveable { mutableStateOf(false) }
+    // Se adelanta lo de las otras secciones para que al entrar ya esté puesto.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(Unit) {
+        preloadProjects(appContext)
+        val all = withContext(Dispatchers.IO) { runCatching { queryMedia(appContext.contentResolver) }.getOrDefault(emptyList()) }
+        if (all.isNotEmpty()) {
+            MemoryCache.put("duplicados:lista", all)
+            // La portada de cada álbum: su archivo más reciente.
+            all.groupBy { it.albumId }.values.take(40).forEach { files ->
+                Thumbnails.load(appContext.contentResolver, files.maxBy { it.dateMillis }, 384)
+            }
+        }
+    }
     LaunchedEffect(shared) {
         if (shared != null) {
             settings = false
@@ -110,7 +129,7 @@ fun AdentroApp(
             bottomBar = {
                 Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                     FloatingTabs(
-                        count = Tab.entries.size, selected = tab.ordinal,
+                        count = Tab.entries.size, current = tab.ordinal,
                         onSelect = { tab = Tab.entries[it] },
                         itemWidth = 108.dp, itemHeight = 56.dp,
                     ) { i ->

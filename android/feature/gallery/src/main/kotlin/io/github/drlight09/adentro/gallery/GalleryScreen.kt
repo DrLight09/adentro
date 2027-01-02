@@ -188,7 +188,7 @@ fun GalleryScreen(
     }
     // Barra flotante: todas las fotos o los álbumes.
     if (state.access != MediaAccess.NONE && selection.isEmpty()) FloatingTabs(
-        count = 2, selected = if (albums) 1 else 0,
+        count = 2, current = if (albums) 1 else 0,
         onSelect = { albums = it == 1; album = null; query = null },
         itemWidth = 80.dp,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
