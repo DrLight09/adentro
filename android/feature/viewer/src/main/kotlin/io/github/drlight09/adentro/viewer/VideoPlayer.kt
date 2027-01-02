@@ -268,7 +268,7 @@ private fun Control(label: String, onClick: () -> Unit) {
  * Solo se escala la imagen: los controles se quedan en su sitio.
  */
 @SuppressLint("ClickableViewAccessibility")
-private fun zoomGestures(view: PlayerView, onTap: () -> Unit, onZoom: (Boolean) -> Unit, poster: @Composable () -> Unit = {}) {
+private fun zoomGestures(view: PlayerView, onTap: () -> Unit, onZoom: (Boolean) -> Unit) {
     var scale = 1f
     var x = 0f
     var y = 0f
