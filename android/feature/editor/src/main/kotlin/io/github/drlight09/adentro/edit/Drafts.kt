@@ -7,6 +7,7 @@ import io.github.drlight09.adentro.editor.Area
 import io.github.drlight09.adentro.editor.Clip
 import io.github.drlight09.adentro.editor.Format
 import io.github.drlight09.adentro.editor.Timeline
+import io.github.drlight09.adentro.media.concealment
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,7 +50,10 @@ internal class Drafts(context: Context, private val key: String) {
         /** Borrados en esta sesión: el editor no debe reutilizar lo que tenía en memoria. */
         val removed = mutableSetOf<String>()
 
-        /** Los más recientes primero. Un archivo dañado no oculta los demás. */
+        /**
+         * Los más recientes primero. Un archivo dañado no oculta los demás.
+         * Un proyecto que usa algo de un álbum oculto no sale (ni se borra) hasta que se muestre.
+         */
         fun list(context: Context): List<DraftEntry> = folder(context).listFiles { f -> f.extension == "json" }.orEmpty()
             .mapNotNull { file ->
                 runCatching {
@@ -59,6 +63,10 @@ internal class Drafts(context: Context, private val key: String) {
                     DraftEntry(file, uris.first(), name, file.lastModified(), uris)
                 }.getOrNull()
             }.sortedByDescending { it.modified }
+            .let { entries ->
+                val concealed = concealment(context)
+                entries.filterNot { entry -> entry.uris.any(concealed) }
+            }
 
         fun rename(entry: DraftEntry, name: String) = nameFile(entry.file).writeText(name)
 

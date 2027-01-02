@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon
 import io.github.drlight09.adentro.ui.AppIcons
-import io.github.drlight09.adentro.media.hiddenAlbums
 import androidx.compose.runtime.mutableIntStateOf
 import android.app.Activity
 import android.content.Context
@@ -79,7 +78,6 @@ fun GalleryScreen(
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { library.refresh() }
     var albums by rememberSaveable { mutableStateOf(false) }
     var album by rememberSaveable { mutableStateOf<Long?>(null) }
-    var hidden by remember { mutableStateOf(hiddenAlbums(context)) }
     val photosGrid = rememberLazyGridState()
     var selection by remember { mutableStateOf(emptySet<Long>()) }
     val chosen = state.items.filter { it.id in selection }
@@ -184,7 +182,7 @@ fun GalleryScreen(
         when {
             albums -> Box(Modifier.fillMaxSize().onGloballyPositioned { area = it.boundsInRoot() }) {
                 // La lista sigue debajo: al cerrar no tiene que volver a cargar.
-                AlbumsView(state.items, hidden, { hidden = it }, query, order, create, { create = false }) { id, from ->
+                AlbumsView(state.items, state.concealed, query, order, create, { create = false }) { id, from ->
                     query = null
                     origin = from
                     closing = false
@@ -242,7 +240,7 @@ fun GalleryScreen(
                 }
             }
             else -> {
-                val shown = remember(state.items, hidden, query, filter) { narrowed(state.items.filter { it.albumId !in hidden }) }
+                val shown = remember(state.items, query, filter) { narrowed(state.items) }
                 MediaGrid(shown, photosGrid, selection, onOpen = { onOpen(it, null) }, onSelect = toggle, byMonth = filter != 2)
             }
         }

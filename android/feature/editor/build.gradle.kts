@@ -19,6 +19,7 @@ dependencies {
     val bom = platform(libs.compose.bom)
     implementation(bom)
     implementation(project(":core:ui"))
+    implementation(project(":core:media"))
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)

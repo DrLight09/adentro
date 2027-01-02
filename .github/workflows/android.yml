@@ -18,6 +18,11 @@ jobs:
           if git ls-files | grep -iE '\.(jks|keystore|p12|pfx|b64)$|(^|/)secretos\.txt$'; then
             echo "::error::Hay un archivo de clave en el repositorio. Bórralo y genera una clave nueva."; exit 1
           fi
+      - name: Ningún selector del sistema (mostraría los álbumes ocultos)
+        run: |
+          if grep -rnE 'OpenDocument|OpenMultipleDocuments|GetContent|GetMultipleContents|PickVisualMedia|PickMultipleVisualMedia|ACTION_PICK' android --include=*.kt; then
+            echo "::error::Usa MediaPicker o MultiMediaPicker (core:ui), que respetan los álbumes ocultos."; exit 1
+          fi
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

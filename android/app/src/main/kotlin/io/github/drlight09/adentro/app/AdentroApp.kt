@@ -2,7 +2,8 @@ package io.github.drlight09.adentro.app
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import io.github.drlight09.adentro.media.queryMedia
+import io.github.drlight09.adentro.media.visibleMedia
+import io.github.drlight09.adentro.media.privacyKey
 import io.github.drlight09.adentro.media.Thumbnails
 import io.github.drlight09.adentro.media.MemoryCache
 import io.github.drlight09.adentro.edit.preloadProjects
@@ -71,9 +72,9 @@ fun AdentroApp(
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
         preloadProjects(appContext)
-        val all = withContext(Dispatchers.IO) { runCatching { queryMedia(appContext.contentResolver) }.getOrDefault(emptyList()) }
+        val all = withContext(Dispatchers.IO) { runCatching { visibleMedia(appContext) }.getOrDefault(emptyList()) }
         if (all.isNotEmpty()) {
-            MemoryCache.put("duplicados:lista", all)
+            MemoryCache.put("duplicados:lista:" + privacyKey(appContext), all)
             // La portada de cada álbum: su archivo más reciente.
             all.groupBy { it.albumId }.values.take(40).forEach { files ->
                 Thumbnails.load(appContext.contentResolver, files.maxBy { it.dateMillis }, 384)
@@ -162,10 +163,8 @@ fun AdentroApp(
         if (viewing >= 0 && editing == null) {
             val library: LibraryViewModel = viewModel()
             val state by library.state.collectAsStateWithLifecycle()
-            val context = androidx.compose.ui.platform.LocalContext.current
             val items = remember(state.items, viewingAlbum) {
-                val hidden = io.github.drlight09.adentro.media.hiddenAlbums(context)
-                state.items.filter { if (viewingAlbum == null) it.albumId !in hidden else it.albumId == viewingAlbum }
+                if (viewingAlbum == null) state.items else state.items.filter { it.albumId == viewingAlbum }
             }
             if (items.isNotEmpty()) ViewerScreen(
                 items, viewing, onClose = { viewing = -1L }, onEdit = { editing = newProject(it.uri.toString()) },

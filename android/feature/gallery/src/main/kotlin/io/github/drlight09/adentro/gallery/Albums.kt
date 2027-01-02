@@ -7,6 +7,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.material3.Icon
 import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.setHiddenAlbums
+import io.github.drlight09.adentro.media.hiddenAlbums
+import io.github.drlight09.adentro.media.deleteOwnAlbum
+import io.github.drlight09.adentro.media.AlbumPrivacy
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -41,7 +44,7 @@ private var lastPath = emptyList<Long>()
 private class Node(val id: Long, val name: String, val own: Boolean, val files: List<Media>)
 
 @Composable
-internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Long>) -> Unit, query: String?, order: Int, create: Boolean, onCreate: () -> Unit, onOpen: (Long, Rect?) -> Unit) {
+internal fun AlbumsView(items: List<Media>, concealedItems: List<Media>, query: String?, order: Int, create: Boolean, onCreate: () -> Unit, onOpen: (Long, Rect?) -> Unit) {
     // Dónde está cada álbum en pantalla, para abrirlo desde su sitio.
     val spots = remember { HashMap<Long, Rect>() }
     val context = LocalContext.current
@@ -66,15 +69,18 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
         }
     }
 
+    // Marcados por el usuario y, aparte, todo lo que por eso no se muestra.
+    val concealed by AlbumPrivacy.changes(context).collectAsState()
+    val hidden = remember(version, concealed) { hiddenAlbums(context) }
     val pinned = remember(version) { ids(context, "fijados") }
-    val nodes = remember(items, version) {
-        val real = items.groupBy { it.albumId }.map { (id, files) -> Node(id, files.first().albumName, false, files) }
+    val nodes = remember(items, concealedItems, version) {
+        val real = (items + concealedItems).groupBy { it.albumId }.map { (id, files) -> Node(id, files.first().albumName, false, files) }
         val own = ids(context, "propios").map { Node(it, store.getString("nombre_$it", null) ?: "Álbum", true, emptyList()) }
         (own + real).associateBy { it.id }
     }
     // Un álbum metido en otro que ya no existe vuelve al inicio.
     fun parent(id: Long): Long? = store.getLong("dentro_$id", 0L).takeIf { it != 0L && it in nodes }
-    fun children(id: Long) = nodes.values.filter { parent(it.id) == id && it.id !in hidden }
+    fun children(id: Long) = nodes.values.filter { parent(it.id) == id && (showHidden || it.id !in concealed) }
     fun files(node: Node): List<Media> = node.files + children(node.id).flatMap { files(it) }
     fun within(id: Long, ancestor: Long): Boolean = id == ancestor || parent(id)?.let { within(it, ancestor) } == true
     fun sorted(list: List<Node>) = when (order) {
@@ -106,21 +112,21 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
         if (ask == null) showHidden = true else unlock.launch(ask)
     }
 
-    val here = path.lastOrNull()?.let { nodes[it] }
+    val here = path.lastOrNull()?.takeIf { it !in concealed }?.let { nodes[it] }
     BackHandler(enabled = showHidden || here != null) { if (showHidden) showHidden = false else go(path.dropLast(1)) }
 
     val search = query?.trim().orEmpty()
     val shown = sorted(nodes.values.filter {
         when {
             showHidden -> it.id in hidden
-            it.id in hidden -> false
+            it.id in concealed -> false
             search.isNotEmpty() -> it.name.contains(search, ignoreCase = true)
             here != null -> parent(it.id) == here.id
             else -> parent(it.id) == null && it.id !in pinned
         }
     })
     val pins = if (showHidden || here != null || search.isNotEmpty()) emptyList()
-        else sorted(nodes.values.filter { it.id in pinned && it.id !in hidden })
+        else sorted(nodes.values.filter { it.id in pinned && it.id !in concealed })
 
     @Composable
     fun picture(node: Node, modifier: Modifier) {
@@ -180,12 +186,15 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
             option("Meter dentro de otro álbum") { moving = node }
             if (parent(id) != null) option("Sacar al inicio") { save { remove("dentro_$id") } }
             option(if (id in hidden) "Mostrar álbum" else "Ocultar álbum") {
-                val value = if (id in hidden) hidden - id else hidden + id
-                setHiddenAlbums(context, value)
-                onHidden(value)
+                val show = id in hidden
+                // «Mostrar» de verdad: si además está dentro de un oculto, sale al inicio.
+                if (show && parent(id)?.let { it in concealed } == true) save { remove("dentro_$id") }
+                setHiddenAlbums(context, if (show) hidden - id else hidden + id)
+                version++
             }
             if (node.own) option("Eliminar álbum (no borra archivos)") {
-                set("propios", ids(context, "propios") - id)
+                deleteOwnAlbum(context, id)
+                version++
                 if (path.lastOrNull() == id) go(path.dropLast(1))
             }
             Spacer(Modifier.height(24.dp))
@@ -197,7 +206,7 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
             Text("Meter «${node.name}» en…", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleMedium)
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 // Ni en sí mismo ni en uno que ya esté dentro de él.
-                nodes.values.filter { it.id !in hidden && !within(it.id, node.id) }.sortedBy { it.name.lowercase() }.forEach { target ->
+                nodes.values.filter { it.id !in concealed && !within(it.id, node.id) }.sortedBy { it.name.lowercase() }.forEach { target ->
                     option(target.name) { save { putLong("dentro_${node.id}", target.id) } }
                 }
             }

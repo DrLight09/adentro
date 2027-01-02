@@ -47,8 +47,40 @@ fun mediaAccess(context: Context): MediaAccess {
     }
 }
 
+/** [visible] es lo que la app muestra; [concealed], lo de álbumes ocultos (solo para la sección Ocultos). */
+data class MediaLibrary(val visible: List<Media>, val concealed: List<Media>)
+
+/** Única lista de archivos para el resto de la app: ya sale sin los álbumes ocultos. */
+fun visibleMedia(context: Context): List<Media> = loadMedia(context).visible
+
+fun loadMedia(context: Context): MediaLibrary {
+    val all = queryMedia(context.contentResolver)
+    val hidden = AlbumPrivacy.concealed(context)
+    val (concealed, visible) = all.partition { it.albumId in hidden }
+    return MediaLibrary(visible, concealed)
+}
+
+/**
+ * Dice si un enlace guardado o recibido (un proyecto, un análisis) apunta a algo oculto.
+ * Consulta el índice una vez; llamar fuera del hilo principal.
+ */
+fun concealment(context: Context): (Uri) -> Boolean {
+    val hidden = AlbumPrivacy.concealed(context)
+    if (hidden.isEmpty()) return { false }
+    val ids = runCatching {
+        context.contentResolver.query(
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), arrayOf(FileColumns._ID),
+            "${FileColumns.BUCKET_ID} IN (${hidden.joinToString(",")})", null, null,
+        )?.use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+    }.getOrNull()
+        // Sin respuesta no se puede saber: ante la duda no se muestra nada del índice.
+        ?: return { mediaId(it.authority, it.lastPathSegment) != null }
+    return { uri -> mediaId(uri.authority, uri.lastPathSegment)?.let { it in ids } == true }
+}
+
 /** Fotos y videos del teléfono, leídos del índice de Android: no se copia ningún archivo. */
-fun queryMedia(resolver: ContentResolver): List<Media> {
+// Privada del módulo: ninguna pantalla puede leer la lista sin el filtro de ocultos.
+internal fun queryMedia(resolver: ContentResolver): List<Media> {
     val columns = arrayOf(
         FileColumns._ID, FileColumns.MEDIA_TYPE, FileColumns.DATE_TAKEN, FileColumns.DATE_ADDED,
         FileColumns.DATE_MODIFIED, FileColumns.DURATION, FileColumns.BUCKET_ID,

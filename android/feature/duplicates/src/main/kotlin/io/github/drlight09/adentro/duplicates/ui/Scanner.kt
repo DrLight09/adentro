@@ -17,6 +17,8 @@ import io.github.drlight09.adentro.duplicates.heard
 import io.github.drlight09.adentro.duplicates.judgeVideos
 import io.github.drlight09.adentro.duplicates.judgeImages
 import io.github.drlight09.adentro.media.Media
+import io.github.drlight09.adentro.media.AlbumPrivacy
+import io.github.drlight09.adentro.media.concealment
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +96,28 @@ object Scanner {
     val state = mutable.asStateFlow()
     private var job: Job? = null
     private var store: Store? = null
+    private var watcher: Job? = null
+    /** Los archivos del análisis en curso o del último. */
+    @Volatile
+    private var analyzed: List<Item> = emptyList()
+
+    /** Si se oculta un álbum que entró en el análisis, se descarta: ni resultados, ni informe, ni papelera. */
+    private fun watchPrivacy(app: Context) {
+        if (watcher != null) return
+        watcher = scope.launch {
+            AlbumPrivacy.changes(app).collect {
+                val concealed = concealment(app)
+                if (analyzed.none { concealed(it.uri) }) return@collect
+                val old = job
+                old?.cancel()
+                old?.join()
+                if (job !== old) return@collect
+                analyzed = emptyList()
+                pending = emptyList()
+                mutable.value = ScanState()
+            }
+        }
+    }
 
     /** Archivos pendientes de que Android confirme la papelera. */
     var pending: List<Uri> = emptyList()
@@ -103,7 +127,9 @@ object Scanner {
 
     fun start(context: Context, source: () -> List<Item>) {
         val app = context.applicationContext
+        watchPrivacy(app)
         job?.cancel()
+        analyzed = emptyList()
         mutable.value = ScanState(running = true, step = "Leyendo archivos", trashed = mutable.value.trashed)
         job = scope.launch {
             val started = System.currentTimeMillis()
@@ -180,7 +206,9 @@ object Scanner {
         }
 
         // El más antiguo primero: será el representante de sus copias y el que se proponga conservar.
-        val items = source().sortedBy { it.date }
+        val concealed = concealment(context)
+        val items = source().filterNot { concealed(it.uri) }.sortedBy { it.date }
+        analyzed = items
         mutable.update { it.copy(files = items.size) }
 
         // 1. Copias idénticas: solo se calcula el hash de los que comparten tamaño.

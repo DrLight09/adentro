@@ -1,4 +1,4 @@
-# Adentro: traspaso (actualizado 29 dic 2026)
+# Adentro: traspaso (actualizado 2 ene 2027)
 
 Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas**. La historia está en `android/docs/HISTORIAL.md` (consultar solo si hace falta). Pedir siempre el ZIP más reciente.
 
@@ -6,6 +6,7 @@ Este archivo se mantiene corto: **se reescribe el estado, no se apilan entradas*
 Solución de raíz, sin parches. Prioridad: video, en el APK nativo (`android/`). Idioma: español. No afirmar que algo funciona sin probarlo. Sin permisos de red. La web puede quedar atrás; no borrarla. El APK viejo (`apk/`, `apk.yml`) se eliminó del repositorio por decisión del usuario; está en el historial de Git.
 
 ## Estado
+- **2 ene 2027, ocultos en toda la app (reglas probadas fuera de Gradle; app sin compilar ni probar):** `core/media` entrega solo lo visible (`visibleMedia`, `LibraryState.items`; `queryMedia` es interna). Lo metido en un oculto también se oculta (`AlbumRules.kt`). Proyectos y análisis con archivos ocultos no se muestran (`concealment`). Pantallas nuevas: usar `visibleMedia`/`MediaPicker`/`MultiMediaPicker` y, para enlaces guardados, `concealment`; nunca el selector de Android (el flujo de GitHub lo rechaza).
 - **31 dic, vista original y calidad (núcleo probado; pantallas sin compilar ni probar):** Lona → «Vista al editar» (preferencia `vista-original`, fuera del proyecto). `previewComposition` y `composition` (exportar) van separadas. «Calidad original» (`ExportPlan.kt`) copia el archivo, la imagen o el sonido cuando no cambian; si no, bitrate ×2 y AAC 256 kbps. Además (sin compilar ni probar): recorte con `experimentalSetTrimOptimizationEnabled` y unión de videos de formato idéntico sin recodificar, ambos con respaldo que recodifica; HDR se conserva (HEVC) si todo el archivo es HDR; el lienzo crece hasta 3840 para no encoger; opción HEVC. Falta comparar en el teléfono. Un exportado de 428×480 salió a 416×464 (Media3 reescala si el codificador no acepta la medida): ahora se rellena hasta múltiplos de 16 sin reescalar (`encodable`). Comparador: «Copiar datos».
 - **31 dic, color de bordes (sin compilar ni probar):** es solo de la vista previa (ayuda visual, el usuario ve poco con tema oscuro); se guarda para todos los proyectos. Lo exportado lleva borde negro.
 - **31 dic, compilado y probado por el usuario: «todo bien».** Después (sin compilar): el editor sigue el tema claro/oscuro, color de los bordes (`ColorBorders.kt`) y girar o voltear conserva el encuadre.

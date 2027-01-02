@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.draw.clip
 import android.net.Uri
+import io.github.drlight09.adentro.media.privacyKey
 import android.provider.OpenableColumns
 import android.text.format.DateUtils
 import android.util.Size
@@ -45,6 +46,8 @@ import kotlinx.coroutines.withContext
 /** Lo último que se mostró: al volver a la pantalla sale al instante y se actualiza por detrás. */
 private object ProjectCache {
     var drafts: List<DraftEntry>? = null
+    /** Con qué álbumes ocultos se leyó [drafts]. */
+    var privacy = ""
     val info = java.util.concurrent.ConcurrentHashMap<String, Triple<String, android.graphics.Bitmap?, Boolean>>()
 }
 
@@ -61,8 +64,10 @@ private suspend fun loadInfo(context: android.content.Context, draft: DraftEntry
 
 /** Al abrir la app: deja listos títulos y portadas antes de entrar a Proyectos. */
 suspend fun preloadProjects(context: android.content.Context) {
+    val privacy = privacyKey(context)
     val drafts = withContext(Dispatchers.IO) { Drafts.list(context) }
     ProjectCache.drafts = drafts
+    ProjectCache.privacy = privacy
     drafts.take(30).forEach { runCatching { loadInfo(context, it) } }
 }
 
@@ -71,11 +76,13 @@ suspend fun preloadProjects(context: android.content.Context) {
 fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
     val context = LocalContext.current
     var changes by remember { mutableIntStateOf(0) }
-    val drafts by produceState(ProjectCache.drafts, refresh, changes) {
+    val privacy = privacyKey(context)
+    val drafts by produceState(ProjectCache.drafts.takeIf { ProjectCache.privacy == privacy }, refresh, changes, privacy) {
         value = withContext(Dispatchers.IO) { Drafts.list(context) }
         delay(800) // el último autoguardado llega un poco después de cerrar
         value = withContext(Dispatchers.IO) { Drafts.list(context) }
         ProjectCache.drafts = value
+        ProjectCache.privacy = privacy
     }
     var renaming by remember { mutableStateOf<DraftEntry?>(null) }
     var deleting by remember { mutableStateOf<DraftEntry?>(null) }

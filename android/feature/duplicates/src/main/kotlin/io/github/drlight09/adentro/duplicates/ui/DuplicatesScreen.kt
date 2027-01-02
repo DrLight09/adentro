@@ -63,7 +63,9 @@ import io.github.drlight09.adentro.duplicates.Category
 import io.github.drlight09.adentro.media.Media
 import io.github.drlight09.adentro.media.MediaAccess
 import io.github.drlight09.adentro.media.mediaAccess
-import io.github.drlight09.adentro.media.queryMedia
+import io.github.drlight09.adentro.media.visibleMedia
+import io.github.drlight09.adentro.media.privacyKey
+import io.github.drlight09.adentro.ui.MultiMediaPicker
 import io.github.drlight09.adentro.media.trashRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,8 +122,8 @@ fun DuplicatesScreen(onBack: () -> Unit) {
 private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: Boolean) {
     val context = LocalContext.current
     val access = mediaAccess(context)
-    val media by cachedState<List<Media>>("duplicados:lista", refresh = true) {
-        withContext(Dispatchers.IO) { runCatching { queryMedia(context.contentResolver) }.getOrDefault(emptyList()) }
+    val media by cachedState<List<Media>>("duplicados:lista:" + privacyKey(context), refresh = true) {
+        withContext(Dispatchers.IO) { runCatching { visibleMedia(context) }.getOrDefault(emptyList()) }
     }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
 
@@ -134,8 +136,10 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
         begin { chosen }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { beginAlbums() }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) begin { Scanner.picked(context.applicationContext, uris) }
+    // Selector de Adentro: el de Android mostraría también los álbumes ocultos.
+    var picking by remember { mutableStateOf(false) }
+    if (picking) MultiMediaPicker(images = true, onDismiss = { picking = false }) { uris ->
+        begin { Scanner.picked(context.applicationContext, uris) }
     }
     val notifyOnly = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val albums = remember(media) { media.orEmpty().groupBy { it.albumId }.values.sortedByDescending { it.size } }
@@ -158,7 +162,7 @@ private fun SetupScreen(onBack: () -> Unit, onStarted: () -> Unit, hasResults: B
                     }) { Text("Analizar ${albums.filter { it.first().albumId in selected }.sumOf { it.size }}") }
                     OutlinedButton(onClick = {
                         if (Build.VERSION.SDK_INT >= 33) notifyOnly.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        pick.launch(arrayOf("image/*", "video/*"))
+                        picking = true
                     }) { Text("Archivos sueltos") }
                 }
                 if (media == null) LinearProgressIndicator(Modifier.fillMaxWidth())
