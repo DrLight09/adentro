@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.hiddenAlbums
 import androidx.compose.runtime.mutableIntStateOf
 import android.app.Activity
@@ -117,7 +119,10 @@ fun GalleryScreen(
         when {
             selected != null -> {
                 val items = remember(state.items, selected) { state.items.filter { it.albumId == selected } }
-                TextButton(onClick = { album = null }) { Text("← ${items.firstOrNull()?.albumName ?: "Álbumes"}") }
+                TextButton(onClick = { album = null }) {
+                    Icon(AppIcons.Back, "Volver")
+                    Text(items.firstOrNull()?.albumName ?: "Álbumes")
+                }
                 MediaGrid(items, rememberLazyGridState(), selection, onOpen = { onOpen(it, selected) }, onSelect = toggle)
             }
             albums -> AlbumsView(state.items, hidden, { hidden = it }) { album = it }

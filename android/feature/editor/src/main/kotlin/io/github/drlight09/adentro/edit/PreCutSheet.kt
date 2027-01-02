@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -117,7 +119,7 @@ internal fun PreCutSheet(
                     Text(name, color = ink, textDecoration = if (draft.mode == mode) TextDecoration.Underline else null)
                 }
             }
-            TextButton(onClick = onApply) { Text("✓", color = ink, fontSize = 26.sp) }
+            TextButton(onClick = onApply) { Icon(AppIcons.Check, "Aplicar", tint = ink) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             @Composable
@@ -227,7 +229,7 @@ internal fun PreCutSheet(
                     val at = if (!asLength) lo + ms else if (second) draft.a + ms else draft.b - ms
                     onChange(moved(draft, second, at))
                     typing = null
-                }) { Text("✓") }
+                }) { Icon(AppIcons.Check, "Listo") }
             },
         )
     }

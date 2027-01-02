@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.setHiddenAlbums
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -121,10 +123,10 @@ internal fun AlbumsView(items: List<Media>, hidden: Set<Long>, onHidden: (Set<Lo
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (here != null || showHidden) TextButton({ if (showHidden) showHidden = false else go(path.dropLast(1)) }) { Text("‹ Volver") }
+                if (here != null || showHidden) TextButton({ if (showHidden) showHidden = false else go(path.dropLast(1)) }) { Icon(AppIcons.Back, "Volver") }
                 Spacer(Modifier.weight(1f))
-                TextButton({ query = if (query == null) "" else null }) { Text("Buscar") }
-                TextButton({ top = true }) { Text("⋮") }
+                TextButton({ query = if (query == null) "" else null }) { Icon(AppIcons.Search, "Buscar") }
+                TextButton({ top = true }) { Icon(AppIcons.More, "Más opciones") }
             }
         }
         if (query != null) item(span = { GridItemSpan(maxLineSpan) }) {

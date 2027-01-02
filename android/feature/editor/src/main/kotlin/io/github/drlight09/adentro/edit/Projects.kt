@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.draw.clip
@@ -88,7 +90,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
                 androidx.compose.foundation.layout.Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))) {
                         if (broken) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF3A1D20)), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Text("⚠", color = androidx.compose.ui.graphics.Color(0xFFFF6B6B), style = MaterialTheme.typography.headlineMedium)
+                            Icon(AppIcons.Warning, "Con problemas", tint = androidx.compose.ui.graphics.Color(0xFFFF6B6B))
                         }
                         info?.second?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
@@ -98,7 +100,7 @@ fun ProjectsScreen(refresh: Any?, onOpen: (Uri, String) -> Unit) {
                         Text(DateUtils.getRelativeTimeSpanString(draft.modified).toString(), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
                     }
                     Box {
-                        TextButton(onClick = { menu = true }) { Text("⋮") }
+                        TextButton(onClick = { menu = true }) { Icon(AppIcons.More, "Más opciones") }
                         androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                             androidx.compose.material3.DropdownMenuItem({ Text("Renombrar") }, { menu = false; renaming = draft })
                             androidx.compose.material3.DropdownMenuItem({ Text("Borrar") }, { menu = false; deleting = draft })

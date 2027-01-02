@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.gallery
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.ui.FastScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -75,7 +77,7 @@ internal fun MediaGrid(
                 ) {
                     Thumbnail(media, Modifier.fillMaxSize())
                     if (media.id in selected) Box(Modifier.fillMaxSize().background(Color(0x80000000))) {
-                        Text("✓", Modifier.align(Alignment.Center), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                        Icon(AppIcons.Check, "Seleccionado", Modifier.align(Alignment.Center), tint = Color.White)
                     }
                     if (media.isVideo) Text(
                         duration(media.durationMs),

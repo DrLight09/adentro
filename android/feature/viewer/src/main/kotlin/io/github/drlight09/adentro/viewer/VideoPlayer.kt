@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.viewer
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,7 +63,7 @@ import androidx.media3.ui.PlayerView
 
 /** Reproductor con controles: posición, velocidad, pistas de audio y subtítulos. */
 @Composable
-fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolean) -> Unit, onZoom: (Boolean) -> Unit) {
+fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolean) -> Unit, onZoom: (Boolean) -> Unit, poster: @Composable () -> Unit = {}) {
     val zoomed by rememberUpdatedState(onZoom)
     val controls by rememberUpdatedState(onControls)
     val context = LocalContext.current
@@ -107,6 +109,8 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolea
     var dragging by remember(player) { mutableStateOf<Float?>(null) }
     var touches by remember(player) { mutableIntStateOf(0) }
 
+    // Hasta que llega el primer cuadro se ve la miniatura, no un fondo negro.
+    var ready by remember(player) { mutableStateOf(false) }
     // Sin consultas repetidas: el reproductor avisa cuando algo cambia.
     DisposableEffect(player) {
         fun read() {
@@ -116,6 +120,9 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolea
             position = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
         }
         val changes = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                ready = true
+            }
             override fun onEvents(p: Player, events: Player.Events) = read()
         }
         player.volume = if (quiet) 0f else 1f
@@ -178,11 +185,15 @@ fun VideoPlayer(uri: Uri, modifier: Modifier, show: Boolean, onControls: (Boolea
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!ready) poster()
         AnimatedVisibility(show, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier.size(72.dp).clip(CircleShape).background(Color(0x80000000)).clickable { toggle() },
                 contentAlignment = Alignment.Center,
-            ) { Text(if (if (fade?.isActive == true) wants else playing) "❚❚" else "▶\uFE0E", color = Color.White, fontSize = 26.sp) }
+            ) {
+                val on = if (fade?.isActive == true) wants else playing
+                Icon(if (on) AppIcons.Pause else AppIcons.Play, if (on) "Pausa" else "Ver", Modifier.size(34.dp), tint = Color.White)
+            }
         }
         AnimatedVisibility(show, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
         Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(start = 12.dp, end = 12.dp, bottom = 76.dp)) {
@@ -257,7 +268,7 @@ private fun Control(label: String, onClick: () -> Unit) {
  * Solo se escala la imagen: los controles se quedan en su sitio.
  */
 @SuppressLint("ClickableViewAccessibility")
-private fun zoomGestures(view: PlayerView, onTap: () -> Unit, onZoom: (Boolean) -> Unit) {
+private fun zoomGestures(view: PlayerView, onTap: () -> Unit, onZoom: (Boolean) -> Unit, poster: @Composable () -> Unit = {}) {
     var scale = 1f
     var x = 0f
     var y = 0f

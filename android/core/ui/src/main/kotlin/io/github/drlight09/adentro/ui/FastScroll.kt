@@ -1,6 +1,9 @@
 package io.github.drlight09.adentro.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -8,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +49,18 @@ fun FastScroll(state: LazyGridState, modifier: Modifier = Modifier) {
                     onDragStopped = { dragged = null },
                 ),
             contentAlignment = Alignment.Center,
-        ) { Text("↕", color = MaterialTheme.colorScheme.onPrimary) }
+        ) {
+            // Dos puntas redondeadas: arriba y abajo.
+            val ink = MaterialTheme.colorScheme.onPrimary
+            Canvas(Modifier.size(20.dp, 24.dp)) {
+                val w = size.width
+                val h = size.height
+                val stroke = 2.2.dp.toPx()
+                listOf(h * 0.34f to h * 0.12f, h * 0.66f to h * 0.88f).forEach { (base, tip) ->
+                    drawLine(ink, Offset(w * 0.22f, base), Offset(w * 0.5f, tip), stroke, StrokeCap.Round)
+                    drawLine(ink, Offset(w * 0.5f, tip), Offset(w * 0.78f, base), stroke, StrokeCap.Round)
+                }
+            }
+        }
     }
 }

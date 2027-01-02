@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.app
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -39,12 +41,12 @@ private val tools = listOf(
 )
 
 /** Símbolo y tono de cada tarjeta. */
-private fun mark(title: String): Pair<String, Float> = when (title) {
-    "Liberar espacio" -> "⧉" to 145f
-    "Comparar" -> "◫" to 275f
-    "Editar video" -> "✂" to 215f
-    "Comprimir o convertir video" -> "⇩" to 30f
-    else -> "•" to 220f
+private fun mark(title: String): Pair<Int, Float> = when (title) {
+    "Liberar espacio" -> R.drawable.ic_tool_clean to 145f
+    "Comparar" -> R.drawable.ic_tool_compare to 275f
+    "Editar video" -> R.drawable.ic_tool_edit to 215f
+    "Comprimir o convertir video" -> R.drawable.ic_tool_compress to 30f
+    else -> R.drawable.ic_tools to 220f
 }
 
 @Composable
@@ -65,17 +67,22 @@ fun ToolsScreen(onDuplicates: () -> Unit, onCompare: () -> Unit, onEditVideo: ()
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val (symbol, hue) = mark(title)
+                    val (icon, hue) = mark(title)
                     androidx.compose.foundation.layout.Box(
                         Modifier.padding(end = 14.dp).size(52.dp).clip(RoundedCornerShape(16.dp))
                             .background(androidx.compose.ui.graphics.Color.hsl(hue, 0.45f, if (action != null) 0.35f else 0.25f)),
                         contentAlignment = Alignment.Center,
-                    ) { Text(symbol, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.headlineSmall) }
+                    ) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(icon), null,
+                            Modifier.size(28.dp), tint = androidx.compose.ui.graphics.Color.White,
+                        )
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (action != null) Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                    if (action != null) Icon(AppIcons.Next, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }

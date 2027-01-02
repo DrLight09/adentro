@@ -1,5 +1,6 @@
 package io.github.drlight09.adentro.edit
 
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.ui.MediaPicker
 import io.github.drlight09.adentro.editor.describe
 import androidx.compose.runtime.mutableIntStateOf
@@ -446,7 +447,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                         },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!playing) Text("▶", Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 22.dp, vertical = 14.dp), color = Color.White, fontSize = 24.sp)
+                        if (!playing) Icon(AppIcons.Play, "Ver", Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(14.dp).size(30.dp), tint = Color.White)
                     }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -702,7 +703,7 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
                         }
             val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    TextButton(onClick = { player.pause(); close() }) { Text("✕  Cerrar", color = MaterialTheme.colorScheme.onSurface) }
+                    TextButton(onClick = { player.pause(); close() }) { Icon(AppIcons.Close, "Cerrar", tint = MaterialTheme.colorScheme.onSurface) }
                     androidx.compose.material3.Button(enabled = clip != null, onClick = {
                         player.pause()
                         panel = null
@@ -751,7 +752,10 @@ fun EditorScreen(uri: Uri, project: String, onClose: () -> Unit) {
             if (exporting) Surface(Modifier.fillMaxSize()) {
                 BackHandler { exporting = false }
                 Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = { exporting = false }) { Text("←  Exportar video", color = MaterialTheme.colorScheme.onSurface) }
+                    TextButton(onClick = { exporting = false }) {
+                        Icon(AppIcons.Back, "Volver", tint = MaterialTheme.colorScheme.onSurface)
+                        Text("Exportar video", color = MaterialTheme.colorScheme.onSurface)
+                    }
                     timeline.clips.firstOrNull()?.let { first ->
                         frames.nearest(state.sources[first.source].uri, first.startMs)?.let {
                             Image(it, null, Modifier.fillMaxWidth().height(220.dp).padding(12.dp), contentScale = ContentScale.Fit)

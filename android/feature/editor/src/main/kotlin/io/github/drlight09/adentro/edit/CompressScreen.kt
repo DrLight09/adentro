@@ -1,5 +1,7 @@
 package io.github.drlight09.adentro.edit
 
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.ui.cachedState
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -33,7 +35,10 @@ fun CompressScreen(uri: Uri, onClose: () -> Unit) {
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
-            TextButton(onClick = onClose) { Text("←  Comprimir o convertir") }
+            TextButton(onClick = onClose) {
+                Icon(AppIcons.Back, "Volver")
+                Text("Comprimir o convertir")
+            }
             val source = result?.getOrNull()
             when {
                 result == null -> CircularProgressIndicator(Modifier.padding(16.dp))

@@ -1,5 +1,8 @@
 package io.github.drlight09.adentro.viewer
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Icon
+import io.github.drlight09.adentro.ui.AppIcons
 import io.github.drlight09.adentro.media.MemoryCache
 import io.github.drlight09.adentro.media.Thumbnails
 import android.graphics.drawable.BitmapDrawable
@@ -111,7 +114,7 @@ fun ViewerScreen(items: List<Media>, startId: Long, onClose: () -> Unit, onEdit:
             val media = items[page]
             when {
                 !media.isVideo -> Photo(media, onZoom = { zoomed = it }, onTap = { bars = !bars })
-                page == pager.currentPage -> VideoPlayer(media.uri, Modifier.fillMaxSize(), show = bars, onControls = { bars = it }, onZoom = { zoomed = it })
+                page == pager.settledPage -> VideoPlayer(media.uri, Modifier.fillMaxSize(), show = bars, onControls = { bars = it }, onZoom = { zoomed = it }, poster = { Cover(media) })
                 else -> Cover(media)
             }
         }
@@ -121,7 +124,7 @@ fun ViewerScreen(items: List<Media>, startId: Long, onClose: () -> Unit, onEdit:
                     .safeDrawingPadding().padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action("‹", "Volver", onClose)
+                Action(AppIcons.Back, "Volver", onClose)
                 current?.let {
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(DateFormat.getMediumDateFormat(context).format(it.dateMillis), color = Color.White)
@@ -137,10 +140,10 @@ fun ViewerScreen(items: List<Media>, startId: Long, onClose: () -> Unit, onEdit:
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
                 current?.let { media ->
-                    Action("↗", "Compartir") { share(context, media) }
-                    if (media.isVideo) Action("✎", "Editar") { onEdit(media) }
-                    Action("ⓘ", "Datos") { info = true }
-                    Action("✕", "Papelera") {
+                    Action(AppIcons.Share, "Compartir") { share(context, media) }
+                    if (media.isVideo) Action(AppIcons.Edit, "Editar") { onEdit(media) }
+                    Action(AppIcons.Info, "Datos") { info = true }
+                    Action(AppIcons.Trash, "Papelera") {
                         trash.launch(IntentSenderRequest.Builder(trashRequest(context.contentResolver, listOf(media.uri), true)).build())
                     }
                 }
@@ -180,12 +183,12 @@ private fun Cover(media: Media) {
 }
 
 @Composable
-private fun Action(symbol: String, label: String, onClick: () -> Unit) {
+private fun Action(symbol: ImageVector, label: String, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(symbol, color = Color.White, fontSize = 22.sp)
+        Icon(symbol, null, tint = Color.White)
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }
